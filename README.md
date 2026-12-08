@@ -2,7 +2,13 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
-First, run the development server:
+First, start the database:
+
+```bash
+docker compose up -d postgres
+```
+
+Then run the development server:
 
 ```bash
 pnpm dev
