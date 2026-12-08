@@ -1,0 +1,82 @@
+import { pgTable, text, timestamp, date, time, integer, boolean, index, uniqueIndex } from "drizzle-orm/pg-core";
+
+export const users = pgTable("users", {
+  id: text("id").primaryKey(),
+  username: text("username").notNull().unique(),
+  email: text("email").notNull().unique(),
+  name: text("name"),
+  passwordHash: text("password_hash"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const performances = pgTable(
+  "performances",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    venue: text("venue"),
+    city: text("city").notNull(),
+    state: text("state").notNull(),
+    country: text("country").notNull(),
+    datePerformed: date("date_performed").notNull(),
+    timePerformed: time("time_performed"),
+    imageUrl: text("image_url"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("performances_date_performed_idx").on(t.datePerformed),
+    index("performances_name_idx").on(t.name),
+  ],
+);
+
+export const people = pgTable("people", {
+  id: text("id").primaryKey(),
+  canonicalName: text("canonical_name"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const castCredits = pgTable(
+  "cast_credits",
+  {
+    id: text("id").primaryKey(),
+    performanceId: text("performance_id")
+      .notNull()
+      .references(() => performances.id, { onDelete: "cascade" }),
+    nameAsBilled: text("name_as_billed").notNull(),
+    role: text("role").notNull(),
+    personId: text("person_id")
+      .notNull()
+      .references(() => people.id),
+    billingOrder: integer("billing_order").notNull().default(0),
+    bio: text("bio"),
+    isUnderstudy: boolean("is_understudy").notNull().default(false),
+    performed: boolean("performed"),
+    headshotUrl: text("headshot_url"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("cast_credits_person_performance_idx").on(t.personId, t.performanceId),
+    index("cast_credits_performance_idx").on(t.performanceId),
+    index("cast_credits_name_trgm_idx").using("gin", t.nameAsBilled.op("gin_trgm_ops")),
+  ],
+);
+
+export const seen = pgTable(
+  "seen",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    performanceId: text("performance_id")
+      .notNull()
+      .references(() => performances.id, { onDelete: "cascade" }),
+    review: text("review"),
+    rating: text("rating"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("seen_user_performance_unique").on(t.userId, t.performanceId),
+  ],
+);

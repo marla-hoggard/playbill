@@ -1,0 +1,19 @@
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "permission": {
+    "read": {
+      "*": "allow",
+      ".next/**": "deny",
+      "node_modules/**": "deny",
+      "node_modules/next/dist/docs/**": "allow",
+    },
+    "edit": {
+      "*": "ask",
+      ".next/**": "deny",
+      "node_modules/**": "deny",
+    },
+  },
+  "watcher": {
+    "ignore": [".next/**", "node_modules/**"],
+  },
+}

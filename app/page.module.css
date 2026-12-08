@@ -1,0 +1,46 @@
+.main {
+  padding: 2rem;
+  max-width: 800px;
+  margin: 0 auto;
+}
+
+.title {
+  font-size: 3rem;
+  font-weight: 700;
+  background: linear-gradient(135deg, var(--foreground), #666);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.card {
+  border: 1px solid var(--foreground);
+  border-radius: 12px;
+  padding: 1.5rem;
+  margin-top: 2rem;
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+
+.card {
+  &:hover {
+    border-color: #888;
+    background: color-mix(in srgb, var(--foreground) 10%, transparent);
+  }
+}
+
+.cardTitle {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
+
+.cardText {
+  opacity: 0.8;
+  line-height: 1.6;
+}
+
+@media (prefers-color-scheme: dark) {
+  .card {
+    background: color-mix(in srgb, var(--foreground) 10%, transparent);
+  }
+}

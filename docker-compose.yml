@@ -1,0 +1,13 @@
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: playbill
+      POSTGRES_PASSWORD: playbill
+      POSTGRES_DB: playbill
+    ports:
+      - "5432:5432"
+    volumes:
+      - playbill_pgdata:/var/lib/postgresql/data
+volumes:
+  playbill_pgdata:
