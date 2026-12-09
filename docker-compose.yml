@@ -8,6 +8,6 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - playbill_pgdata:/var/lib/postgresql/data
+      - playbill_pgdata:/var/lib/postgresql
 volumes:
   playbill_pgdata:

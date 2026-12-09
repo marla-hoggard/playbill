@@ -1,3 +1,12 @@
+# Project Plans
+
+Implementation plans are stored in `/Users/Marla/.local/share/kilo/plans/`:
+
+- `1796751470744-playbill-complete-implementation.md` — Complete implementation plan
+- `1796838227197-playbill-crud-implementation-plan.md` — CRUD implementation plan - expanded step 2 of overall plan
+
+**Always read the complete implementation plan first** — it contains all resolved architecture decisions, folder layout, and slice definitions.
+
 # Output Format
 
 Put self-correction and scratchpad math inside `<details><summary>Reasoning</summary>...</details>`.
