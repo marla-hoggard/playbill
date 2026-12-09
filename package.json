@@ -17,22 +17,25 @@
     "next": "16.5.1",
     "pg": "^8.23.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@testcontainers/postgresql": "^10.13.0",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20",
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitest/coverage-v8": "^2.1.0",
+    "assert": "^2.1.0",
     "bcryptjs": "^2.4.3",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "eslint-plugin-unused-imports": "^4.4.1",
     "testcontainers": "^10.13.0",
-    "@testcontainers/postgresql": "^10.13.0",
+    "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^2.1.0"
   },

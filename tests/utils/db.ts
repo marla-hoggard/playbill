@@ -27,15 +27,10 @@ export async function createTestDb(): Promise<TestDb> {
 
   await migrate(db, { migrationsFolder: './server/db/migrations' });
 
-  const tableNames = Object.keys(schema).filter(key => {
-    const table = schema[key as keyof typeof schema];
-    return table && typeof table === 'object' && 'name' in table;
-  });
+  const tableNames = ['users', 'performances', 'people', 'cast_credits', 'seen'];
 
   const truncate = async () => {
-    if (tableNames.length > 0) {
-      await pool.query(`TRUNCATE TABLE ${tableNames.join(', ')} RESTART IDENTITY CASCADE`);
-    }
+    await pool.query(`TRUNCATE TABLE ${tableNames.join(', ')} RESTART IDENTITY CASCADE`);
   };
 
   return {

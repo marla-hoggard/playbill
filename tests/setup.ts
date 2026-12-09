@@ -1,10 +1,13 @@
 import { beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { createTestDb, TestDb } from './utils/db';
+import { createUserService } from '@/server/services/user.service';
 
 let testDb: TestDb | null = null;
+let UserService: ReturnType<typeof createUserService>;
 
 beforeAll(async () => {
   testDb = await createTestDb();
+  UserService = createUserService(testDb.db);
 }, 180000);
 
 afterAll(async () => {
@@ -23,4 +26,4 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-export { testDb };
+export { testDb, UserService };
