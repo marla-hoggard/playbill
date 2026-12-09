@@ -8,6 +8,20 @@
       "when": 1796840873986,
       "tag": "0000_equal_maelstrom",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796845606003,
+      "tag": "0001_violet_frightful_four",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796846055334,
+      "tag": "0002_marvelous_proteus",
+      "breakpoints": true
     }
   ]
 }
