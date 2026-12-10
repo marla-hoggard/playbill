@@ -91,6 +91,7 @@ function createUserService(
       return await db.select().from(schema.users);
     },
 
+    // TODO: Remove password - it should have a separate update method
     async updateUser(id: string, data: UpdateUserData): Promise<User | null> {
       // Parse/normalize the input data, pulling password out to be hashed
       const { password, ...normalzedData } = ZUpdateUserData.parse(data);

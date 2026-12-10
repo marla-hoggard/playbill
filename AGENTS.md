@@ -72,6 +72,7 @@ export { createUserService };
 - Export inferred types: `User = z.infer<typeof ZUser>`, `CreateUserData = z.infer<typeof ZCreateUserData>`
 - Zod schemas use `Z` prefix; inferred types have no prefix
 - Services import and parse with schemas: `ZCreateUserData.parse(data)`
+- Avoid Type Coercion unless absolutely necessary. Use proper, well-defined, strict types unless we don't control the type definitions (i.e. third party package/API) and have no better option.
 
 ## Next.js Integration
 

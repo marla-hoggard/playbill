@@ -1,0 +1,48 @@
+.section {
+  display: flex;
+  justify-content: center;
+  padding: 2rem 1rem;
+}
+
+.form {
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.title {
+  font-size: 1.75rem;
+  font-weight: 700;
+  margin: 0;
+  color: var(--foreground);
+  text-align: center;
+}
+
+.subtitle {
+  font-size: 0.95rem;
+  color: #64748b;
+  margin: 0;
+  text-align: center;
+}
+
+.serverError {
+  font-size: 0.875rem;
+  color: #dc2626;
+  margin: 0;
+  text-align: center;
+  padding: 0.5rem 0.75rem;
+  background: color-mix(in srgb, #dc2626 8%, transparent);
+  border-radius: 6px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .subtitle {
+    color: #94a3b8;
+  }
+
+  .serverError {
+    background: color-mix(in srgb, #f87171 10%, transparent);
+  }
+}
