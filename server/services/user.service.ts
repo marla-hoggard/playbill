@@ -12,6 +12,18 @@ import {
 import { getDb } from '@/server/db/client';
 import { DuplicateResourceError } from '@/server/errors';
 import { classifyDbError } from '@/server/db/errors';
+import { users } from '@/server/db/schema';
+import { AnyPgColumn } from 'drizzle-orm/pg-core';
+
+const publicUserColumns = {
+  id: users.id,
+  username: users.username,
+  email: users.email,
+  firstName: users.firstName,
+  lastName: users.lastName,
+  createdAt: users.createdAt,
+  updatedAt: users.updatedAt,
+} satisfies Record<keyof User, AnyPgColumn>;
 
 export interface UserService {
   createUser(data: CreateUserData): Promise<User>;
@@ -21,10 +33,7 @@ export interface UserService {
   getAllUsers(): Promise<User[]>;
   updateUser(id: string, data: UpdateUserData): Promise<User | null>;
   deleteUser(id: string): Promise<boolean>;
-  verifyPassword(
-    user: { passwordHash: string | null },
-    password: string,
-  ): Promise<boolean>;
+  verifyPassword(password: string, passwordHash: string): Promise<boolean>;
   updatePassword(
     id: string,
     oldPassword: string,
@@ -52,17 +61,9 @@ function createUserService(
             lastName: normalizedData.lastName,
             passwordHash,
           })
-          .returning();
+          .returning(publicUserColumns);
 
-        return {
-          id: user.id,
-          username: user.username,
-          email: user.email,
-          firstName: user.firstName,
-          lastName: user.lastName,
-          createdAt: user.createdAt,
-          updatedAt: user.updatedAt,
-        };
+        return user;
       } catch (error) {
         const uniqueViolation = getUniqueViolation(error);
         if (uniqueViolation) {
@@ -77,7 +78,7 @@ function createUserService(
 
     async getUserById(id: string): Promise<User | null> {
       const user = await db
-        .select()
+        .select(publicUserColumns)
         .from(schema.users)
         .where(eq(schema.users.id, id));
       return user[0] ?? null;
@@ -86,7 +87,7 @@ function createUserService(
     /** Looks up a user by their username (case-insensitive) */
     async getUserByUsername(username: string): Promise<User | null> {
       const user = await db
-        .select()
+        .select(publicUserColumns)
         .from(schema.users)
         .where(
           // Performs a case-insensitive lookup - usernames are stored/displayed with original casing
@@ -98,7 +99,7 @@ function createUserService(
     /** Looks up a user by their email (case-insensitive) */
     async getUserByEmail(email: string): Promise<User | null> {
       const user = await db
-        .select()
+        .select(publicUserColumns)
         .from(schema.users)
         // Performs a case-insensitive lookup - unlike usernames, emails are always stored in lowercase
         .where(eq(schema.users.email, email.toLowerCase()));
@@ -106,7 +107,7 @@ function createUserService(
     },
 
     async getAllUsers(): Promise<User[]> {
-      return await db.select().from(schema.users);
+      return await db.select(publicUserColumns).from(schema.users);
     },
 
     async updateUser(id: string, data: UpdateUserData): Promise<User | null> {
@@ -116,7 +117,7 @@ function createUserService(
         .update(schema.users)
         .set(normalizedData)
         .where(eq(schema.users.id, id))
-        .returning();
+        .returning(publicUserColumns);
 
       return updatedUser ?? null;
     },
@@ -133,14 +134,16 @@ function createUserService(
     },
 
     /**
-     * Compares a plain text password (from the user)
-     * with the passwordHash on the provided user
+     * @param userId The id of the user to verify
+     * @param password The plain text password to verify (from user input)
      */
-    async verifyPassword(
-      user: { passwordHash: string },
-      password: string,
-    ): Promise<boolean> {
-      if (!user.passwordHash) return false;
+    async verifyPassword(userId: string, password: string): Promise<boolean> {
+      const [user] = await db
+        .select({ passwordHash: schema.users.passwordHash })
+        .from(schema.users)
+        .where(eq(schema.users.id, userId));
+
+      if (!user?.passwordHash) return false;
       return bcrypt.compare(password, user.passwordHash);
     },
 
@@ -156,16 +159,8 @@ function createUserService(
       oldPassword: string,
       newPassword: string,
     ): Promise<boolean> {
-      const users = await db
-        .select({ passwordHash: schema.users.passwordHash })
-        .from(schema.users)
-        .where(eq(schema.users.id, id));
-
-      const user = users[0];
-      if (!user) return false;
-
-      const isMatch = await this.verifyPassword(user, oldPassword);
-      if (!isMatch) return false;
+      const isCorrectOldPassword = await this.verifyPassword(id, oldPassword);
+      if (!isCorrectOldPassword) return false;
 
       const passwordHash = await bcrypt.hash(newPassword, 10);
       await db
@@ -191,7 +186,7 @@ const UNIQUE_MESSAGES: Record<string, FieldMessage> = {
   },
 };
 
-export function getUniqueViolation(err: unknown): FieldMessage | null {
+function getUniqueViolation(err: unknown): FieldMessage | null {
   const e = classifyDbError(err);
   if (e?.kind !== 'unique') return null;
   return UNIQUE_MESSAGES[e.constraint] ?? null;

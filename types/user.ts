@@ -1,15 +1,16 @@
+import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
+import { users } from '@/server/db/schema';
 
-export const ZUser = z.object({
-  id: z.string(),
-  username: z.string(),
-  email: z.string(),
-  firstName: z.string(),
-  lastName: z.string(),
-  createdAt: z.date(),
-  updatedAt: z.date(),
-});
+/** The full db schema for a user */
+export const ZDbUser = createSelectSchema(users);
+export type DbUser = z.infer<typeof ZDbUser>;
 
+/**
+ * The public user schema, excluding sensitive information
+ * Used for API responses and frontend consumption
+ */
+export const ZUser = ZDbUser.omit({ passwordHash: true });
 export type User = z.infer<typeof ZUser>;
 
 export const ZCreateUserData = z.object({
