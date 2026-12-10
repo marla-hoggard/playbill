@@ -113,6 +113,11 @@ Write `None.` if nothing meaningful is unsettled.
 
 - Exact files/commands to run next, or `Wait for approval.`
 
+# Pacing
+
+- When working from a checklist, unless explicitly speficied otherwise, complete at most one item per turn (roughly 1–3 files), then stop at `Wait for approval.`
+- Do not start the next checklist item until I reply `next` or approve.
+
 # Next.js Docs
 
 - Check `package.json` for the installed `next` version.
