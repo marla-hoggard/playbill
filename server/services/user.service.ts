@@ -10,6 +10,8 @@ import {
   ZCreateUserData,
 } from '@/types/user';
 import { getDb } from '@/server/db/client';
+import { DuplicateResourceError } from '@/server/errors';
+import { classifyDbError } from '@/server/db/errors';
 
 export interface UserService {
   createUser(data: CreateUserData): Promise<User>;
@@ -34,27 +36,38 @@ function createUserService(
       const normalizedData = ZCreateUserData.parse(data);
       const passwordHash = await bcrypt.hash(normalizedData.password, 10);
 
-      const [user] = await db
-        .insert(schema.users)
-        .values({
-          id,
-          username: normalizedData.username,
-          email: normalizedData.email,
-          firstName: normalizedData.firstName,
-          lastName: normalizedData.lastName,
-          passwordHash,
-        })
-        .returning();
+      try {
+        const [user] = await db
+          .insert(schema.users)
+          .values({
+            id,
+            username: normalizedData.username,
+            email: normalizedData.email,
+            firstName: normalizedData.firstName,
+            lastName: normalizedData.lastName,
+            passwordHash,
+          })
+          .returning();
 
-      return {
-        id: user.id,
-        username: user.username,
-        email: user.email,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        createdAt: user.createdAt,
-        updatedAt: user.updatedAt,
-      };
+        return {
+          id: user.id,
+          username: user.username,
+          email: user.email,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          createdAt: user.createdAt,
+          updatedAt: user.updatedAt,
+        };
+      } catch (error) {
+        const uniqueViolation = getUniqueViolation(error);
+        if (uniqueViolation) {
+          throw new DuplicateResourceError(
+            uniqueViolation.field,
+            uniqueViolation.message,
+          );
+        }
+        throw error;
+      }
     },
 
     async getUserById(id: string): Promise<User | null> {
@@ -133,6 +146,25 @@ function createUserService(
       return bcrypt.compare(password, user.passwordHash);
     },
   };
+}
+
+type FieldMessage = { field: string; message: string };
+
+const UNIQUE_MESSAGES: Record<string, FieldMessage> = {
+  users_username_lower_idx: {
+    field: 'username',
+    message: 'This username is taken',
+  },
+  users_email_unique: {
+    field: 'email',
+    message: 'An account with this email already exists',
+  },
+};
+
+export function getUniqueViolation(err: unknown): FieldMessage | null {
+  const e = classifyDbError(err);
+  if (e?.kind !== 'unique') return null;
+  return UNIQUE_MESSAGES[e.constraint] ?? null;
 }
 
 /**
