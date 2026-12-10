@@ -41,12 +41,10 @@ export const ZCreateUserData = z.object({
 
 export type CreateUserData = z.infer<typeof ZCreateUserData>;
 
-// TODO: Remove password - it should have a separate update pattern
-export const ZUpdateUserData = ZCreateUserData.partial().refine(
-  (data) => Object.keys(data).length > 0,
-  {
+export const ZUpdateUserData = ZCreateUserData.omit({ password: true })
+  .partial()
+  .refine((data) => Object.keys(data).length > 0, {
     message: 'At least one field must be provided for update',
-  },
-);
+  });
 
 export type UpdateUserData = z.infer<typeof ZUpdateUserData>;

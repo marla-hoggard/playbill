@@ -33,12 +33,17 @@ export default defineConfig({
     },
   },
   resolve: {
-    alias: {
-      '@': path.resolve(__dirname, '.'),
-      '@/server': path.resolve(__dirname, 'server'),
-      '@/lib': path.resolve(__dirname, 'lib'),
-      '@/app': path.resolve(__dirname, 'app'),
-      '@/components': path.resolve(__dirname, 'components'),
-    },
+    alias: [
+      // Swap the real package (which throws outside the react-server condition) for an empty stub
+      {
+        find: /^server-only$/,
+        replacement: path.resolve(__dirname, 'tests/utils/server-only-stub.ts'),
+      },
+      // "@/..." -> project root. Anchored so scoped packages like "@tanstack/..." are untouched
+      {
+        find: /^@\//,
+        replacement: __dirname + '/',
+      },
+    ],
   },
 });

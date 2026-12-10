@@ -337,31 +337,6 @@ describe('User Service', () => {
       expect(updated.lastName).toBe('Name');
     });
 
-    it('should hash new password when provided', async () => {
-      const created = await UserService.createUser({
-        username: 'updatepass',
-        email: 'updatepass@example.com',
-        firstName: 'Update',
-        lastName: 'Pass',
-        password: 'oldpassword',
-      });
-
-      const updated = await UserService.updateUser(created.id, {
-        password: 'newpassword',
-      });
-
-      assert(updated);
-      const dbUser = await testDb?.db
-        .select()
-        .from(schema.users)
-        .where(eq(schema.users.id, created.id));
-      const isValid = await UserService.verifyPassword(
-        dbUser![0],
-        'newpassword',
-      );
-      expect(isValid).toBe(true);
-    });
-
     it('should return null for non-existent id', async () => {
       const updated = await UserService.updateUser('nonexistent', {
         email: 'new@example.com',
@@ -442,6 +417,92 @@ describe('User Service', () => {
         'anypassword',
       );
       expect(result).toBe(false);
+    });
+  });
+
+  describe('updatePassword', () => {
+    it('should update the password and return true when old password is correct', async () => {
+      const created = await UserService.createUser({
+        username: 'updpass',
+        email: 'updpass@example.com',
+        firstName: 'Update',
+        lastName: 'Pass',
+        password: 'oldpassword123',
+      });
+
+      const result = await UserService.updatePassword(
+        created.id,
+        'oldpassword123',
+        'newpassword456',
+      );
+      expect(result).toBe(true);
+
+      // Verify the old password no longer works
+      const dbUser = await testDb?.db
+        .select()
+        .from(schema.users)
+        .where(eq(schema.users.id, created.id));
+      const oldCheck = await UserService.verifyPassword(dbUser![0], 'oldpassword123');
+      expect(oldCheck).toBe(false);
+
+      // Verify the new password works
+      const newCheck = await UserService.verifyPassword(dbUser![0], 'newpassword456');
+      expect(newCheck).toBe(true);
+    });
+
+    it('should return false when old password is incorrect', async () => {
+      const created = await UserService.createUser({
+        username: 'updpass2',
+        email: 'updpass2@example.com',
+        firstName: 'Update',
+        lastName: 'Pass2',
+        password: 'oldpassword123',
+      });
+
+      const result = await UserService.updatePassword(
+        created.id,
+        'wrongoldpassword',
+        'newpassword456',
+      );
+      expect(result).toBe(false);
+
+      // Verify password was not changed
+      const dbUser = await testDb?.db
+        .select()
+        .from(schema.users)
+        .where(eq(schema.users.id, created.id));
+      const stillValid = await UserService.verifyPassword(dbUser![0], 'oldpassword123');
+      expect(stillValid).toBe(true);
+      const newInvalid = await UserService.verifyPassword(dbUser![0], 'newpassword456');
+      expect(newInvalid).toBe(false);
+    });
+
+    it('should return false for non-existent user', async () => {
+      const result = await UserService.updatePassword(
+        'nonexistent',
+        'oldpassword123',
+        'newpassword456',
+      );
+      expect(result).toBe(false);
+    });
+
+    it('should hash the new password in the database', async () => {
+      const created = await UserService.createUser({
+        username: 'hashpass',
+        email: 'hashpass@example.com',
+        firstName: 'Hash',
+        lastName: 'Pass',
+        password: 'oldpassword123',
+      });
+
+      await UserService.updatePassword(created.id, 'oldpassword123', 'newpassword456');
+
+      const dbUser = await testDb?.db
+        .select()
+        .from(schema.users)
+        .where(eq(schema.users.id, created.id));
+      expect(dbUser?.[0].passwordHash).not.toBe('newpassword456');
+      expect(dbUser?.[0].passwordHash).toMatch(/^\$2[aby]\$\d+\$/);
     });
   });
 });

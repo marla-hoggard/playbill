@@ -25,6 +25,11 @@ export interface UserService {
     user: { passwordHash: string | null },
     password: string,
   ): Promise<boolean>;
+  updatePassword(
+    id: string,
+    oldPassword: string,
+    newPassword: string,
+  ): Promise<boolean>;
 }
 
 function createUserService(
@@ -104,19 +109,12 @@ function createUserService(
       return await db.select().from(schema.users);
     },
 
-    // TODO: Remove password - it should have a separate update method
     async updateUser(id: string, data: UpdateUserData): Promise<User | null> {
-      // Parse/normalize the input data, pulling password out to be hashed
-      const { password, ...normalzedData } = ZUpdateUserData.parse(data);
-
-      const toUpdate: Partial<User> = {
-        ...normalzedData,
-        ...(password ? { passwordHash: await bcrypt.hash(password, 10) } : {}),
-      };
+      const normalizedData = ZUpdateUserData.parse(data);
 
       const [updatedUser] = await db
         .update(schema.users)
-        .set(toUpdate)
+        .set(normalizedData)
         .where(eq(schema.users.id, id))
         .returning();
 
@@ -144,6 +142,38 @@ function createUserService(
     ): Promise<boolean> {
       if (!user.passwordHash) return false;
       return bcrypt.compare(password, user.passwordHash);
+    },
+
+    /**
+     * Updates a user's password if the old password is correct
+     * @param id
+     * @param oldPassword
+     * @param newPassword
+     * @returns boolean indicating success
+     */
+    async updatePassword(
+      id: string,
+      oldPassword: string,
+      newPassword: string,
+    ): Promise<boolean> {
+      const users = await db
+        .select({ passwordHash: schema.users.passwordHash })
+        .from(schema.users)
+        .where(eq(schema.users.id, id));
+
+      const user = users[0];
+      if (!user) return false;
+
+      const isMatch = await this.verifyPassword(user, oldPassword);
+      if (!isMatch) return false;
+
+      const passwordHash = await bcrypt.hash(newPassword, 10);
+      await db
+        .update(schema.users)
+        .set({ passwordHash })
+        .where(eq(schema.users.id, id));
+
+      return true;
     },
   };
 }
