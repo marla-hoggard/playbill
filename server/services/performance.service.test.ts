@@ -240,7 +240,7 @@ describe('Performance Service', () => {
     });
   });
 
-  describe.skip('updatePerformance', () => {
+  describe('updatePerformance', () => {
     let user1: User;
     let user2: User;
     let user3: User;
@@ -604,7 +604,33 @@ describe('Performance Service', () => {
         ).rejects.toBeInstanceOf(NotFoundError);
       });
 
-      it('should throw NotFoundError for non-existent performance', async () => {
+      it('should throw NotFoundError for non-existent user in seenBy with other field updates', async () => {
+        await expect(
+          PerformanceService.updatePerformance(perfWithReviews.id, {
+            name: 'New Name',
+            seenBy: ['non-existent-user-id'],
+          }),
+        ).rejects.toBeInstanceOf(NotFoundError);
+      });
+
+      it('should throw NotFoundError for non-existent performance with seenBy', async () => {
+        await expect(
+          PerformanceService.updatePerformance('non-existent-id', {
+            seenBy: [user1.id],
+          }),
+        ).rejects.toBeInstanceOf(NotFoundError);
+      });
+
+      it('should throw NotFoundError for non-existent performance with seenBy and other field updates', async () => {
+        await expect(
+          PerformanceService.updatePerformance('non-existent-id', {
+            name: 'New Name',
+            seenBy: [user1.id],
+          }),
+        ).rejects.toBeInstanceOf(NotFoundError);
+      });
+
+      it('should throw NotFoundError for non-existent performance without seenBy', async () => {
         await expect(
           PerformanceService.updatePerformance('non-existent-id', {
             name: 'New Name',

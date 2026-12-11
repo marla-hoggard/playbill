@@ -6,6 +6,8 @@ import * as relations from '@/server/db/relations';
 export const schemaWithRelations = { ...schema, ...relations } as const;
 
 export type Db = ReturnType<typeof drizzle<typeof schemaWithRelations>>;
+export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+export type DbOrTx = Db | Tx;
 
 let defaultDb: Db | null = null;
 
