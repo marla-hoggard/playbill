@@ -2,10 +2,10 @@ import { PostgreSqlContainer, StartedPostgreSqlContainer } from '@testcontainers
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
-import * as schema from '@/server/db/schema';
+import { schemaWithRelations } from '@/server/db/client';
 
 export interface TestDb {
-  db: ReturnType<typeof drizzle>;
+  db: ReturnType<typeof drizzle<typeof schemaWithRelations>>;
   pool: Pool;
   container: StartedPostgreSqlContainer;
   cleanup: () => Promise<void>;
@@ -20,7 +20,7 @@ export async function createTestDb(): Promise<TestDb> {
     .start();
 
   const pool = new Pool({ connectionString: container.getConnectionUri() });
-  const db = drizzle(pool, { schema });
+  const db = drizzle(pool, { schema: schemaWithRelations });
 
   // Enable pg_trgm extension for trigram indexes
   await pool.query('CREATE EXTENSION IF NOT EXISTS pg_trgm');

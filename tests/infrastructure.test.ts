@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { testDb } from './setup';
-import { createTestUser, createTestPerformance, createTestPerson, createTestCastCredit, createTestSeen } from './utils/fixtures';
+import {
+  createTestUser,
+  createTestPerformance,
+  createTestPerson,
+  createTestCastCredit,
+  createTestSeen,
+} from './utils/fixtures';
 
 describe('Test Infrastructure', () => {
   it('should have testDb available', () => {
@@ -58,10 +64,10 @@ describe('Database Connection', () => {
 
   it('should have all tables created from migrations', async () => {
     const result = await testDb?.pool.query(`
-      SELECT table_name FROM information_schema.tables 
+      SELECT table_name FROM information_schema.tables
       WHERE table_schema = 'public'
     `);
-    const tables = result?.rows.map(r => r.table_name) || [];
+    const tables = result?.rows.map((r) => r.table_name) || [];
     expect(tables).toContain('users');
     expect(tables).toContain('performances');
     expect(tables).toContain('people');

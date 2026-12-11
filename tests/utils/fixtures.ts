@@ -8,7 +8,9 @@ type PersonInsert = InferInsertModel<typeof schema.people>;
 type CastCreditInsert = InferInsertModel<typeof schema.castCredits>;
 type SeenInsert = InferInsertModel<typeof schema.seen>;
 
-export function createTestUser(overrides: Partial<UserInsert> = {}): UserInsert {
+export function createTestUser(
+  overrides: Partial<UserInsert> = {},
+): UserInsert {
   return {
     id: generateId(),
     username: `user_${generateId(6)}`,
@@ -22,7 +24,9 @@ export function createTestUser(overrides: Partial<UserInsert> = {}): UserInsert 
   };
 }
 
-export function createTestPerformance(overrides: Partial<PerformanceInsert> = {}): PerformanceInsert {
+export function createTestPerformance(
+  overrides: Partial<PerformanceInsert> = {},
+): PerformanceInsert {
   return {
     id: generateId(),
     name: `Test Performance ${generateId(4)}`,
@@ -38,7 +42,9 @@ export function createTestPerformance(overrides: Partial<PerformanceInsert> = {}
   };
 }
 
-export function createTestPerson(overrides: Partial<PersonInsert> = {}): PersonInsert {
+export function createTestPerson(
+  overrides: Partial<PersonInsert> = {},
+): PersonInsert {
   return {
     id: generateId(),
     canonicalName: `Test Person ${generateId(4)}`,
@@ -50,7 +56,7 @@ export function createTestPerson(overrides: Partial<PersonInsert> = {}): PersonI
 export function createTestCastCredit(
   performanceId: string,
   personId: string,
-  overrides: Partial<CastCreditInsert> = {}
+  overrides: Partial<CastCreditInsert> = {},
 ): CastCreditInsert {
   return {
     id: generateId(),
@@ -71,7 +77,7 @@ export function createTestCastCredit(
 export function createTestSeen(
   userId: string,
   performanceId: string,
-  overrides: Partial<SeenInsert> = {}
+  overrides: Partial<SeenInsert> = {},
 ): SeenInsert {
   return {
     id: generateId(),

@@ -115,8 +115,9 @@ Write `None.` if nothing meaningful is unsettled.
 
 # Pacing
 
-- When working from a checklist, unless explicitly speficied otherwise, complete at most one item per turn (roughly 1–3 files), then stop at `Wait for approval.`
-- Do not start the next checklist item until I reply `next` or approve.
+- When working from a checklist or a larger prompt, break the work into small, self-contained subtasks and delegate them via the `task` tool rather than doing one giant monolithic pass.
+- Do not bundle unrelated features into a single subtask.
+- Always remember the boundary of a given task - if you do something incorrectly or without permission, that task -- and only that task -- must be revertible.
 
 # Next.js Docs
 

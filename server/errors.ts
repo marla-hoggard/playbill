@@ -1,11 +1,11 @@
 export class AppError extends Error {
   statusCode: number;
-  data?: unknown;
+  data?: object;
 
   constructor(options: {
     message: string;
     statusCode?: number;
-    data?: unknown;
+    data?: object;
   }) {
     super(options.message);
     this.name = this.constructor.name;
@@ -25,5 +25,24 @@ export class DuplicateResourceError extends AppError {
     });
     this.name = 'DuplicateResourceError';
     this.field = field;
+  }
+}
+
+export class NotFoundError extends AppError {
+  constructor({
+    resourceName,
+    message,
+    data,
+  }: {
+    resourceName?: string;
+    message?: string;
+    data: object;
+  }) {
+    super({
+      message: message ?? `${resourceName ?? 'Resource'} not found`,
+      statusCode: 404,
+      data,
+    });
+    this.name = 'NotFoundError';
   }
 }
