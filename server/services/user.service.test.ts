@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { testDb, UserService } from '../../tests/setup';
+import { getTestDb } from '@/tests/utils/db';
+import { createUserService } from '@/server/services/user.service';
 import * as schema from '@/server/db/schema';
 import { eq } from 'drizzle-orm';
 import assert from 'assert';
+
+const UserService = createUserService(getTestDb());
 
 describe('User Service', () => {
   describe('createUser', () => {
@@ -24,12 +27,12 @@ describe('User Service', () => {
       expect(user.updatedAt).toBeInstanceOf(Date);
 
       // Verify password is hashed in DB
-      const dbUser = await testDb?.db
+      const dbUser = await getTestDb()
         .select()
         .from(schema.users)
         .where(eq(schema.users.id, user.id));
-      expect(dbUser?.[0].passwordHash).not.toBe('password123');
-      expect(dbUser?.[0].passwordHash).toMatch(/^\$2[aby]\$\d+\$/);
+      expect(dbUser[0].passwordHash).not.toBe('password123');
+      expect(dbUser[0].passwordHash).toMatch(/^\$2[aby]\$\d+\$/);
     });
 
     it('should downcase the email address', async () => {
@@ -46,11 +49,11 @@ describe('User Service', () => {
       expect(user.email).toBe('test@example.com');
 
       // Verify email is trimmed and downcased in DB
-      const response = await testDb?.db
+      const response = await getTestDb()
         .select()
         .from(schema.users)
         .where(eq(schema.users.id, user.id));
-      const dbUser = response?.[0];
+      const dbUser = response[0];
       assert(dbUser);
       expect(dbUser.email).toBe('test@example.com');
     });
@@ -496,7 +499,7 @@ describe('User Service', () => {
         'newpassword456',
       );
 
-      const [dbUser] = await testDb!.db
+      const [dbUser] = await getTestDb()
         .select()
         .from(schema.users)
         .where(eq(schema.users.id, created.id));

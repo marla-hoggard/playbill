@@ -9,7 +9,7 @@ import {
   ZUpdateUserData,
   ZCreateUserData,
 } from '@/types/user';
-import { getDb } from '@/server/db/client';
+import { getDb, type Db } from '@/server/db/client';
 import { DuplicateResourceError } from '@/server/errors';
 import { classifyDbError } from '@/server/db/errors';
 import { users } from '@/server/db/schema';
@@ -25,9 +25,7 @@ const publicUserColumns = {
   updatedAt: users.updatedAt,
 } satisfies Record<keyof User, AnyPgColumn>;
 
-function createUserService(
-  db: ReturnType<typeof import('drizzle-orm/node-postgres').drizzle>,
-) {
+function createUserService(db: Db) {
   const service = {
     async createUser(data: CreateUserData): Promise<User> {
       const id = generateId();

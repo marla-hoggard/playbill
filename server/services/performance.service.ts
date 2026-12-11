@@ -1,6 +1,6 @@
 import * as schema from '@/server/db/schema';
 import { generateId } from '@/server/db/id';
-import { getDb } from '@/server/db/client';
+import { getDb, type Db } from '@/server/db/client';
 import { NotFoundError } from '@/server/errors';
 import {
   PerformanceWithSeenBy,
@@ -52,9 +52,7 @@ const publicUserSelectColumns = {
   lastName: true,
 } as const;
 
-function createPerformanceService(
-  db: ReturnType<typeof getDb>,
-) {
+function createPerformanceService(db: Db) {
   const service = {
     async createPerformance(
       data: CreatePerformanceData,

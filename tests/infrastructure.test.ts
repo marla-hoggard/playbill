@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { testDb } from './setup';
+import { sql } from 'drizzle-orm';
+import { getTestDb } from './utils/db';
 import {
   createTestUser,
   createTestPerformance,
@@ -10,9 +11,7 @@ import {
 
 describe('Test Infrastructure', () => {
   it('should have testDb available', () => {
-    expect(testDb).toBeDefined();
-    expect(testDb?.db).toBeDefined();
-    expect(testDb?.pool).toBeDefined();
+    expect(getTestDb()).toBeDefined();
   });
 
   it('should create test user fixture', () => {
@@ -58,16 +57,18 @@ describe('Test Infrastructure', () => {
 
 describe('Database Connection', () => {
   it('should be able to query the database', async () => {
-    const result = await testDb?.pool.query('SELECT 1 as test');
-    expect(result?.rows[0].test).toBe(1);
+    const result = await getTestDb().execute<{ test: number }>(
+      sql`SELECT 1 as test`,
+    );
+    expect(result.rows[0]?.test).toBe(1);
   });
 
   it('should have all tables created from migrations', async () => {
-    const result = await testDb?.pool.query(`
+    const result = await getTestDb().execute<{ table_name: string }>(sql`
       SELECT table_name FROM information_schema.tables
       WHERE table_schema = 'public'
     `);
-    const tables = result?.rows.map((r) => r.table_name) || [];
+    const tables = result.rows.map((r) => r.table_name);
     expect(tables).toContain('users');
     expect(tables).toContain('performances');
     expect(tables).toContain('people');

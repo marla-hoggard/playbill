@@ -1,3 +1,5 @@
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+--> statement-breakpoint
 CREATE TABLE "cast_credits" (
 	"id" text PRIMARY KEY NOT NULL,
 	"performance_id" text NOT NULL,

@@ -8,6 +8,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: true,
+    globalSetup: ['./tests/global-setup.ts'],
     setupFiles: ['./tests/setup.ts'],
     include: [
       'tests/**/*.test.ts',
@@ -16,8 +17,9 @@ export default defineConfig({
       'lib/**/*.test.ts',
       'components/**/*.test.ts',
     ],
-    testTimeout: 120000,
-    hookTimeout: 120000,
+    clearMocks: true,
+    testTimeout: 10_000,
+    hookTimeout: 60_000,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],

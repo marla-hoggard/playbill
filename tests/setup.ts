@@ -1,32 +1,11 @@
-import { beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
-import { createTestDb, TestDb } from './utils/db';
-import { createUserService } from '@/server/services/user.service';
-import { createPerformanceService } from '@/server/services/performance.service';
+import { afterAll, beforeEach, inject } from 'vitest';
+import { setDb } from '@/server/db/client';
+import { initTestDb } from './utils/db';
 
-let testDb: TestDb | null = null;
-let UserService: ReturnType<typeof createUserService>;
-let PerformanceService: ReturnType<typeof createPerformanceService>;
+const testDb = await initTestDb(inject('adminUrl'));
 
-beforeAll(async () => {
-  testDb = await createTestDb();
-  UserService = createUserService(testDb.db);
-  PerformanceService = createPerformanceService(testDb.db);
-}, 180000);
+process.env.DATABASE_URL = testDb.url;
+setDb(testDb.db);
 
-afterAll(async () => {
-  if (testDb) {
-    await testDb.cleanup();
-  }
-}, 60000);
-
-beforeEach(async () => {
-  if (testDb) {
-    await testDb.truncate();
-  }
-});
-
-afterEach(() => {
-  vi.clearAllMocks();
-});
-
-export { testDb, UserService, PerformanceService };
+beforeEach(() => testDb.truncate());
+afterAll(() => testDb.close());

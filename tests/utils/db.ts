@@ -1,46 +1,60 @@
-import { PostgreSqlContainer, StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { randomUUID } from 'node:crypto';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
-import { schemaWithRelations } from '@/server/db/client';
+import { schemaWithRelations, type Db } from '@/server/db/client';
+import { TEMPLATE_DB, urlFor } from './pg-url';
 
 export interface TestDb {
-  db: ReturnType<typeof drizzle<typeof schemaWithRelations>>;
-  pool: Pool;
-  container: StartedPostgreSqlContainer;
-  cleanup: () => Promise<void>;
+  db: Db;
+  url: string;
   truncate: () => Promise<void>;
+  close: () => Promise<void>;
 }
 
-export async function createTestDb(): Promise<TestDb> {
-  const container = await new PostgreSqlContainer('postgres:18')
-    .withDatabase('playbill_test')
-    .withUsername('test')
-    .withPassword('test')
-    .start();
+let current: TestDb | undefined;
 
-  const pool = new Pool({ connectionString: container.getConnectionUri() });
+export function getTestDb(): Db {
+  if (!current)
+    throw new Error('Test DB not initialised: is tests/setup.ts in setupFiles?');
+  return current.db;
+}
+
+export async function initTestDb(adminUrl: string): Promise<TestDb> {
+  const name = `test_${randomUUID().replaceAll('-', '')}`;
+
+  const admin = new Pool({ connectionString: adminUrl, max: 1 });
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await admin.query(`CREATE DATABASE ${name} TEMPLATE ${TEMPLATE_DB}`);
+        break;
+      } catch (error) {
+        if (attempt >= 9) throw error;
+        await new Promise((resolve) =>
+          setTimeout(resolve, 200 * (attempt + 1)),
+        );
+      }
+    }
+  } finally {
+    await admin.end();
+  }
+
+  const url = urlFor(adminUrl, name);
+  const pool = new Pool({ connectionString: url });
   const db = drizzle(pool, { schema: schemaWithRelations });
 
-  // Enable pg_trgm extension for trigram indexes
-  await pool.query('CREATE EXTENSION IF NOT EXISTS pg_trgm');
-
-  await migrate(db, { migrationsFolder: './server/db/migrations' });
-
-  const tableNames = ['users', 'performances', 'people', 'cast_credits', 'seen'];
-
-  const truncate = async () => {
-    await pool.query(`TRUNCATE TABLE ${tableNames.join(', ')} RESTART IDENTITY CASCADE`);
-  };
-
-  return {
+  current = {
     db,
-    pool,
-    container,
-    cleanup: async () => {
-      await pool.end();
-      await container.stop();
+    url,
+    truncate: async () => {
+      const { rows } = await pool.query<{ tablename: string }>(
+        `select tablename from pg_tables where schemaname = 'public'`,
+      );
+      if (rows.length === 0) return;
+      const tables = rows.map((r) => `"${r.tablename}"`).join(', ');
+      await pool.query(`TRUNCATE ${tables} RESTART IDENTITY CASCADE`);
     },
-    truncate,
+    close: () => pool.end(),
   };
+  return current;
 }

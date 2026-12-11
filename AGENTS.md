@@ -51,7 +51,7 @@ export { createUserService };
 
 - `getDb()` - returns singleton (creates from `DATABASE_URL` if needed)
 - `setDb(db)` - inject test database
-- `resetDb()` - clear singleton (for tests)
+- `Db` - exported DB type (`ReturnType<typeof drizzle<typeof schemaWithRelations>>`)
 
 ## Schema Conventions
 
@@ -63,11 +63,11 @@ export { createUserService };
 
 ## Test Organization
 
-- **Global setup**: `tests/setup.ts` - spins up testcontainers PG, runs migrations, exports `testDb` and service instances
+- **Global setup**: `tests/global-setup.ts` - starts one testcontainers PG per run and migrates a template DB; `tests/setup.ts` clones the template per test file, calls `setDb()`, and truncates before each test
 - **Co-located tests**: `server/services/user.service.test.ts` next to source
 - **Vitest config**: includes both `**/*.test.ts` from all main directories
-- **Test DB**: testcontainers PostgreSQL per test run, truncated between tests
-- **Pattern**: `const UserService = createUserService(testDb.db)` in setup
+- **Test DB**: one container per run; each test file gets its own database cloned from the template
+- **Pattern**: tests import `getTestDb()` from `@/tests/utils/db` and construct services themselves: `const userService = createUserService(getTestDb())`
 
 ## Type/Validation Layer
 
