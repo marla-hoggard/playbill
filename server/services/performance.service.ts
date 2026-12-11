@@ -7,6 +7,7 @@ import {
   CreatePerformanceData,
   SeenByUser,
   ZCreatePerformanceData,
+  UpdatePerformanceData,
 } from '@/types/performance';
 import { eq, inArray } from 'drizzle-orm';
 import sortBy from 'lodash/sortBy';
@@ -51,21 +52,10 @@ const publicUserSelectColumns = {
   lastName: true,
 } as const;
 
-export interface PerformanceService {
-  createPerformance(
-    data: CreatePerformanceData,
-  ): Promise<PerformanceWithSeenBy>;
-  getPerformanceById(id: string): Promise<PerformanceWithSeenBy>;
-  getPerformances(args: {
-    limit?: number;
-    offset?: number;
-  }): Promise<PerformanceWithSeenBy[]>;
-}
-
 function createPerformanceService(
   db: ReturnType<typeof getDb>,
-): PerformanceService {
-  return {
+) {
+  const service = {
     async createPerformance(
       data: CreatePerformanceData,
     ): Promise<PerformanceWithSeenBy> {
@@ -138,7 +128,14 @@ function createPerformanceService(
       };
     },
 
-    getPerformanceById: async (id: string): Promise<PerformanceWithSeenBy> => {
+    async updatePerformance(
+      id: string,
+      data: UpdatePerformanceData,
+    ): Promise<PerformanceWithSeenBy> {
+      throw new Error('Not implemented');
+    },
+
+    async getPerformanceById(id: string): Promise<PerformanceWithSeenBy> {
       const performance = await db.query.performances.findFirst({
         where: eq(schema.performances.id, id),
         columns: publicPerformanceSelectColumns,
@@ -175,10 +172,10 @@ function createPerformanceService(
       };
     },
 
-    getPerformances: async (args: {
+    async getPerformances(args: {
       limit?: number;
       offset?: number;
-    }): Promise<PerformanceWithSeenBy[]> => {
+    }): Promise<PerformanceWithSeenBy[]> {
       const performances = await db.query.performances.findMany({
         columns: publicPerformanceSelectColumns,
         with: {
@@ -217,6 +214,8 @@ function createPerformanceService(
       });
     },
   };
+
+  return service;
 }
 
 /**
@@ -227,7 +226,7 @@ function createPerformanceService(
 export default createPerformanceService(getDb());
 
 /**
- * Factory function to create a new user service with a custom database connection
+ * Factory function to create a new performance service with a custom database connection
  * Use this for testing or multi-tenancy scenarios
  */
 export { createPerformanceService };

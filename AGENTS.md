@@ -17,9 +17,11 @@ Services live in `server/services/` and are **framework-agnostic** (zero Next.js
 
 ```ts
 // server/services/user.service.ts
-export interface UserService { ... }
+function createUserService(db: DrizzleDb) {
+  const service = { ... };
 
-function createUserService(db: DrizzleDb): UserService { ... }
+  return service;
+}
 
 /**
  * The primary export, the production singleton, used by Server Actions, API routes, etc.
@@ -38,6 +40,9 @@ export { createUserService };
 - **Default export** = production singleton using `getDb()` from `server/db/client.ts`
 - **Named export `createXService`** = factory for tests (inject test DB)
 - Services receive `db` as parameter - no global state
+- Bind the returned object to `const service` and `return service;` - reference sibling methods via `service.` (never `this.`)
+- No exported service interface - the factory return type is inferred (use `ReturnType<typeof createXService>` when a consumer needs to name it)
+- Service methods use method shorthand (`async name(...) { ... }`), not arrow-function properties (arrow callbacks inside method bodies are fine)
 - Types from `types/` (Zod schemas with `z.infer`)
 
 ## Database Client

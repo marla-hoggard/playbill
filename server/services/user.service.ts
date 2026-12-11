@@ -25,26 +25,10 @@ const publicUserColumns = {
   updatedAt: users.updatedAt,
 } satisfies Record<keyof User, AnyPgColumn>;
 
-export interface UserService {
-  createUser(data: CreateUserData): Promise<User>;
-  getUserById(id: string): Promise<User | null>;
-  getUserByUsername(username: string): Promise<User | null>;
-  getUserByEmail(email: string): Promise<User | null>;
-  getAllUsers(): Promise<User[]>;
-  updateUser(id: string, data: UpdateUserData): Promise<User | null>;
-  deleteUser(id: string): Promise<boolean>;
-  verifyPassword(password: string, passwordHash: string): Promise<boolean>;
-  updatePassword(
-    id: string,
-    oldPassword: string,
-    newPassword: string,
-  ): Promise<boolean>;
-}
-
 function createUserService(
   db: ReturnType<typeof import('drizzle-orm/node-postgres').drizzle>,
-): UserService {
-  return {
+) {
+  const service = {
     async createUser(data: CreateUserData): Promise<User> {
       const id = generateId();
       const normalizedData = ZCreateUserData.parse(data);
@@ -159,7 +143,10 @@ function createUserService(
       oldPassword: string,
       newPassword: string,
     ): Promise<boolean> {
-      const isCorrectOldPassword = await this.verifyPassword(id, oldPassword);
+      const isCorrectOldPassword = await service.verifyPassword(
+        id,
+        oldPassword,
+      );
       if (!isCorrectOldPassword) return false;
 
       const passwordHash = await bcrypt.hash(newPassword, 10);
@@ -171,6 +158,8 @@ function createUserService(
       return true;
     },
   };
+
+  return service;
 }
 
 type FieldMessage = { field: string; message: string };

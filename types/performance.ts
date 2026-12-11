@@ -46,3 +46,6 @@ export const ZCreatePerformanceData = z.object({
   seenBy: z.array(z.string()), // Array of user IDs who saw this performance
 });
 export type CreatePerformanceData = z.infer<typeof ZCreatePerformanceData>;
+
+export const ZUpdatePerformanceData = ZCreatePerformanceData.partial();
+export type UpdatePerformanceData = z.infer<typeof ZUpdatePerformanceData>;
