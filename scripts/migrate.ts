@@ -1,4 +1,3 @@
-// scripts/migrate.ts
 import 'dotenv/config';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -15,7 +14,6 @@ function readJournal(): Entry[] {
   const journal = JSON.parse(
     readFileSync(path.join(MIGRATIONS_FOLDER, 'meta/_journal.json'), 'utf8'),
   ) as { entries: { idx: number; tag: string; when: number }[] };
-
   return journal.entries.map((e) => ({
     ...e,
     hash: createHash('sha256')
@@ -26,7 +24,6 @@ function readJournal(): Entry[] {
   }));
 }
 
-// hash -> created_at, as stored by Drizzle
 async function readApplied(pool: Pool): Promise<Map<string, number>> {
   const { rows: exists } = await pool.query(
     `select to_regclass('drizzle.__drizzle_migrations') as t`,
@@ -38,10 +35,70 @@ async function readApplied(pool: Pool): Promise<Map<string, number>> {
   return new Map(rows.map((r) => [r.hash, Number(r.created_at)]));
 }
 
+let pending: Entry[] = [];
+
+function statementsOf(tag: string): string[] {
+  return readFileSync(path.join(MIGRATIONS_FOLDER, `${tag}.sql`), 'utf8')
+    .split('--> statement-breakpoint')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function reportFailure(err: unknown) {
+  const e = err as { query?: string; cause?: unknown; message?: string };
+  const query = e.query?.trim();
+
+  // Drizzle's error doesn't name the migration, so find the file containing the failed statement
+  if (query && pending.length > 0) {
+    const matches = pending.filter((p) => statementsOf(p.tag).includes(query));
+    if (matches.length === 1) {
+      console.error(`\nMigration FAILED: ${matches[0].tag}`);
+    } else if (matches.length > 1) {
+      console.error(
+        `\nMigration FAILED: one of ${matches.map((m) => m.tag).join(', ')} (same statement appears in each)`,
+      );
+    } else {
+      console.error(
+        '\nMigration FAILED (could not match the statement to a migration file)',
+      );
+    }
+  } else {
+    console.error('\nMigration FAILED');
+  }
+
+  const pg = (e.cause ?? err) as Record<string, unknown>;
+  console.error(`  Error:     ${String(pg.message ?? e.message)}`);
+  for (const key of [
+    'code',
+    'detail',
+    'hint',
+    'position',
+    'where',
+    'table',
+    'column',
+    'constraint',
+  ]) {
+    if (pg[key] !== undefined && pg[key] !== null)
+      console.error(
+        `  ${key[0].toUpperCase() + key.slice(1)}:`.padEnd(12) +
+          ` ${String(pg[key])}`,
+      );
+  }
+  if (query) console.error(`  Statement: ${query}`);
+
+  if (pending.length > 0) {
+    console.error(
+      '\nThe pending migrations run in one transaction, so none of these were applied:',
+    );
+    for (const p of pending) console.error(`  - ${p.tag}`);
+  }
+  if (process.env.DEBUG) console.error('\nFull error:', err);
+  else console.error('\n(set DEBUG=1 to print the full error and stack)');
+}
+
 async function main() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('DATABASE_URL is not set');
-
   const entries = readJournal();
   const pool = new Pool({ connectionString: url });
 
@@ -50,18 +107,17 @@ async function main() {
     console.log(`Migrating ${host}${pathname}`);
 
     const before = await readApplied(pool);
+    // Same rule Drizzle uses: pending = journal entries newer than the latest applied created_at
+    const latest = Math.max(0, ...before.values());
+    pending = entries.filter((e) => e.when > latest);
     await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS_FOLDER });
     const after = await readApplied(pool);
 
     await pool.query(`
       create table if not exists drizzle.migration_log (
-        idx         integer primary key,
-        tag         text    not null,
-        hash        text    not null,
-        when_ms     bigint  not null,
-        applied_at  timestamptz  -- null = applied before the log existed
-      )
-    `);
+        idx integer primary key, tag text not null, hash text not null,
+        when_ms bigint not null, applied_at timestamptz
+      )`);
     const { rows: logRows } = await pool.query<{ idx: number; hash: string }>(
       'select idx, hash from drizzle.migration_log',
     );
@@ -78,7 +134,6 @@ async function main() {
       if (appliedNow) {
         ran.push(e);
       } else if (!after.has(e.hash)) {
-        // Not applied, or applied under a different hash
         const sameWhen = [...after.values()].includes(e.when);
         warnings.push(
           sameWhen
@@ -108,7 +163,6 @@ async function main() {
       }
     }
 
-    // Primary output: what actually ran
     if (ran.length === 0) {
       console.log('Already up to date, nothing to apply.');
     } else {
@@ -117,15 +171,11 @@ async function main() {
       );
       for (const e of ran) console.log(`  + ${e.tag}`);
     }
-
-    // Secondary output: one quiet line, only when it happens
     if (backfilled > 0) {
       console.log(
         `(backfilled ${backfilled} earlier migration${backfilled === 1 ? '' : 's'} into drizzle.migration_log)`,
       );
     }
-
-    // Anything unexpected is always shown
     for (const w of warnings) console.warn(`  ! ${w}`);
     if (warnings.length > 0) process.exitCode = 1;
   } finally {
@@ -134,6 +184,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('Migration failed:', err);
+  reportFailure(err);
   process.exit(1);
 });
