@@ -1,6 +1,6 @@
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { performances, seen } from '@/server/db/schema';
+import { PERFORMANCE_LEVELS, performances, seen } from '@/server/db/schema';
 import { ZUser } from './user';
 
 /** The database schema for a performance */
@@ -40,6 +40,7 @@ export const ZCreatePerformanceData = z.object({
   city: z.string().trim().min(1, 'City is required'),
   state: z.string().trim().length(2, 'State must be 2 characters'),
   country: z.string().trim().min(1, 'Country is required'),
+  level: z.enum(PERFORMANCE_LEVELS).optional(),
   datePerformed: z.iso.date('Please enter a valid date'),
   timePerformed: z.iso.time('Please enter a valid time').optional(),
   imageUrl: z.url('Please enter a valid URL').optional(), // Optional image URL for the performance (i.e. playbill cover or show logo)

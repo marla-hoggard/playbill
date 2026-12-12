@@ -62,6 +62,7 @@ describe('Performance Service', () => {
         city: 'London',
         state: 'LN',
         country: 'UK',
+        level: 'Broadway',
         datePerformed: '2024-01-15',
         timePerformed: '19:30',
         seenBy: [user1.id, user2.id],
@@ -74,6 +75,7 @@ describe('Performance Service', () => {
       expect(perf.country).toBe('UK');
       expect(perf.datePerformed).toBe('2024-01-15');
       expect(perf.timePerformed).toBe('19:30:00');
+      expect(perf.level).toBe('Broadway');
       expect(perf.seenBy).toHaveLength(2);
       expect(perf.seenBy.map((s) => s.lastName)).toEqual(['User', 'User2']);
       const seen1 = perf.seenBy[0];
@@ -92,6 +94,28 @@ describe('Performance Service', () => {
         review: null,
         rating: null,
       });
+    });
+
+    it('should apply correct default values', async () => {
+      const perf = await PerformanceService.createPerformance({
+        name: 'Hamlet',
+        venue: 'Globe',
+        city: 'London',
+        state: 'LN',
+        country: 'UK',
+        datePerformed: '2024-01-15',
+        seenBy: [],
+      });
+
+      expect(perf.name).toBe('Hamlet');
+      expect(perf.venue).toBe('Globe');
+      expect(perf.city).toBe('London');
+      expect(perf.state).toBe('LN');
+      expect(perf.country).toBe('UK');
+      expect(perf.datePerformed).toBe('2024-01-15');
+      expect(perf.timePerformed).toBe(null);
+      expect(perf.level).toBe('Other');
+      expect(perf.seenBy).toHaveLength(0);
     });
   });
 
@@ -433,7 +457,7 @@ describe('Performance Service', () => {
         // Update user1's seen record with review and rating
         await getTestDb()
           .update(schema.seen)
-          .set({ review: 'Great show!', rating: '5' })
+          .set({ review: 'Great show!', rating: '2a' })
           .where(
             and(
               eq(schema.seen.performanceId, perfWithReviews.id),
@@ -444,7 +468,7 @@ describe('Performance Service', () => {
         // Update user2's seen record with review and rating
         await getTestDb()
           .update(schema.seen)
-          .set({ review: 'Good', rating: '4' })
+          .set({ review: 'Meh', rating: '4' })
           .where(
             and(
               eq(schema.seen.performanceId, perfWithReviews.id),
@@ -487,8 +511,8 @@ describe('Performance Service', () => {
         const seen1 = updated.seenBy.find((s) => s.userId === user1.id);
         const seen2 = updated.seenBy.find((s) => s.userId === user2.id);
         expect(seen1?.review).toBe('Great show!');
-        expect(seen1?.rating).toBe('5');
-        expect(seen2?.review).toBe('Good');
+        expect(seen1?.rating).toBe('2a');
+        expect(seen2?.review).toBe('Meh');
         expect(seen2?.rating).toBe('4');
       });
 
@@ -507,7 +531,7 @@ describe('Performance Service', () => {
         // Verify user1's review/rating persists
         const seen1 = updated.seenBy.find((s) => s.userId === user1.id);
         expect(seen1?.review).toBe('Great show!');
-        expect(seen1?.rating).toBe('5');
+        expect(seen1?.rating).toBe('2a');
 
         // Verify user3 has no review/rating (new entry)
         const seen3 = updated.seenBy.find((s) => s.userId === user3.id);
@@ -542,7 +566,7 @@ describe('Performance Service', () => {
         // Set review/rating for user1
         await getTestDb()
           .update(schema.seen)
-          .set({ review: 'Amazing!', rating: '5' })
+          .set({ review: 'Amazing!', rating: '1' })
           .where(
             and(
               eq(schema.seen.performanceId, perfSingle.id),
@@ -591,8 +615,8 @@ describe('Performance Service', () => {
         const seen2 = updated.seenBy.find((s) => s.userId === user2.id);
 
         expect(seen1?.review).toBe('Great show!');
-        expect(seen1?.rating).toBe('5');
-        expect(seen2?.review).toBe('Good');
+        expect(seen1?.rating).toBe('2a');
+        expect(seen2?.review).toBe('Meh');
         expect(seen2?.rating).toBe('4');
       });
 

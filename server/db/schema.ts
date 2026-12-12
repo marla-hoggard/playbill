@@ -10,7 +10,27 @@ import {
   index,
   uniqueIndex,
   check,
+  pgEnum,
 } from 'drizzle-orm/pg-core';
+
+export const PERFORMANCE_LEVELS = [
+  'Broadway',
+  'Off Broadway',
+  'Broadway Tour',
+  'Regional',
+  'Community',
+  'Friend or Family',
+  'Other',
+] as const;
+
+export const PERFORMANCE_RATINGS = ['1', '2a', '2b', '3', '4', 'CATS'] as const;
+
+export const performanceLevel = pgEnum('performance_level', PERFORMANCE_LEVELS);
+
+export const performanceRating = pgEnum(
+  'performance_rating',
+  PERFORMANCE_RATINGS,
+);
 
 export const users = pgTable(
   'users',
@@ -43,6 +63,7 @@ export const performances = pgTable(
     city: text('city').notNull(),
     state: text('state').notNull(),
     country: text('country').notNull(),
+    level: performanceLevel().default('Other'),
     datePerformed: date('date_performed').notNull(),
     timePerformed: time('time_performed'),
     imageUrl: text('image_url'),
@@ -109,7 +130,7 @@ export const seen = pgTable(
       .notNull()
       .references(() => performances.id, { onDelete: 'cascade' }),
     review: text('review'),
-    rating: text('rating'),
+    rating: performanceRating('rating'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .defaultNow()
       .notNull(),
