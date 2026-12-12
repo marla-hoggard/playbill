@@ -5,14 +5,14 @@ import { NotFoundError } from '@/server/errors';
 import {
   PerformanceWithSeenBy,
   CreatePerformanceData,
-  SeenByUser,
   ZCreatePerformanceData,
   UpdatePerformanceData,
   ZUpdatePerformanceData,
 } from '@/types/performance';
-import { eq, inArray, and, notInArray } from 'drizzle-orm';
+import { eq, and, notInArray } from 'drizzle-orm';
 import sortBy from 'lodash/sortBy';
 import { AnyPgColumn } from 'drizzle-orm/pg-core';
+import { classifyDbError } from '../db/errors';
 
 const publicPerformanceColumns = {
   id: schema.performances.id,
@@ -100,71 +100,49 @@ function createPerformanceService(db: Db) {
     ): Promise<PerformanceWithSeenBy> {
       const performanceId = generateId();
       const normalizedData = ZCreatePerformanceData.parse(data);
-      let seenByUsers: SeenByUser[] = [];
 
-      if (normalizedData.seenBy.length) {
-        const foundUsers = await db
-          .select({
-            id: schema.users.id,
-            firstName: schema.users.firstName,
-            lastName: schema.users.lastName,
-          })
-          .from(schema.users)
-          .where(inArray(schema.users.id, normalizedData.seenBy))
-          .orderBy(schema.users.lastName, schema.users.firstName);
+      try {
+        const performance = await db.transaction(async (tx) => {
+          const [performance] = await tx
+            .insert(schema.performances)
+            .values({
+              id: performanceId,
+              name: normalizedData.name,
+              venue: normalizedData.venue,
+              city: normalizedData.city,
+              state: normalizedData.state,
+              country: normalizedData.country,
+              datePerformed: normalizedData.datePerformed,
+              timePerformed: normalizedData.timePerformed,
+              imageUrl: normalizedData.imageUrl,
+            })
+            .returning(publicPerformanceColumns);
 
-        if (foundUsers.length !== normalizedData.seenBy.length) {
-          const notFoundIds = normalizedData.seenBy.filter(
-            (id) => !foundUsers.some((user) => user.id === id),
-          );
+          if (normalizedData.seenBy.length > 0) {
+            await tx.insert(schema.seen).values(
+              normalizedData.seenBy.map((userId) => ({
+                id: generateId(),
+                userId,
+                performanceId,
+              })),
+            );
+          }
 
-          throw new NotFoundError({
-            resourceName: 'User',
-            data: { notFoundUserIds: notFoundIds },
-          });
-        }
-        seenByUsers = foundUsers.map((user) => ({
-          userId: user.id,
-          firstName: user.firstName,
-          lastName: user.lastName,
-          review: null,
-          rating: null,
-        }));
-      }
-
-      const performance = await db.transaction(async (tx) => {
-        const [performance] = await tx
-          .insert(schema.performances)
-          .values({
-            id: performanceId,
-            name: normalizedData.name,
-            venue: normalizedData.venue,
-            city: normalizedData.city,
-            state: normalizedData.state,
-            country: normalizedData.country,
-            datePerformed: normalizedData.datePerformed,
-            timePerformed: normalizedData.timePerformed,
-            imageUrl: normalizedData.imageUrl,
-          })
-          .returning(publicPerformanceColumns);
+          return performance;
+        });
 
         if (normalizedData.seenBy.length > 0) {
-          await tx.insert(schema.seen).values(
-            normalizedData.seenBy.map((userId) => ({
-              id: generateId(),
-              userId,
-              performanceId,
-            })),
-          );
+          return fetchPerformanceWithSeenBy(db, performanceId);
         }
 
-        return performance;
-      });
-
-      return {
-        ...performance,
-        seenBy: seenByUsers,
-      };
+        return {
+          ...performance,
+          seenBy: [],
+        };
+      } catch (error) {
+        throwIfSeenByInvalid(error, normalizedData.seenBy);
+        throw error;
+      }
     },
 
     async updatePerformance(
@@ -173,105 +151,97 @@ function createPerformanceService(db: Db) {
     ): Promise<PerformanceWithSeenBy> {
       const normalizedData = ZUpdatePerformanceData.parse(data);
 
-      if (normalizedData.seenBy !== undefined) {
-        const { seenBy: newSeenBy, ...newPerformanceData } = normalizedData;
+      try {
+        if (normalizedData.seenBy !== undefined) {
+          const { seenBy: newSeenBy, ...newPerformanceData } = normalizedData;
 
-        return await db.transaction(async (tx) => {
-          // 1. Update performance fields if any provided
-          if (Object.keys(newPerformanceData).length > 0) {
-            const result = await tx
-              .update(schema.performances)
-              .set(newPerformanceData)
-              .where(eq(schema.performances.id, id));
+          return await db.transaction(async (tx) => {
+            // 1. Update performance fields if any provided
+            if (Object.keys(newPerformanceData).length > 0) {
+              const result = await tx
+                .update(schema.performances)
+                .set(newPerformanceData)
+                .where(eq(schema.performances.id, id));
 
-            // Check if performance exists using update result
-            if (result.rowCount === 0) {
-              throw new NotFoundError({
-                resourceName: 'Performance',
-                data: { id },
+              // Check if performance exists using update result
+              if (result.rowCount === 0) {
+                throw new NotFoundError({
+                  resourceName: 'Performance',
+                  data: { id },
+                });
+              }
+            } else {
+              // If no performance fields to update, check existence with a select
+              const existing = await tx.query.performances.findFirst({
+                where: eq(schema.performances.id, id),
+                columns: { id: true },
               });
+              if (!existing) {
+                throw new NotFoundError({
+                  resourceName: 'Performance',
+                  data: { id },
+                });
+              }
             }
-          } else {
-            // If no performance fields to update, check existence with a select
-            const existing = await tx.query.performances.findFirst({
-              where: eq(schema.performances.id, id),
-              columns: { id: true },
-            });
-            if (!existing) {
-              throw new NotFoundError({
-                resourceName: 'Performance',
-                data: { id },
-              });
-            }
-          }
 
-          // 2. Validate all users exist if seenBy is provided
-          if (newSeenBy.length > 0) {
-            const foundUsers = await tx
-              .select({
-                id: schema.users.id,
-              })
-              .from(schema.users)
-              .where(inArray(schema.users.id, newSeenBy));
+            // 2. Validate all users exist if seenBy is provided
 
-            if (foundUsers.length !== newSeenBy.length) {
-              const notFoundIds = newSeenBy.filter(
-                (userId) => !foundUsers.some((user) => user.id === userId),
-              );
-              throw new NotFoundError({
-                resourceName: 'User',
-                data: { notFoundUserIds: notFoundIds },
-              });
-            }
-          }
-
-          // 3. Remove anyone no longer in the list
-          await tx
-            .delete(schema.seen)
-            .where(
-              newSeenBy.length > 0
-                ? and(
-                    eq(schema.seen.performanceId, id),
-                    notInArray(schema.seen.userId, newSeenBy),
-                  )
-                : eq(schema.seen.performanceId, id),
-            );
-
-          // 4. Add anyone new; existing rows are left alone
-          if (newSeenBy.length > 0) {
+            // 3. Remove anyone no longer in the list
             await tx
-              .insert(schema.seen)
-              .values(
-                newSeenBy.map((userId) => ({
-                  id: generateId(),
-                  userId,
-                  performanceId: id,
-                })),
-              )
-              .onConflictDoNothing({
-                target: [schema.seen.performanceId, schema.seen.userId],
-              });
+              .delete(schema.seen)
+              .where(
+                newSeenBy.length > 0
+                  ? and(
+                      eq(schema.seen.performanceId, id),
+                      notInArray(schema.seen.userId, newSeenBy),
+                    )
+                  : eq(schema.seen.performanceId, id),
+              );
+
+            // 4. Add anyone new; existing rows are left alone
+            if (newSeenBy.length > 0) {
+              try {
+                await tx
+                  .insert(schema.seen)
+                  .values(
+                    newSeenBy.map((userId) => ({
+                      id: generateId(),
+                      userId,
+                      performanceId: id,
+                    })),
+                  )
+                  .onConflictDoNothing({
+                    target: [schema.seen.performanceId, schema.seen.userId],
+                  });
+              } catch (error) {
+                throwIfSeenByInvalid(error, data.seenBy ?? []);
+                throw error;
+              }
+            }
+
+            // Return updated performance with seenBy using transaction
+            return await fetchPerformanceWithSeenBy(tx, id);
+          });
+        } else {
+          // Simple update without seenBy changes - no transaction needed
+          const result = await db
+            .update(schema.performances)
+            .set(normalizedData)
+            .where(eq(schema.performances.id, id));
+
+          // Check if performance exists using update result
+          if (result.rowCount === 0) {
+            throw new NotFoundError({
+              resourceName: 'Performance',
+              data: { id },
+            });
           }
 
-          // Return updated performance with seenBy using transaction
-          return await fetchPerformanceWithSeenBy(tx, id);
-        });
-      } else {
-        // Simple update without seenBy changes - no transaction needed
-        const result = await db
-          .update(schema.performances)
-          .set(normalizedData)
-          .where(eq(schema.performances.id, id));
-
-        // Check if performance exists using update result
-        if (result.rowCount === 0) {
-          throw new NotFoundError({
-            resourceName: 'Performance',
-            data: { id },
-          });
+          return await fetchPerformanceWithSeenBy(db, id);
         }
-
-        return await fetchPerformanceWithSeenBy(db, id);
+      } catch (error) {
+        throwIfSeenByInvalid(error, data.seenBy ?? []);
+        throw error;
       }
     },
 
@@ -323,6 +293,20 @@ function createPerformanceService(db: Db) {
   };
 
   return service;
+}
+
+function throwIfSeenByInvalid(err: unknown, seenBy: string[]) {
+  const classified = classifyDbError(err);
+  if (
+    classified &&
+    classified.kind === 'foreign_key' &&
+    classified.constraint === 'seen_user_id_users_id_fk'
+  ) {
+    throw new NotFoundError({
+      message: 'One or more users in seenBy do not exist',
+      data: { ids: seenBy },
+    });
+  }
 }
 
 /**
