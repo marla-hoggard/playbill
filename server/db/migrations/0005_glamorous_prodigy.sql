@@ -1,0 +1,1 @@
+ALTER TABLE "performances" ALTER COLUMN "level" SET NOT NULL;

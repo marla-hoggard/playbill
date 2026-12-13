@@ -52,7 +52,7 @@ export const performances = pgTable(
     city: text('city').notNull(),
     state: text('state').notNull(),
     country: text('country').notNull(),
-    level: performanceLevel().default('Other'),
+    level: performanceLevel().notNull().default('Other'),
     datePerformed: date('date_performed').notNull(),
     timePerformed: time('time_performed'),
     imageUrl: text('image_url'),

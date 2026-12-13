@@ -1,0 +1,125 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-width: 560px;
+}
+
+.image {
+  width: 100%;
+  max-height: 16rem;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+.title {
+  font-size: 1.75rem;
+  font-weight: 700;
+  margin: 0;
+  color: var(--foreground);
+}
+
+.details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.5rem 1.5rem;
+  margin: 0;
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+
+  dt {
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--foreground);
+    opacity: 0.7;
+  }
+  dd {
+    margin: 0;
+    font-size: 1rem;
+    color: var(--foreground);
+  }
+}
+
+.seenBy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+
+  h2 {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: 0;
+    color: var(--foreground);
+  }
+}
+
+.seenByList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.seenByItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
+  border-radius: 8px;
+}
+
+.seenByContent {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  flex: 1;
+}
+
+.seenByLine {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.seenByName {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.seenByReview {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+.seenByRating {
+  margin-left: auto;
+  color: var(--foreground);
+  font-size: 0.9rem;
+}
+
+.seenByEmpty {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  .seenByReview {
+    color: #94a3b8;
+  }
+
+  .seenByEmpty {
+    color: #94a3b8;
+  }
+}

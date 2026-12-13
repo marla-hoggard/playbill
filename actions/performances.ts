@@ -1,6 +1,7 @@
 'use server';
 
 import { z } from 'zod';
+import { redirect } from 'next/navigation';
 import { type FormActionState } from '@/actions/types';
 import {
   type CreatePerformanceData,
@@ -33,14 +34,9 @@ export async function createPerformance(
     };
   }
 
+  let performance;
   try {
-    await performanceService.createPerformance(result.data);
-    // TODO: Redirect to next page instead of returning state
-    return {
-      message: null,
-      fieldErrors: {},
-      success: true,
-    };
+    performance = await performanceService.createPerformance(result.data);
   } catch (error) {
     const message =
       error instanceof Error ? error.message : 'Could not create performance';
@@ -50,4 +46,5 @@ export async function createPerformance(
       success: false,
     };
   }
+  redirect(`/performances/${performance.id}`);
 }

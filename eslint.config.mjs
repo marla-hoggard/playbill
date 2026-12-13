@@ -2,6 +2,7 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 import nextVitals from 'eslint-config-next/core-web-vitals';
 import nextTs from 'eslint-config-next/typescript';
 import unusedImports from 'eslint-plugin-unused-imports';
+import reactPlugin from 'eslint-plugin-react';
 
 const baseConfigs = defineConfig([
   ...nextVitals,
@@ -31,6 +32,7 @@ const eslintConfig = [
   {
     plugins: {
       'unused-imports': unusedImports,
+      react: reactPlugin,
     },
     rules: {
       'no-unused-vars': 'off',
@@ -55,6 +57,7 @@ const eslintConfig = [
       ],
       'react-hooks/rules-of-hooks': 'warn',
       'react-hooks/exhaustive-deps': 'warn',
+      'react/no-unknown-property': 'warn',
     },
   },
 ];
