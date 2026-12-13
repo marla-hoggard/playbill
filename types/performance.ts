@@ -1,7 +1,8 @@
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { PERFORMANCE_LEVELS, performances, seen } from '@/server/db/schema';
+import { performances, seen } from '@/server/db/schema';
 import { ZUser } from './user';
+import { PERFORMANCE_LEVELS } from '@/types/constants';
 
 /** The database schema for a performance */
 export const ZDbPerformance = createSelectSchema(performances);

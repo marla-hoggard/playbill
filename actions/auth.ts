@@ -1,6 +1,7 @@
 'use server';
 
 import { z } from 'zod';
+import { revalidateTag } from 'next/cache';
 import { type CreateUserData } from '@/types/user';
 import { ZSignupData, type SignupData } from '@/types/auth';
 import { type FormActionState } from '@/actions/types';
@@ -40,6 +41,7 @@ export async function signup(
 
   try {
     await userService.createUser(createData);
+    revalidateTag('playbill-users', { expire: 0 });
   } catch (error) {
     if (error instanceof DuplicateResourceError) {
       const field = error.field as keyof SignupData;

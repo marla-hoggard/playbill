@@ -1,0 +1,91 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  max-width: 560px;
+}
+
+.title {
+  font-size: 1.75rem;
+  font-weight: 700;
+  margin: 0;
+  color: var(--foreground);
+}
+
+.subtitle {
+  font-size: 1rem;
+  color: #475569;
+  margin: 0 0 0.5rem 0;
+}
+
+.seenByGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.seenByTitle {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0;
+  color: var(--foreground);
+}
+
+.seenByHint {
+  font-size: 0.875rem;
+  color: #64748b;
+  margin: 0;
+}
+
+.checkboxList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.375rem;
+}
+
+.checkboxLabel {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1rem;
+  color: var(--foreground);
+  cursor: pointer;
+
+  input {
+    width: 1rem;
+    height: 1rem;
+    accent-color: #2563eb;
+  }
+}
+
+
+.errorMessage {
+  font-size: 0.75rem;
+  color: #dc2626;
+  font-weight: 500;
+  margin-top: 0.25rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  .seenByGroup {
+    border-color: #334155;
+    background: #0f172a;
+  }
+
+  .seenByTitle {
+    color: var(--foreground);
+  }
+
+  .seenByHint {
+    color: #94a3b8;
+  }
+
+  .subtitle {
+    color: #94a3b8;
+  }
+}
