@@ -9,7 +9,7 @@ import {
   UpdatePerformanceData,
   ZUpdatePerformanceData,
 } from '@/types/performance';
-import { eq, and, notInArray } from 'drizzle-orm';
+import { eq, and, notInArray, desc } from 'drizzle-orm';
 import sortBy from 'lodash/sortBy';
 import { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { classifyDbError } from '../db/errors';
@@ -252,7 +252,7 @@ function createPerformanceService(db: Db) {
       return await fetchPerformanceWithSeenBy(db, id);
     },
 
-    async getPerformances(args: {
+    async getPerformances(args?: {
       limit?: number;
       offset?: number;
     }): Promise<PerformanceWithSeenBy[]> {
@@ -269,12 +269,12 @@ function createPerformanceService(db: Db) {
           },
         },
         orderBy: (p, { asc, sql }) => [
-          asc(p.datePerformed),
+          desc(p.datePerformed),
           sql`${p.timePerformed} ASC NULLS FIRST`,
           asc(p.id),
         ],
-        limit: args.limit,
-        offset: args.offset,
+        limit: args?.limit,
+        offset: args?.offset,
       });
 
       return performances.map((performance) => {

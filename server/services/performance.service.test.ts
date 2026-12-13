@@ -595,20 +595,20 @@ describe('Performance Service', () => {
 
   describe('getPerformances', () => {
     const performanceNames = [
-      'Earlier',
+      'Later',
       'NoTime',
       'HasTime',
       'LaterTime',
-      'Later',
+      'Earlier',
     ];
 
     beforeEach(async () => {
       const performanceDates = [
-        '2024-01-01',
-        '2024-02-15',
-        '2024-02-15',
-        '2024-02-15',
         '2024-03-01',
+        '2024-02-15',
+        '2024-02-15',
+        '2024-02-15',
+        '2024-01-01',
       ];
       const performanceTimes = [
         undefined,
@@ -639,7 +639,7 @@ describe('Performance Service', () => {
       }
     });
 
-    it('should return all performances ordered chronologically', async () => {
+    it('should return all performances ordered chronologically, most recent first', async () => {
       const perfs = await PerformanceService.getPerformances({});
 
       expect(perfs).toHaveLength(5);
@@ -654,13 +654,19 @@ describe('Performance Service', () => {
         limit: 2,
         offset: 0,
       });
-      expect(page1.map((p) => p.name)).toEqual(['Earlier', 'NoTime']);
+      expect(page1.map((p) => p.name)).toEqual(['Later', 'NoTime']);
 
       const page2 = await PerformanceService.getPerformances({
         limit: 2,
         offset: 2,
       });
       expect(page2.map((p) => p.name)).toEqual(['HasTime', 'LaterTime']);
+
+      const page3 = await PerformanceService.getPerformances({
+        limit: 2,
+        offset: 4,
+      });
+      expect(page3.map((p) => p.name)).toEqual(['Earlier']);
     });
   });
 

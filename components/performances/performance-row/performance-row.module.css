@@ -1,0 +1,40 @@
+.row {
+  display: grid;
+  grid-template-columns: 140px 1fr 180px;
+  gap: 1rem;
+  padding: 0.875rem 1rem;
+  align-items: center;
+  color: var(--foreground);
+  text-decoration: none;
+
+  &:not(:last-child) {
+    border-bottom: 1px solid #cbd5e1;
+  }
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  &:hover {
+    background: #f1f5f9;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    &:not(:last-child) {
+      border-bottom-color: #334155;
+    }
+
+    &:hover {
+      background: #0f172a;
+    }
+  }
+}
+
+.cell {
+  color: inherit;
+
+  &:first-child {
+    color: #64748b;
+    font-size: 0.9rem;
+  }
+}
