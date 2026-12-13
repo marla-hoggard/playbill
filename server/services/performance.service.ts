@@ -293,6 +293,12 @@ function createPerformanceService(db: Db) {
         };
       });
     },
+
+    async deletePerformance(id: string): Promise<void> {
+      await db
+        .delete(schema.performances)
+        .where(eq(schema.performances.id, id));
+    },
   };
 
   return service;

@@ -119,151 +119,6 @@ describe('Performance Service', () => {
     });
   });
 
-  describe('getPerformanceById', () => {
-    it('should return the performance with all data including seenBy', async () => {
-      const user1 = await UserService.createUser({
-        username: 'seenuser2',
-        email: 'seen2@example.com',
-        firstName: 'Seen2',
-        lastName: 'Zebra',
-        password: 'password123',
-      });
-      const user2 = await UserService.createUser({
-        username: 'seenuser3',
-        email: 'seen3@example.com',
-        firstName: 'Seen3',
-        lastName: 'Alpha',
-        password: 'password123',
-      });
-
-      const created = await PerformanceService.createPerformance({
-        name: 'Macbeth',
-        city: 'London',
-        state: 'LN',
-        country: 'UK',
-        datePerformed: '2024-02-20',
-        seenBy: [user1.id, user2.id],
-      });
-
-      const found = await PerformanceService.getPerformanceById(created.id);
-
-      expect(found.id).toBe(created.id);
-      expect(found.name).toBe('Macbeth');
-      expect(found.seenBy).toHaveLength(2);
-      expect(found.seenBy.map((s) => s.lastName)).toEqual(['Alpha', 'Zebra']);
-      const seen1 = found.seenBy[0];
-      const seen2 = found.seenBy[1];
-      expect(seen1).toMatchObject({
-        userId: user2.id,
-        firstName: 'Seen3',
-        lastName: 'Alpha',
-        review: null,
-        rating: null,
-      });
-      expect(seen2).toMatchObject({
-        userId: user1.id,
-        firstName: 'Seen2',
-        lastName: 'Zebra',
-        review: null,
-        rating: null,
-      });
-    });
-
-    it('should return empty seenBy for performance with no seen users', async () => {
-      const created = await PerformanceService.createPerformance({
-        name: 'Solo',
-        city: 'NYC',
-        state: 'NY',
-        country: 'USA',
-        datePerformed: '2024-05-01',
-        seenBy: [],
-      });
-
-      const found = await PerformanceService.getPerformanceById(created.id);
-
-      expect(found.id).toBe(created.id);
-      expect(found.name).toBe('Solo');
-      expect(found.seenBy).toEqual([]);
-    });
-
-    it('should throw NotFoundError for non-existent id', async () => {
-      await expect(
-        PerformanceService.getPerformanceById('nonexistent'),
-      ).rejects.toBeInstanceOf(NotFoundError);
-    });
-  });
-
-  describe('getPerformances', () => {
-    const performanceNames = [
-      'Earlier',
-      'NoTime',
-      'HasTime',
-      'LaterTime',
-      'Later',
-    ];
-
-    beforeEach(async () => {
-      const performanceDates = [
-        '2024-01-01',
-        '2024-02-15',
-        '2024-02-15',
-        '2024-02-15',
-        '2024-03-01',
-      ];
-      const performanceTimes = [
-        undefined,
-        undefined,
-        '19:30',
-        '20:00',
-        undefined,
-      ];
-
-      const user = await UserService.createUser({
-        username: 'seenuser',
-        email: 'seen@example.com',
-        firstName: 'Seen',
-        lastName: 'User',
-        password: 'password123',
-      });
-
-      for (let i = 0; i < performanceNames.length; i++) {
-        await PerformanceService.createPerformance({
-          name: performanceNames[i],
-          city: 'NYC',
-          state: 'NY',
-          country: 'USA',
-          datePerformed: performanceDates[i],
-          timePerformed: performanceTimes[i],
-          seenBy: i === 2 ? [user.id] : [],
-        });
-      }
-    });
-
-    it('should return all performances ordered chronologically', async () => {
-      const perfs = await PerformanceService.getPerformances({});
-
-      expect(perfs).toHaveLength(5);
-      expect(perfs.map((p) => p.name)).toEqual(performanceNames);
-      const hasTime = perfs.find((p) => p.name === 'HasTime');
-      expect(hasTime?.seenBy).toHaveLength(1);
-      expect(hasTime?.seenBy[0].firstName).toBe('Seen');
-    });
-
-    it('should respect limit and offset', async () => {
-      const page1 = await PerformanceService.getPerformances({
-        limit: 2,
-        offset: 0,
-      });
-      expect(page1.map((p) => p.name)).toEqual(['Earlier', 'NoTime']);
-
-      const page2 = await PerformanceService.getPerformances({
-        limit: 2,
-        offset: 2,
-      });
-      expect(page2.map((p) => p.name)).toEqual(['HasTime', 'LaterTime']);
-    });
-  });
-
   describe('updatePerformance', () => {
     let user1: User;
     let user2: User;
@@ -661,6 +516,229 @@ describe('Performance Service', () => {
           }),
         ).rejects.toBeInstanceOf(NotFoundError);
       });
+    });
+  });
+
+  describe('getPerformanceById', () => {
+    it('should return the performance with all data including seenBy', async () => {
+      const user1 = await UserService.createUser({
+        username: 'seenuser2',
+        email: 'seen2@example.com',
+        firstName: 'Seen2',
+        lastName: 'Zebra',
+        password: 'password123',
+      });
+      const user2 = await UserService.createUser({
+        username: 'seenuser3',
+        email: 'seen3@example.com',
+        firstName: 'Seen3',
+        lastName: 'Alpha',
+        password: 'password123',
+      });
+
+      const created = await PerformanceService.createPerformance({
+        name: 'Macbeth',
+        city: 'London',
+        state: 'LN',
+        country: 'UK',
+        datePerformed: '2024-02-20',
+        seenBy: [user1.id, user2.id],
+      });
+
+      const found = await PerformanceService.getPerformanceById(created.id);
+
+      expect(found.id).toBe(created.id);
+      expect(found.name).toBe('Macbeth');
+      expect(found.seenBy).toHaveLength(2);
+      expect(found.seenBy.map((s) => s.lastName)).toEqual(['Alpha', 'Zebra']);
+      const seen1 = found.seenBy[0];
+      const seen2 = found.seenBy[1];
+      expect(seen1).toMatchObject({
+        userId: user2.id,
+        firstName: 'Seen3',
+        lastName: 'Alpha',
+        review: null,
+        rating: null,
+      });
+      expect(seen2).toMatchObject({
+        userId: user1.id,
+        firstName: 'Seen2',
+        lastName: 'Zebra',
+        review: null,
+        rating: null,
+      });
+    });
+
+    it('should return empty seenBy for performance with no seen users', async () => {
+      const created = await PerformanceService.createPerformance({
+        name: 'Solo',
+        city: 'NYC',
+        state: 'NY',
+        country: 'USA',
+        datePerformed: '2024-05-01',
+        seenBy: [],
+      });
+
+      const found = await PerformanceService.getPerformanceById(created.id);
+
+      expect(found.id).toBe(created.id);
+      expect(found.name).toBe('Solo');
+      expect(found.seenBy).toEqual([]);
+    });
+
+    it('should throw NotFoundError for non-existent id', async () => {
+      await expect(
+        PerformanceService.getPerformanceById('nonexistent'),
+      ).rejects.toBeInstanceOf(NotFoundError);
+    });
+  });
+
+  describe('getPerformances', () => {
+    const performanceNames = [
+      'Earlier',
+      'NoTime',
+      'HasTime',
+      'LaterTime',
+      'Later',
+    ];
+
+    beforeEach(async () => {
+      const performanceDates = [
+        '2024-01-01',
+        '2024-02-15',
+        '2024-02-15',
+        '2024-02-15',
+        '2024-03-01',
+      ];
+      const performanceTimes = [
+        undefined,
+        undefined,
+        '19:30',
+        '20:00',
+        undefined,
+      ];
+
+      const user = await UserService.createUser({
+        username: 'seenuser',
+        email: 'seen@example.com',
+        firstName: 'Seen',
+        lastName: 'User',
+        password: 'password123',
+      });
+
+      for (let i = 0; i < performanceNames.length; i++) {
+        await PerformanceService.createPerformance({
+          name: performanceNames[i],
+          city: 'NYC',
+          state: 'NY',
+          country: 'USA',
+          datePerformed: performanceDates[i],
+          timePerformed: performanceTimes[i],
+          seenBy: i === 2 ? [user.id] : [],
+        });
+      }
+    });
+
+    it('should return all performances ordered chronologically', async () => {
+      const perfs = await PerformanceService.getPerformances({});
+
+      expect(perfs).toHaveLength(5);
+      expect(perfs.map((p) => p.name)).toEqual(performanceNames);
+      const hasTime = perfs.find((p) => p.name === 'HasTime');
+      expect(hasTime?.seenBy).toHaveLength(1);
+      expect(hasTime?.seenBy[0].firstName).toBe('Seen');
+    });
+
+    it('should respect limit and offset', async () => {
+      const page1 = await PerformanceService.getPerformances({
+        limit: 2,
+        offset: 0,
+      });
+      expect(page1.map((p) => p.name)).toEqual(['Earlier', 'NoTime']);
+
+      const page2 = await PerformanceService.getPerformances({
+        limit: 2,
+        offset: 2,
+      });
+      expect(page2.map((p) => p.name)).toEqual(['HasTime', 'LaterTime']);
+    });
+  });
+
+  describe('deletePerformance', () => {
+    it('should delete a performance by id', async () => {
+      const created = await PerformanceService.createPerformance({
+        name: 'ToDelete',
+        city: 'New York',
+        state: 'NY',
+        country: 'USA',
+        level: 'Broadway',
+        datePerformed: '2024-05-01',
+        seenBy: [],
+      });
+
+      await PerformanceService.deletePerformance(created.id);
+
+      await expect(
+        PerformanceService.getPerformanceById(created.id),
+      ).rejects.toBeInstanceOf(NotFoundError);
+    });
+
+    it('should delete related seenBy references', async () => {
+      const user1 = await UserService.createUser({
+        username: 'seenuser',
+        email: 'seen@example.com',
+        firstName: 'Seen',
+        lastName: 'User',
+        password: 'password123',
+      });
+      const user2 = await UserService.createUser({
+        username: 'seenuser2',
+        email: 'seen2@example.com',
+        firstName: 'Seen2',
+        lastName: 'User2',
+        password: 'password123',
+      });
+
+      const perf = await PerformanceService.createPerformance({
+        name: 'Hamlet',
+        venue: 'Globe',
+        city: 'London',
+        state: 'LN',
+        country: 'UK',
+        level: 'Broadway',
+        datePerformed: '2024-01-15',
+        timePerformed: '19:30',
+        seenBy: [user1.id, user2.id],
+      });
+
+      // Validate the data is in the db before the delete
+      const testDb = getTestDb();
+      const perfBefore = await testDb
+        .select({ id: schema.performances.id })
+        .from(schema.performances)
+        .where(eq(schema.performances.id, perf.id));
+      expect(perfBefore).toHaveLength(1);
+
+      const seenByBefore = await testDb
+        .select({ id: schema.seen.id })
+        .from(schema.seen)
+        .where(eq(schema.seen.performanceId, perf.id));
+      expect(seenByBefore).toHaveLength(2);
+
+      await PerformanceService.deletePerformance(perf.id);
+
+      // Verify the data was removed from all tables
+      const perfAfter = await testDb
+        .select({ id: schema.performances.id })
+        .from(schema.performances)
+        .where(eq(schema.performances.id, perf.id));
+      expect(perfAfter).toHaveLength(0);
+
+      const seenByAfter = await testDb
+        .select({ id: schema.seen.id })
+        .from(schema.seen)
+        .where(eq(schema.seen.performanceId, perf.id));
+      expect(seenByAfter).toHaveLength(0);
     });
   });
 });
