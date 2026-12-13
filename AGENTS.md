@@ -105,6 +105,13 @@ Rules:
 - Keep nesting to about 3 levels. If it goes deeper, split it into a separate class.
 - Don't build class names with `&` suffixes (`&-title`). That's Sass-only, and it isn't valid native CSS nesting.
 
+## Comments
+
+- Comments are meant to provide long-term clarity to a future dev or agent.
+- Comments should not be reactive - a reason why A became B, where A remains in context. They should always be in the context of the latest code without needed to know what it was before.
+- Add comments when writing code that is unintuitive, when resolving an unexpected bug or other non-obvious addition, to explain why a piece of code was added or written that. A comment is especially useful if the its likely a future dev/agent would try to modify that code if they didn't know what the comment would have said.
+- Never remove existing comments unless they are no longer necessary due directly to the changes you are making. If a change makes them outdated, update the comments to match the latest changes. An example of a comment that is no longer necessary is a TODO comment when you just fulfilled that TODO. Do not edit or delete explanatory comments that are near code you're working on that are still true.
+
 ## Test Organization
 
 - **Global setup**: `tests/global-setup.ts` - starts one testcontainers PG per run and migrates a template DB; `tests/setup.ts` clones the template per test file, calls `setDb()`, and truncates before each test

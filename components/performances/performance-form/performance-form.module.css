@@ -3,6 +3,33 @@
   flex-direction: column;
   gap: 1.25rem;
   max-width: 560px;
+
+  .timeToggle {
+    align-self: flex-start;
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: #2563eb;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      color: #60a5fa;
+    }
+  }
+
+  .cancelButton {
+    background: transparent;
+    color: var(--foreground);
+    border: 1px solid #94a3b8;
+    flex: 1;
+  }
 }
 
 .title {
@@ -63,12 +90,21 @@
   }
 }
 
-
 .errorMessage {
   font-size: 0.75rem;
   color: #dc2626;
   font-weight: 500;
   margin-top: 0.25rem;
+}
+
+.actions {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.submitButton {
+  flex: 1;
 }
 
 @media (prefers-color-scheme: dark) {

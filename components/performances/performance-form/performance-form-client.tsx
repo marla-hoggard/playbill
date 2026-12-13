@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState, useCallback, useEffect, useState } from 'react';
-import { createPerformance } from '@/actions/performances';
+import { useRouter } from 'next/navigation';
 import { useToast } from '@/components/ui/Toast/toast';
 import Input from '@/components/ui/Input/input';
 import SelectMenu from '@/components/ui/SelectMenu/select-menu';
@@ -10,46 +10,58 @@ import DateInput from '@/components/ui/DateInput/date-input';
 import TimeInput from '@/components/ui/TimeInput/time-input';
 import Button from '@/components/ui/Button/button';
 import type { FormActionState } from '@/actions/types';
-import type { CreatePerformanceData } from '@/types/performance';
-import styles from './create-performance-form.module.css';
+import type {
+  CreatePerformanceData,
+  UpdatePerformanceData,
+} from '@/types/performance';
+import styles from './performance-form.module.css';
 import { PERFORMANCE_LEVELS } from '@/types/constants';
 
-function todayISO(): string {
-  return new Date().toISOString().split('T')[0];
-}
-
-const initialValues: CreatePerformanceData = {
-  name: '',
-  venue: 'DPAC',
-  city: 'Durham',
-  state: 'NC',
-  country: 'USA',
-  level: 'Broadway Tour',
-  datePerformed: todayISO(),
-  timePerformed: '19:30',
-  seenBy: [],
-};
-
-const initialState: FormActionState<CreatePerformanceData> = {
+const initialState: FormActionState<UpdatePerformanceData> = {
   message: null,
   fieldErrors: {},
   success: false,
 };
 
-interface CreatePerformanceFormProps {
+interface PerformanceFormClientProps {
   users: { id: string; firstName: string }[];
+  initialValues: CreatePerformanceData;
+  action: (
+    state: FormActionState<UpdatePerformanceData>,
+    formData: FormData,
+  ) => Promise<FormActionState<UpdatePerformanceData>>;
+  title: string;
+  subtitle: string;
+  submitLabel: string;
+  successTitle: string;
+  errorTitle: string;
+  cancelHref: string;
 }
 
-export function CreatePerformanceForm({ users }: CreatePerformanceFormProps) {
+export function PerformanceFormClient({
+  users,
+  initialValues,
+  action,
+  title,
+  subtitle,
+  submitLabel,
+  successTitle,
+  errorTitle,
+  cancelHref,
+}: PerformanceFormClientProps) {
+  const router = useRouter();
   const { toast } = useToast();
-  const [state, formAction, isPending] = useActionState(
-    createPerformance,
-    initialState,
-  );
-  const [values, setValues] = useState<CreatePerformanceData>(() => ({
-    ...initialValues,
-    seenBy: users.map((user) => user.id),
-  }));
+  const [state, formAction, isPending] = useActionState(action, initialState);
+  const [values, setValues] = useState<CreatePerformanceData>(initialValues);
+  const [hasTime, setHasTime] = useState(initialValues.timePerformed != null);
+  const [prevInitialValues, setPrevInitialValues] = useState(initialValues);
+
+  // Resolves a bug where the form is stale if you edit twice in a row
+  if (initialValues !== prevInitialValues) {
+    setPrevInitialValues(initialValues);
+    setValues(initialValues);
+    setHasTime(initialValues.timePerformed != null);
+  }
 
   const handleChange = useCallback(
     (key: keyof CreatePerformanceData, value: string) => {
@@ -67,29 +79,37 @@ export function CreatePerformanceForm({ users }: CreatePerformanceFormProps) {
     });
   }, []);
 
+  const addTime = useCallback(() => {
+    setHasTime(true);
+    setValues((prev) => ({ ...prev, timePerformed: '19:30' }));
+  }, []);
+
+  const removeTime = useCallback(() => {
+    setHasTime(false);
+    setValues((prev) => ({ ...prev, timePerformed: null }));
+  }, []);
+
+  const handleCancel = useCallback(() => {
+    router.push(cancelHref);
+  }, [cancelHref, router]);
+
   useEffect(() => {
-    if (state.success) {
-      toast({ title: 'Performance saved', type: 'success' });
-      return;
-    }
     if (state.message) {
       toast({
-        title: 'Could not save performance',
+        title: errorTitle,
         description: state.message,
         type: 'error',
       });
     }
-  }, [state, toast]);
+  }, [state, toast, successTitle, errorTitle]);
 
   const fieldError = (key: keyof CreatePerformanceData): string | undefined =>
     state.fieldErrors[key]?.[0];
 
   return (
     <form action={formAction} className={styles.form} noValidate>
-      <h1 className={styles.title}>New Performance</h1>
-      <p className={styles.subtitle}>
-        Record the details of a performance you have seen.
-      </p>
+      <h1 className={styles.title}>{title}</h1>
+      <p className={styles.subtitle}>{subtitle}</p>
 
       <Input
         id="name"
@@ -167,14 +187,29 @@ export function CreatePerformanceForm({ users }: CreatePerformanceFormProps) {
         error={fieldError('datePerformed')}
       />
 
-      <TimeInput
-        id="timePerformed"
-        name="timePerformed"
-        label="Time performed"
-        value={values.timePerformed ?? '19:30'}
-        onChange={(value) => handleChange('timePerformed', value)}
-        error={fieldError('timePerformed')}
-      />
+      {hasTime ? (
+        <>
+          <TimeInput
+            id="timePerformed"
+            name="timePerformed"
+            label="Time performed"
+            value={values.timePerformed ?? '19:30'}
+            onChange={(value) => handleChange('timePerformed', value)}
+            error={fieldError('timePerformed')}
+          />
+          <Button
+            type="button"
+            className={styles.timeToggle}
+            onClick={removeTime}
+          >
+            Remove time
+          </Button>
+        </>
+      ) : (
+        <Button type="button" className={styles.timeToggle} onClick={addTime}>
+          Add a time
+        </Button>
+      )}
 
       <section className={styles.seenByGroup}>
         <h2 className={styles.seenByTitle}>Seen by</h2>
@@ -203,9 +238,23 @@ export function CreatePerformanceForm({ users }: CreatePerformanceFormProps) {
         )}
       </section>
 
-      <Button type="submit" disabled={isPending}>
-        {isPending ? 'Saving...' : 'Save performance'}
-      </Button>
+      <div className={styles.actions}>
+        <Button
+          type="button"
+          className={styles.cancelButton}
+          onClick={handleCancel}
+          disabled={isPending}
+        >
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          className={styles.submitButton}
+          disabled={isPending}
+        >
+          {isPending ? 'Saving...' : submitLabel}
+        </Button>
+      </div>
     </form>
   );
 }

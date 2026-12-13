@@ -2,18 +2,18 @@
 
 import { z } from 'zod';
 import { redirect } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
 import { type FormActionState } from '@/actions/types';
 import {
   type CreatePerformanceData,
+  type UpdatePerformanceData,
   ZCreatePerformanceData,
+  ZUpdatePerformanceData,
 } from '@/types/performance';
 import performanceService from '@/server/services/performance.service';
 
-export async function createPerformance(
-  _prevState: FormActionState<CreatePerformanceData>,
-  formData: FormData,
-): Promise<FormActionState<CreatePerformanceData>> {
-  const result = ZCreatePerformanceData.safeParse({
+function performanceDataFromFormData(formData: FormData) {
+  return {
     name: formData.get('name'),
     venue: formData.get('venue'),
     city: formData.get('city'),
@@ -23,7 +23,15 @@ export async function createPerformance(
     datePerformed: formData.get('datePerformed'),
     timePerformed: formData.get('timePerformed'),
     seenBy: formData.getAll('seenBy'),
-  });
+  };
+}
+
+export async function createPerformance(
+  _prevState: FormActionState<CreatePerformanceData>,
+  formData: FormData,
+): Promise<FormActionState<CreatePerformanceData>> {
+  const data = performanceDataFromFormData(formData);
+  const result = ZCreatePerformanceData.safeParse(data);
 
   if (!result.success) {
     const { fieldErrors } = z.flattenError(result.error);
@@ -46,5 +54,41 @@ export async function createPerformance(
       success: false,
     };
   }
+  revalidatePath('/performances');
   redirect(`/performances/${performance.id}`);
+}
+
+export async function updatePerformance(
+  id: string,
+  _prevState: FormActionState<UpdatePerformanceData>,
+  formData: FormData,
+): Promise<FormActionState<UpdatePerformanceData>> {
+  const data = performanceDataFromFormData(formData);
+
+  const result = ZUpdatePerformanceData.safeParse(data);
+
+  if (!result.success) {
+    const { fieldErrors } = z.flattenError(result.error);
+    return {
+      message: null,
+      fieldErrors,
+      success: false,
+    };
+  }
+
+  try {
+    await performanceService.updatePerformance(id, result.data);
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : 'Could not update performance';
+    return {
+      message,
+      fieldErrors: {},
+      success: false,
+    };
+  }
+  revalidatePath(`/performances/${id}`);
+  revalidatePath(`/performances/${id}/edit`);
+  revalidatePath('/performances');
+  redirect(`/performances/${id}`);
 }

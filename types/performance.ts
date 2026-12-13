@@ -36,14 +36,15 @@ export const ZCreatePerformanceData = z.object({
   venue: z
     .string()
     .trim()
-    .min(1, 'Venue must be at least 1 character')
+    .nullable()
+    .transform((data) => (data === '' ? null : data))
     .optional(),
   city: z.string().trim().min(1, 'City is required'),
   state: z.string().trim().length(2, 'State must be 2 characters'),
   country: z.string().trim().min(1, 'Country is required'),
   level: z.enum(PERFORMANCE_LEVELS).optional(),
   datePerformed: z.iso.date('Please enter a valid date'),
-  timePerformed: z.iso.time('Please enter a valid time').optional(),
+  timePerformed: z.iso.time('Please enter a valid time').nullable().optional(),
   imageUrl: z.url('Please enter a valid URL').optional(), // Optional image URL for the performance (i.e. playbill cover or show logo)
   seenBy: z.array(z.string()), // Array of user IDs who saw this performance
 });

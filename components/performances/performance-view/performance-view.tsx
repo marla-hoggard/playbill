@@ -1,4 +1,5 @@
 import Image from 'next/image';
+import Link from 'next/link';
 import type { PerformanceWithSeenBy } from '@/types/performance';
 import styles from './performance-view.module.css';
 
@@ -37,7 +38,15 @@ export function PerformanceView({ performance }: PerformanceViewProps) {
           loading="eager"
         />
       )}
-      <h1 className={styles.title}>{performance.name}</h1>
+      <header className={styles.titleRow}>
+        <h1 className={styles.title}>{performance.name}</h1>
+        <Link
+          href={`/performances/${performance.id}/edit`}
+          className={styles.editLink}
+        >
+          Edit
+        </Link>
+      </header>
       <dl className={styles.details}>
         <div className={styles.detail}>
           <dt>Venue</dt>
