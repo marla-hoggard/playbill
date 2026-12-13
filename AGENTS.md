@@ -61,6 +61,50 @@ export { createUserService };
 - Usernames stored with original casing, looked up case-insensitively
 - IDs: 8-10 char random alphanumeric from `server/db/id.ts`
 
+## UI Conventions
+
+- Avoid plain <input>, <button> etc. Create and use design system components saved in components/ui.
+- UI components should be in their own subfolder named for the component, which contains the react file, the css file, and optionally related files.
+
+### CSS: prefer nesting
+
+Write styles with native CSS nesting, grouping a component's states, modifiers, and child selectors inside its root rule. Don't write flat, repeated selectors.
+
+```css
+/* Do */
+.card {
+  padding: 1rem;
+
+  &:hover { ... }
+  &:focus-visible { ... }
+  &.active { ... }          /* same element has both classes */
+
+  .title {                  /* descendant */
+    font-weight: 600;
+
+    &:active { ... }
+  }
+
+  @media (min-width: 768px) {
+    padding: 2rem;
+  }
+}
+
+/* Don't */
+.card:hover { ... }
+.card.active { ... }
+.card .title { ... }
+.card .title:active { ... }
+```
+
+Rules:
+
+- Use `&` for pseudo-classes and pseudo-elements (`&:hover`, `&::before`) and for compound selectors on the same element (`&.active`).
+- A bare nested selector (`.title`) means a descendant of the parent. Use `& > .title` for direct children only.
+- Put media and container queries inside the rule they modify, not in a separate block repeating the selector.
+- Keep nesting to about 3 levels. If it goes deeper, split it into a separate class.
+- Don't build class names with `&` suffixes (`&-title`). That's Sass-only, and it isn't valid native CSS nesting.
+
 ## Test Organization
 
 - **Global setup**: `tests/global-setup.ts` - starts one testcontainers PG per run and migrates a template DB; `tests/setup.ts` clones the template per test file, calls `setDb()`, and truncates before each test
