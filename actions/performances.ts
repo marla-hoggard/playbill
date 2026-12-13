@@ -35,6 +35,7 @@ export async function createPerformance(
 
   try {
     await performanceService.createPerformance(result.data);
+    // TODO: Redirect to next page instead of returning state
     return {
       message: null,
       fieldErrors: {},

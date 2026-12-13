@@ -33,6 +33,7 @@ export default function DateInput({
         className={clsx(styles.input, error && styles.inputError)}
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        onDoubleClick={(e) => e.currentTarget.showPicker?.()}
         required={required}
       />
       {error && <span className={styles.errorMessage}>{error}</span>}

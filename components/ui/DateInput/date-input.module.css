@@ -27,6 +27,7 @@
   border-radius: 8px;
   outline: none;
   box-sizing: border-box;
+  color-scheme: light dark;
 
   &:focus {
     border-color: #2563eb;
