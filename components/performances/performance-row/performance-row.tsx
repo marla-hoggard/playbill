@@ -1,5 +1,10 @@
+'use client';
+
+import { useState } from 'react';
 import Link from 'next/link';
+import { Trash2 } from 'lucide-react';
 import type { PerformanceWithSeenBy } from '@/types/performance';
+import { DeletePerformanceModal } from './delete-performance-modal';
 import styles from './performance-row.module.css';
 
 function formatDate(date: string): string {
@@ -23,11 +28,31 @@ interface PerformanceRowProps {
 }
 
 export function PerformanceRow({ performance }: PerformanceRowProps) {
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+
   return (
-    <Link href={`/performances/${performance.id}`} className={styles.row}>
-      <span className={styles.cell}>{formatDate(performance.datePerformed)}</span>
-      <span className={styles.cell}>{performance.name}</span>
-      <span className={styles.cell}>{formatLocation(performance)}</span>
-    </Link>
+    <div className={styles.rowWrapper}>
+      <Link href={`/performances/${performance.id}`} className={styles.row}>
+        <span className={styles.cell}>{formatDate(performance.datePerformed)}</span>
+        <span className={styles.cell}>{performance.name}</span>
+        <span className={styles.cell}>{formatLocation(performance)}</span>
+      </Link>
+      <button
+        type="button"
+        className={styles.deleteButton}
+        onClick={() => setIsDeleteModalOpen(true)}
+        aria-label={`Delete ${performance.name}`}
+      >
+        <Trash2 className={styles.trashIcon} size={18} />
+      </button>
+      {isDeleteModalOpen && (
+        <DeletePerformanceModal
+          isOpen={isDeleteModalOpen}
+          onClose={() => setIsDeleteModalOpen(false)}
+          performanceId={performance.id}
+          performanceName={performance.name}
+        />
+      )}
+    </div>
   );
 }

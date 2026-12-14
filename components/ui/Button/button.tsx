@@ -1,19 +1,42 @@
 import { clsx } from 'clsx';
+import { Loader2 } from 'lucide-react';
 import styles from './button.module.css';
+
+type ButtonVariant = 'primary' | 'secondary' | 'destructive' | 'ghost';
+type ButtonSize = 'sm' | 'md' | 'lg';
+
+interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  loading?: boolean;
+}
 
 export default function Button({
   className,
   children,
   disabled = false,
+  variant = 'primary',
+  size = 'md',
+  loading = false,
   ...props
-}: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+}: ButtonProps) {
   return (
     <button
-      className={clsx(styles.button, disabled && styles.buttonDisabled, className)}
-      disabled={disabled}
+      className={clsx(
+        styles.button,
+        styles[variant],
+        styles[size],
+        disabled && styles.buttonDisabled,
+        loading && styles.buttonLoading,
+        className
+      )}
+      disabled={disabled || loading}
       {...props}
     >
-      {children}
+      {loading && <Loader2 className={styles.spinner} size={16} />}
+      <span className={clsx(styles.buttonText, loading && styles.buttonTextLoading)}>
+        {children}
+      </span>
     </button>
   );
 }

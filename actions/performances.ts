@@ -58,6 +58,35 @@ export async function createPerformance(
   redirect(`/performances/${performance.id}`);
 }
 
+export async function deletePerformance(
+  _prevState: FormActionState<{ id: string }>,
+  formData: FormData,
+): Promise<FormActionState<{ id: string }>> {
+  const id = formData.get('id') as string;
+
+  if (!id) {
+    return {
+      message: 'Performance ID is required',
+      fieldErrors: {},
+      success: false,
+    };
+  }
+
+  try {
+    await performanceService.deletePerformance(id);
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : 'Could not delete performance';
+    return {
+      message,
+      fieldErrors: {},
+      success: false,
+    };
+  }
+  revalidatePath('/performances');
+  redirect('/performances');
+}
+
 export async function updatePerformance(
   id: string,
   _prevState: FormActionState<UpdatePerformanceData>,

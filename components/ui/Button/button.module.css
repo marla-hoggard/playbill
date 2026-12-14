@@ -7,13 +7,11 @@
   font-size: 1rem;
   font-weight: 600;
   font-family: inherit;
-  color: var(--background);
-  background: var(--foreground);
   border: none;
   border-radius: 8px;
   cursor: pointer;
   outline: none;
-  transition: opacity 0.2s, transform 0.1s;
+  transition: opacity 0.2s, transform 0.1s, background-color 0.2s, color 0.2s, border-color 0.2s;
 
   &:not(:disabled) {
     &:hover {
@@ -33,4 +31,83 @@
     opacity: 0.5;
     cursor: not-allowed;
   }
+}
+
+.sm {
+  padding: 0.375rem 0.75rem;
+  font-size: 0.875rem;
+  border-radius: 6px;
+}
+
+.lg {
+  padding: 1rem 2rem;
+  font-size: 1.125rem;
+  border-radius: 10px;
+}
+
+.primary {
+  color: var(--background);
+  background: var(--foreground);
+
+  @media (prefers-color-scheme: dark) {
+    color: #0f172a;
+    background: #f8fafc;
+  }
+}
+
+.secondary {
+  color: var(--foreground);
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+
+  @media (prefers-color-scheme: dark) {
+    background: #1e293b;
+    border-color: #334155;
+  }
+}
+
+.destructive {
+  color: white;
+  background: #ef4444;
+
+  @media (prefers-color-scheme: dark) {
+    background: #dc2626;
+  }
+}
+
+.ghost {
+  color: var(--foreground);
+  background: transparent;
+
+  &:not(:disabled):hover {
+    background: #f1f5f9;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    &:not(:disabled):hover {
+      background: #1e293b;
+    }
+  }
+}
+
+.buttonLoading {
+  position: relative;
+  color: transparent;
+}
+
+.spinner {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.buttonTextLoading {
+  opacity: 0;
 }
