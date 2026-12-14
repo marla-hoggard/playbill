@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { performances, seen } from '@/server/db/schema';
 import { ZUser } from './user';
 import { PERFORMANCE_LEVELS } from '@/types/constants';
+import { ZDbCastCredit } from './cast';
 
 /** The database schema for a performance */
 export const ZDbPerformance = createSelectSchema(performances);
@@ -23,13 +24,21 @@ export const ZSeenByUser = ZDbSeen.pick({
 });
 export type SeenByUser = z.infer<typeof ZSeenByUser>;
 
+export const ZPerformanceCastCredit = ZDbCastCredit.omit({
+  performanceId: true,
+  billingOrder: true,
+  createdAt: true,
+});
+export type PerformanceCastCredit = z.infer<typeof ZPerformanceCastCredit>;
+
 /** The data for a performance, including details from the users who have seen it */
-export const ZPerformanceWithSeenBy = ZDbPerformance.omit({
+export const ZCompletePerformance = ZDbPerformance.omit({
   createdAt: true,
 }).extend({
   seenBy: z.array(ZSeenByUser),
+  castList: z.array(ZPerformanceCastCredit),
 });
-export type PerformanceWithSeenBy = z.infer<typeof ZPerformanceWithSeenBy>;
+export type CompletePerformance = z.infer<typeof ZCompletePerformance>;
 
 export const ZCreatePerformanceData = z.object({
   name: z.string().trim().min(1, 'Name is required'),

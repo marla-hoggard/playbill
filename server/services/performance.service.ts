@@ -1,9 +1,9 @@
 import * as schema from '@/server/db/schema';
 import { generateId } from '@/server/db/id';
-import { DbOrTx, getDb, type Db } from '@/server/db/client';
+import { getDb, type Db } from '@/server/db/client';
 import { NotFoundError } from '@/server/errors';
 import {
-  PerformanceWithSeenBy,
+  CompletePerformance,
   CreatePerformanceData,
   ZCreatePerformanceData,
   UpdatePerformanceData,
@@ -13,6 +13,12 @@ import { eq, and, notInArray, desc } from 'drizzle-orm';
 import sortBy from 'lodash/sortBy';
 import { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { classifyDbError } from '../db/errors';
+import {
+  fetchCompletePerformance,
+  performanceSelectColumns,
+  seenSelectColumns,
+  userSelectColumns,
+} from '@/server/services/utils';
 
 const publicPerformanceColumns = {
   id: schema.performances.id,
@@ -25,81 +31,16 @@ const publicPerformanceColumns = {
   datePerformed: schema.performances.datePerformed,
   timePerformed: schema.performances.timePerformed,
   imageUrl: schema.performances.imageUrl,
-} satisfies Record<keyof Omit<PerformanceWithSeenBy, 'seenBy'>, AnyPgColumn>;
-
-const publicPerformanceSelectColumns = {
-  id: true,
-  name: true,
-  venue: true,
-  city: true,
-  state: true,
-  country: true,
-  level: true,
-  datePerformed: true,
-  timePerformed: true,
-  imageUrl: true,
-} as const satisfies Record<
-  keyof Omit<PerformanceWithSeenBy, 'seenBy'>,
-  boolean
+} satisfies Record<
+  keyof Omit<CompletePerformance, 'seenBy' | 'castList'>,
+  AnyPgColumn
 >;
-
-const publicSeenSelectColumns = {
-  userId: true,
-  review: true,
-  rating: true,
-} as const;
-
-const publicUserSelectColumns = {
-  id: true,
-  firstName: true,
-  lastName: true,
-} as const;
-
-async function fetchPerformanceWithSeenBy(
-  dbOrTx: DbOrTx,
-  id: string,
-): Promise<PerformanceWithSeenBy> {
-  const performance = await dbOrTx.query.performances.findFirst({
-    where: eq(schema.performances.id, id),
-    columns: publicPerformanceSelectColumns,
-    with: {
-      seen: {
-        columns: publicSeenSelectColumns,
-        with: {
-          user: {
-            columns: publicUserSelectColumns,
-          },
-        },
-      },
-    },
-  });
-
-  if (!performance) {
-    throw new NotFoundError({
-      resourceName: 'Performance',
-      data: { id },
-    });
-  }
-
-  const { seen, ...performanceFields } = performance;
-
-  return {
-    ...performanceFields,
-    seenBy: sortBy(seen, ['user.lastName', 'user.firstName']).map((s) => ({
-      userId: s.user.id,
-      firstName: s.user.firstName,
-      lastName: s.user.lastName,
-      review: s.review,
-      rating: s.rating,
-    })),
-  };
-}
 
 function createPerformanceService(db: Db) {
   const service = {
     async createPerformance(
       data: CreatePerformanceData,
-    ): Promise<PerformanceWithSeenBy> {
+    ): Promise<CompletePerformance> {
       const performanceId = generateId();
       const normalizedData = ZCreatePerformanceData.parse(data);
 
@@ -135,12 +76,13 @@ function createPerformanceService(db: Db) {
         });
 
         if (normalizedData.seenBy.length > 0) {
-          return fetchPerformanceWithSeenBy(db, performanceId);
+          return fetchCompletePerformance(db, performanceId);
         }
 
         return {
           ...performance,
           seenBy: [],
+          castList: [],
         };
       } catch (error) {
         throwIfSeenByInvalid(error, normalizedData.seenBy);
@@ -151,7 +93,7 @@ function createPerformanceService(db: Db) {
     async updatePerformance(
       id: string,
       data: UpdatePerformanceData,
-    ): Promise<PerformanceWithSeenBy> {
+    ): Promise<CompletePerformance> {
       const normalizedData = ZUpdatePerformanceData.parse(data);
 
       try {
@@ -223,7 +165,7 @@ function createPerformanceService(db: Db) {
             }
 
             // Return updated performance with seenBy using transaction
-            return await fetchPerformanceWithSeenBy(tx, id);
+            return await fetchCompletePerformance(tx, id);
           });
         } else {
           // Simple update without seenBy changes - no transaction needed
@@ -240,7 +182,7 @@ function createPerformanceService(db: Db) {
             });
           }
 
-          return await fetchPerformanceWithSeenBy(db, id);
+          return await fetchCompletePerformance(db, id);
         }
       } catch (error) {
         throwIfSeenByInvalid(error, data.seenBy ?? []);
@@ -248,22 +190,22 @@ function createPerformanceService(db: Db) {
       }
     },
 
-    async getPerformanceById(id: string): Promise<PerformanceWithSeenBy> {
-      return await fetchPerformanceWithSeenBy(db, id);
+    async getPerformanceById(id: string): Promise<CompletePerformance> {
+      return await fetchCompletePerformance(db, id);
     },
 
     async getPerformances(args?: {
       limit?: number;
       offset?: number;
-    }): Promise<PerformanceWithSeenBy[]> {
+    }): Promise<CompletePerformance[]> {
       const performances = await db.query.performances.findMany({
-        columns: publicPerformanceSelectColumns,
+        columns: performanceSelectColumns,
         with: {
           seen: {
-            columns: publicSeenSelectColumns,
+            columns: seenSelectColumns,
             with: {
               user: {
-                columns: publicUserSelectColumns,
+                columns: userSelectColumns,
               },
             },
           },
@@ -290,6 +232,7 @@ function createPerformanceService(db: Db) {
               rating: s.rating,
             }),
           ),
+          castList: [], // TODO: Decide whether this endpoint needs the cast list
         };
       });
     },

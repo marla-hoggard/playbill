@@ -1,0 +1,191 @@
+import * as schema from '@/server/db/schema';
+import { getDb, type Db } from '@/server/db/client';
+import { CompletePerformance } from '@/types/performance';
+import {
+  DbCastCredit,
+  DbPerformer,
+  SetCastListPayload,
+  ZSetCastListPayload,
+} from '@/types/cast';
+import { generateId } from '../db/id';
+import { classifyDbError } from '../db/errors';
+import { NotFoundError } from '../errors';
+import { eq, and, notInArray, sql, getTableColumns } from 'drizzle-orm';
+import { fetchCompletePerformance } from '@/server/services/utils';
+
+function createCastService(db: Db) {
+  const service = {
+    async setCastList(data: SetCastListPayload): Promise<CompletePerformance> {
+      const { performanceId, castList } = ZSetCastListPayload.parse(data);
+
+      return db.transaction(async (tx) => {
+        // 1. Lock the parent (performance table) serializes concurrent edits and doubles as the existence check
+        const [parent] = await tx
+          .select({ id: schema.performances.id })
+          .from(schema.performances)
+          .where(eq(schema.performances.id, performanceId))
+          .for('no key update');
+        if (!parent)
+          throw new NotFoundError({
+            resourceName: 'Performance',
+            data: { id: performanceId },
+          });
+
+        // 2. Check for existing cast credits for this performance
+        const { createdAt: _createdAt, ...existingCastColumns } =
+          getTableColumns(schema.castCredits);
+        const existingCastCreditsInDb = await tx
+          .select(existingCastColumns)
+          .from(schema.castCredits)
+          .where(eq(schema.castCredits.performanceId, performanceId));
+        const existingCreditsById = existingCastCreditsInDb.reduce(
+          (acc, credit) => {
+            acc[credit.id] = credit;
+            return acc;
+          },
+          {} as Record<string, Omit<DbCastCredit, 'createdAt'>>,
+        );
+
+        // Put together all our data to write
+        const peopleToCreate: Omit<DbPerformer, 'createdAt'>[] = [];
+        const castListingsToWrite: Omit<DbCastCredit, 'createdAt'>[] = [];
+        const persistedCreditIds: string[] = [];
+        castList.forEach((credit, billingOrder) => {
+          const personId = credit.personId ?? generateId();
+          if (!credit.personId) {
+            peopleToCreate.push({
+              id: personId,
+              canonicalName: credit.nameAsBilled,
+            });
+          }
+
+          if (credit.id) {
+            const existingCredit = existingCreditsById[credit.id];
+            if (!existingCredit) {
+              throw new NotFoundError({
+                message: 'Cast credit not found for performance',
+                data: { creditId: credit.id, performanceId },
+              });
+            }
+            // Track which cast records already exist and are persisted
+            // We're going to delete all other existing records
+            persistedCreditIds.push(credit.id);
+
+            // Spreading old + new allows undefined payload fields to keep their old values
+            // while null fields reset nullable fields to null
+            castListingsToWrite.push({
+              ...existingCredit,
+              ...credit,
+              performanceId,
+              personId,
+              billingOrder,
+            });
+          } else {
+            castListingsToWrite.push({
+              id: generateId(),
+              performanceId,
+              nameAsBilled: credit.nameAsBilled,
+              role: credit.role,
+              personId,
+              billingOrder,
+              bio: credit.bio ?? null,
+              isUnderstudy: credit.isUnderstudy,
+              performed: credit.performed,
+              headshotUrl: credit.headshotUrl ?? null,
+            });
+          }
+        });
+
+        // 3. Create new person records for each new performer
+        if (peopleToCreate.length) {
+          await tx.insert(schema.people).values(peopleToCreate);
+        }
+
+        // 4. Delete any cast credits whose ids are not present in the new list
+        if (existingCastCreditsInDb.length) {
+          // If we have any credits to persist, filter those out
+          if (persistedCreditIds.length) {
+            await tx
+              .delete(schema.castCredits)
+              .where(
+                and(
+                  eq(schema.castCredits.performanceId, performanceId),
+                  notInArray(schema.castCredits.id, persistedCreditIds),
+                ),
+              );
+          } else {
+            // Otherwise, delete all credits from this show
+            await tx
+              .delete(schema.castCredits)
+              .where(and(eq(schema.castCredits.performanceId, performanceId)));
+          }
+        }
+
+        // 5. Add or update the full new cast list
+        if (castListingsToWrite.length) {
+          try {
+            await tx
+              .insert(schema.castCredits)
+              .values(castListingsToWrite)
+              // This ensures that any existing credits are updated with new values only where values have changed
+              // If nothing has changed, no update is made, if anything is different, new values overwrite the old
+              .onConflictDoUpdate({
+                target: schema.castCredits.id,
+                set: {
+                  nameAsBilled: sql`excluded.name_as_billed`,
+                  role: sql`excluded.role`,
+                  personId: sql`excluded.person_id`,
+                  billingOrder: sql`excluded.billing_order`,
+                  bio: sql`excluded.bio`,
+                  isUnderstudy: sql`excluded.is_understudy`,
+                  performed: sql`excluded.performed`,
+                  headshotUrl: sql`excluded.headshot_url`,
+                },
+                setWhere: sql`(${schema.castCredits.nameAsBilled}, ${schema.castCredits.role}, ${schema.castCredits.personId}, ${schema.castCredits.billingOrder}, ${schema.castCredits.bio}, ${schema.castCredits.isUnderstudy}, ${schema.castCredits.performed}, ${schema.castCredits.headshotUrl})
+          is distinct from (excluded.name_as_billed, excluded.role, excluded.person_id, excluded.billing_order, excluded.bio, excluded.is_understudy, excluded.performed, excluded.headshot_url)`,
+              });
+          } catch (error) {
+            throwIfPersonIdInvalid(
+              error,
+              castList.flatMap((credit) =>
+                credit.personId ? [credit.personId] : [],
+              ),
+            );
+            throw error;
+          }
+        }
+
+        return fetchCompletePerformance(tx, performanceId);
+      });
+    },
+  };
+
+  return service;
+}
+
+function throwIfPersonIdInvalid(err: unknown, personIds: string[]) {
+  const classified = classifyDbError(err);
+  if (
+    classified &&
+    classified.kind === 'foreign_key' &&
+    classified.constraint === 'cast_credits_person_id_people_id_fk'
+  ) {
+    throw new NotFoundError({
+      message: 'One or more people in castList do not exist',
+      data: { ids: personIds },
+    });
+  }
+}
+
+/**
+ * The primary export, the production singleton, used by Server Actions, API routes, etc.
+ * Uses the default database connection from process.env.DATABASE_URL
+ * Use this export for any application code that should connect to the main database
+ */
+export default createCastService(getDb());
+
+/**
+ * Factory function to create a new cast service with a custom database connection
+ * Use this for testing or multi-tenancy scenarios
+ */
+export { createCastService };

@@ -7,7 +7,7 @@ import { eq, and } from 'drizzle-orm';
 import assert from 'assert';
 import { NotFoundError } from '../errors';
 import { User } from '@/types/user';
-import { PerformanceWithSeenBy } from '@/types/performance';
+import { CompletePerformance } from '@/types/performance';
 
 const UserService = createUserService(getTestDb());
 const PerformanceService = createPerformanceService(getTestDb());
@@ -123,7 +123,7 @@ describe('Performance Service', () => {
     let user1: User;
     let user2: User;
     let user3: User;
-    let performance: PerformanceWithSeenBy;
+    let performance: CompletePerformance;
 
     beforeEach(async () => {
       user1 = await UserService.createUser({
@@ -294,7 +294,7 @@ describe('Performance Service', () => {
     });
 
     describe('seenBy updates', () => {
-      let perfWithReviews: PerformanceWithSeenBy;
+      let perfWithReviews: CompletePerformance;
 
       beforeEach(async () => {
         // Create a fresh performance with seenBy and set review/rating values

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Trash2 } from 'lucide-react';
-import type { PerformanceWithSeenBy } from '@/types/performance';
+import type { CompletePerformance } from '@/types/performance';
 import { DeletePerformanceModal } from './delete-performance-modal';
 import styles from './performance-row.module.css';
 
@@ -16,7 +16,7 @@ function formatDate(date: string): string {
   });
 }
 
-function formatLocation(performance: PerformanceWithSeenBy): string {
+function formatLocation(performance: CompletePerformance): string {
   if (performance.state === 'NA') {
     return `${performance.city}, ${performance.country}`;
   }
@@ -24,7 +24,7 @@ function formatLocation(performance: PerformanceWithSeenBy): string {
 }
 
 interface PerformanceRowProps {
-  performance: PerformanceWithSeenBy;
+  performance: CompletePerformance;
 }
 
 export function PerformanceRow({ performance }: PerformanceRowProps) {
@@ -33,7 +33,9 @@ export function PerformanceRow({ performance }: PerformanceRowProps) {
   return (
     <div className={styles.rowWrapper}>
       <Link href={`/performances/${performance.id}`} className={styles.row}>
-        <span className={styles.cell}>{formatDate(performance.datePerformed)}</span>
+        <span className={styles.cell}>
+          {formatDate(performance.datePerformed)}
+        </span>
         <span className={styles.cell}>{performance.name}</span>
         <span className={styles.cell}>{formatLocation(performance)}</span>
       </Link>

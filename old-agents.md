@@ -7,6 +7,8 @@ Implementation plans are stored in `/Users/Marla/.local/share/kilo/plans/`:
 
 **Always read the complete implementation plan first** — it contains all resolved architecture decisions, folder layout, and slice definitions.
 
+This repo uses `pnpm`. Never try to run `npm` or `yarn` commands in this repo.
+
 # Architecture Patterns (established during implementation)
 
 ## Service Layer Pattern
@@ -65,6 +67,7 @@ export { createUserService };
 
 - Avoid plain <input>, <button> etc. Create and use design system components saved in components/ui.
 - UI components should be in their own subfolder named for the component, which contains the react file, the css file, and optionally related files.
+- Use lucide-react for icons. Import as NameIcon, ex: `import { Drama as DramaIcon } from lucide-react`.
 
 ### CSS: prefer nesting
 

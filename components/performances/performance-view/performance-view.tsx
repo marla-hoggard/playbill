@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import type { PerformanceWithSeenBy } from '@/types/performance';
+import type { CompletePerformance } from '@/types/performance';
 import styles from './performance-view.module.css';
 
 function formatDate(date: string): string {
@@ -20,7 +20,7 @@ function formatTime(time: string): string {
 }
 
 interface PerformanceViewProps {
-  performance: PerformanceWithSeenBy;
+  performance: CompletePerformance;
 }
 
 export function PerformanceView({ performance }: PerformanceViewProps) {

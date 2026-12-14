@@ -1,0 +1,95 @@
+import * as schema from '@/server/db/schema';
+import {
+  CompletePerformance,
+  DbPerformance,
+  DbSeen,
+} from '@/types/performance';
+import { DbUser } from '@/types/user';
+import { DbOrTx } from '@/server/db/client';
+import { eq, asc } from 'drizzle-orm';
+import sortBy from 'lodash/sortBy';
+import { NotFoundError } from '@/server/errors';
+import { DbCastCredit } from '@/types/cast';
+
+type ColumnSelection<T> = Partial<Record<keyof T, boolean>>;
+
+export const performanceSelectColumns = {
+  id: true,
+  name: true,
+  venue: true,
+  city: true,
+  state: true,
+  country: true,
+  level: true,
+  datePerformed: true,
+  timePerformed: true,
+  imageUrl: true,
+} as const satisfies ColumnSelection<DbPerformance>;
+
+export const seenSelectColumns = {
+  userId: true,
+  review: true,
+  rating: true,
+} as const satisfies ColumnSelection<DbSeen>;
+
+export const userSelectColumns = {
+  id: true,
+  firstName: true,
+  lastName: true,
+} as const satisfies ColumnSelection<DbUser>;
+
+export const castCreditSelectColumns = {
+  id: true,
+  nameAsBilled: true,
+  role: true,
+  personId: true,
+  bio: true,
+  isUnderstudy: true,
+  performed: true,
+  headshotUrl: true,
+} as const satisfies ColumnSelection<DbCastCredit>;
+
+export async function fetchCompletePerformance(
+  dbOrTx: DbOrTx,
+  id: string,
+): Promise<CompletePerformance> {
+  const performance = await dbOrTx.query.performances.findFirst({
+    where: eq(schema.performances.id, id),
+    columns: performanceSelectColumns,
+    with: {
+      seen: {
+        columns: seenSelectColumns,
+        with: {
+          user: {
+            columns: userSelectColumns,
+          },
+        },
+      },
+      castCredits: {
+        columns: castCreditSelectColumns,
+        orderBy: [asc(schema.castCredits.billingOrder)],
+      },
+    },
+  });
+
+  if (!performance) {
+    throw new NotFoundError({
+      resourceName: 'Performance',
+      data: { id },
+    });
+  }
+
+  const { seen, castCredits, ...performanceFields } = performance;
+
+  return {
+    ...performanceFields,
+    seenBy: sortBy(seen, ['user.lastName', 'user.firstName']).map((s) => ({
+      userId: s.user.id,
+      firstName: s.user.firstName,
+      lastName: s.user.lastName,
+      review: s.review,
+      rating: s.rating,
+    })),
+    castList: castCredits,
+  };
+}

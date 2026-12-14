@@ -1,0 +1,159 @@
+# Architecture Patterns (established during implementation)
+
+## Service Layer Pattern
+
+Services live in `server/services/` and are **framework-agnostic** (zero Next.js imports). They contain business logic + Drizzle queries directly.
+
+**Factory pattern with default export:**
+
+```ts
+// server/services/user.service.ts
+function createUserService(db: DrizzleDb) {
+  const service = { ... };
+
+  return service;
+}
+
+/**
+ * The primary export, the production singleton, used by Server Actions, API routes, etc.
+ * Uses the default database connection from process.env.DATABASE_URL
+ * Use this export for any application code that should connect to the main database
+ */
+export default createUserService(getDb());
+
+/**
+ * Factory function to create a new user service with a custom database connection
+ * Use this for testing or multi-tenancy scenarios
+ */
+export { createUserService };
+```
+
+- **Default export** = production singleton using `getDb()` from `server/db/client.ts`
+- **Named export `createXService`** = factory for tests (inject test DB)
+- Services receive `db` as parameter - no global state
+- Bind the returned object to `const service` and `return service;` - reference sibling methods via `service.` (never `this.`)
+- No exported service interface - the factory return type is inferred (use `ReturnType<typeof createXService>` when a consumer needs to name it)
+- Service methods use method shorthand (`async name(...) { ... }`), not arrow-function properties (arrow callbacks inside method bodies are fine)
+- Types from `types/` (Zod schemas with `z.infer`)
+
+## Database Client
+
+`server/db/client.ts` - single source for DB connection:
+
+- `getDb()` - returns singleton (creates from `DATABASE_URL` if needed)
+- `setDb(db)` - inject test database
+- `Db` - exported DB type (`ReturnType<typeof drizzle<typeof schemaWithRelations>>`)
+
+## Schema Conventions
+
+- **Case-insensitive unique**: `uniqueIndex('name_lower_idx').on(sql`lower(${t.column})`)`
+- **Enforce lowercase**: `check('name_lowercase', sql`${t.column} = lower(${t.column})`)`
+- Emails always stored lowercase (Zod `.toLowerCase()` + DB check constraint)
+- Usernames stored with original casing, looked up case-insensitively
+- IDs: 8-10 char random alphanumeric from `server/db/id.ts`
+
+## UI Conventions
+
+- Avoid plain `<input>`, `<button>`, etc. Create and use design system components saved in `components/ui`.
+- UI components should be in their own subfolder named for the component, which contains the react file, the css file, and optionally related files.
+- Use `lucide-react` for icons. Import as `NameIcon`, ex: `import { Drama as DramaIcon } from 'lucide-react'`.
+
+### CSS: prefer nesting
+
+Write styles with native CSS nesting, grouping a component's states, modifiers, and child selectors inside its root rule. Don't write flat, repeated selectors.
+
+```css
+/* Do */
+.card {
+  padding: 1rem;
+
+  &:hover { ... }
+  &:focus-visible { ... }
+  &.active { ... }          /* same element has both classes */
+
+  .title {                  /* descendant */
+    font-weight: 600;
+
+    &:active { ... }
+  }
+
+  @media (min-width: 768px) {
+    padding: 2rem;
+  }
+}
+
+/* Don't */
+.card:hover { ... }
+.card.active { ... }
+.card .title { ... }
+.card .title:active { ... }
+```
+
+Rules:
+
+- Use `&` for pseudo-classes and pseudo-elements (`&:hover`, `&::before`) and for compound selectors on the same element (`&.active`).
+- A bare nested selector (`.title`) means a descendant of the parent. Use `& > .title` for direct children only.
+- Put media and container queries inside the rule they modify, not in a separate block repeating the selector.
+- Keep nesting to about 3 levels. If it goes deeper, split it into a separate class.
+- Don't build class names with `&` suffixes (`&-title`). That's Sass-only, and it isn't valid native CSS nesting.
+
+## Comments
+
+- Comments are meant to provide long-term clarity to a future dev or agent.
+- Comments should not be reactive - a reason why A became B, where A remains in context. They should always be in the context of the latest code without needing to know what it was before.
+- Add comments when writing code that is unintuitive, when resolving an unexpected bug or other non-obvious addition, to explain why a piece of code was added or written that way. A comment is especially useful if it's likely a future dev/agent would try to modify that code if they didn't know what the comment would have said.
+- Never remove existing comments unless they are no longer necessary due directly to the changes you are making. If a change makes them outdated, update the comments to match the latest changes. An example of a comment that is no longer necessary is a TODO comment when you just fulfilled that TODO. Do not edit or delete explanatory comments that are near code you're working on that are still true.
+
+## Test Organization
+
+- **Global setup**: `tests/global-setup.ts` - starts one testcontainers PG per run and migrates a template DB; `tests/setup.ts` clones the template per test file, calls `setDb()`, and truncates before each test
+- **Co-located tests**: `server/services/user.service.test.ts` next to source
+- **Vitest config**: includes both `**/*.test.ts` from all main directories
+- **Test DB**: one container per run; each test file gets its own database cloned from the template
+- **Pattern**: tests import `getTestDb()` from `@/tests/utils/db` and construct services themselves: `const userService = createUserService(getTestDb())`
+
+## Type/Validation Layer
+
+`types/` directory with Zod schemas:
+
+- `user.ts`: `ZUser`, `ZCreateUserData`, `ZUpdateUserData`
+- Export inferred types: `User = z.infer<typeof ZUser>`, `CreateUserData = z.infer<typeof ZCreateUserData>`
+- Zod schemas use `Z` prefix; inferred types have no prefix
+- Services import and parse with schemas: `ZCreateUserData.parse(data)`
+- Avoid Type Coercion unless absolutely necessary. Use proper, well-defined, strict types unless we don't control the type definitions (i.e. third party package/API) and have no better option.
+- Similarly, avoid using `!` to get around type errors. This can only be used as a last resort, similar to other type coercion. You may use this operator in test files if needed, but prefer the `assert` package over `!` when `assert` will resolve the issue. More generally, use `assert` in tests when checking something exists/is truthy and then subsequently checking further fields on that value.
+
+## Next.js Integration
+
+- **Server Actions** = mutations (thin wrappers calling services)
+- **Server Components** = data fetching (direct service calls)
+- **Route Handlers** = only NextAuth, Cloudinary signed upload, Gemini AI
+- Never import `drizzle-orm`/`pg` in `'use client'` files
+
+---
+
+# Output Format
+
+When proposing architectural changes, debugging, or outlining next steps, use these exact sections:
+
+## Resolution
+
+- Calls I'm confident enough to make now (max 5 bullets).
+- Do not put unsettled choices here.
+
+## Open Tradeoffs
+
+| Topic | Options | Tradeoff                   | My pick | Confidence |
+| ----- | ------- | -------------------------- | ------- | ---------- |
+| ...   | A vs B  | What breaks or gets harder | A       | low/med    |
+
+Write `None.` if nothing meaningful is unsettled.
+
+## Decisions Needed
+
+- Numbered choices blocking the next step.
+- Include what you'll do if I just say `go`.
+
+## Next Action
+
+- Exact files/commands to run next, or `Wait for approval.`
