@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { PerformanceCastCredit } from '@/types/performance';
 import Headshot from '@/components/ui/Headshot/headshot';
 import Badge from '@/components/ui/Badge/badge';
@@ -5,22 +6,33 @@ import Disclosure from '@/components/ui/Disclosure/disclosure';
 import styles from './cast-list.module.css';
 
 interface CastListProps {
+  performanceId: string;
   /** Credits in billing order */
   castList: PerformanceCastCredit[];
 }
 
-export function CastList({ castList }: CastListProps) {
+export function CastList({ performanceId, castList }: CastListProps) {
+  const hasCast = castList.length > 0;
+
   return (
     <section className={styles.cast}>
-      <h2 className={styles.heading}>Cast</h2>
-      {castList.length === 0 ? (
-        <p className={styles.empty}>No cast has been added yet.</p>
-      ) : (
+      <header className={styles.headingRow}>
+        <h2 className={styles.heading}>Cast</h2>
+        <Link
+          href={`/performances/${performanceId}/cast/edit`}
+          className={styles.editLink}
+        >
+          {hasCast ? 'Edit cast' : 'Add cast'}
+        </Link>
+      </header>
+      {hasCast ? (
         <ul className={styles.list}>
           {castList.map((credit) => (
             <CastListItem key={credit.id} credit={credit} />
           ))}
         </ul>
+      ) : (
+        <p className={styles.empty}>No cast has been added yet.</p>
       )}
     </section>
   );

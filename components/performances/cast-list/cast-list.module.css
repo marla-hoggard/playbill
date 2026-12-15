@@ -3,6 +3,28 @@
   flex-direction: column;
   gap: 0.5rem;
 
+  .headingRow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .editLink {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: #2563eb;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      color: #60a5fa;
+    }
+  }
+
   .heading {
     margin: 0;
     font-size: 1rem;

@@ -13,8 +13,8 @@ export type DbPerformer = z.infer<typeof ZDbPerformer>;
 export const ZWriteCastCredit = z.object({
   id: z.string().min(1).optional(), // Included if editing an existing row
   personId: z.string().min(1).nullable().optional(), // A new person will be created if omitted or null
-  nameAsBilled: z.string().min(1, 'Name as billed is required'),
-  role: z.string().min(1, 'Role is required'),
+  nameAsBilled: z.string().trim().min(1, 'Name as billed is required'),
+  role: z.string().trim().min(1, 'Role is required'),
   bio: z.string().nullable().optional(),
   isUnderstudy: z.boolean(),
   performed: z.boolean().nullable(),

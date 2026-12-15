@@ -9,6 +9,8 @@ export interface SelectMenuProps {
   onChange: (value: string) => void;
   error?: string | null;
   required?: boolean;
+  /** Compact layout with the label beside the select instead of above it */
+  inline?: boolean;
   children: React.ReactNode;
 }
 
@@ -20,10 +22,11 @@ export default function SelectMenu({
   onChange,
   error,
   required = false,
+  inline = false,
   children,
 }: SelectMenuProps) {
   return (
-    <div className={styles.selectGroup}>
+    <div className={clsx(styles.selectGroup, inline && styles.inline)}>
       <label className={styles.label} htmlFor={id}>
         {label}
         {required && <span className={styles.requiredIndicator}>*</span>}

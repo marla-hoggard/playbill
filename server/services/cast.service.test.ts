@@ -980,6 +980,18 @@ describe('Cast Service - setCastList', () => {
       },
     );
 
+    it.each(['nameAsBilled', 'role'])(
+      'should reject a credit with a whitespace-only %s',
+      async (field) => {
+        await expect(
+          CastService.setCastList({
+            performanceId: performance.id,
+            castList: [{ ...validCredit, [field]: '   ' }],
+          }),
+        ).rejects.toBeInstanceOf(ZodError);
+      },
+    );
+
     it('should reject a credit id that appears more than once', async () => {
       const initial = await CastService.setCastList({
         performanceId: performance.id,

@@ -84,7 +84,7 @@ export function PerformanceView({ performance }: PerformanceViewProps) {
           </div>
         )}
       </dl>
-      <CastList castList={castList} />
+      <CastList performanceId={performance.id} castList={castList} />
       <section className={styles.seenBy}>
         <h2>Seen by</h2>
         {seenBy.length === 0 ? (
