@@ -6,8 +6,10 @@ import Image from 'next/image';
 import styles from './headshot.module.css';
 
 // Playbill headshots are portrait rectangles, close to 3:4
-const HEADSHOT_WIDTH_PX = 48;
-const HEADSHOT_HEIGHT_PX = 64;
+const HEADSHOT_SIZES_PX = {
+  sm: { width: 48, height: 64 },
+  lg: { width: 96, height: 128 },
+} as const;
 
 function getInitials(name: string): string {
   const words = name.trim().split(/\s+/);
@@ -28,6 +30,7 @@ interface HeadshotProps {
    * visible beside the headshot, to hide it from assistive tech so the name isn't announced twice.
    */
   alt?: string;
+  size?: keyof typeof HEADSHOT_SIZES_PX;
   className?: string;
 }
 
@@ -40,6 +43,7 @@ export default function Headshot({
   name,
   imageUrl,
   alt,
+  size = 'sm',
   className,
 }: HeadshotProps) {
   // Track the URL that failed rather than a boolean, so a new imageUrl gets a fresh attempt
@@ -58,18 +62,21 @@ export default function Headshot({
         : { role: 'img', 'aria-label': label };
 
   return (
-    <span className={clsx(styles.headshot, className)} {...a11yProps}>
+    <span
+      className={clsx(styles.headshot, size === 'lg' && styles.lg, className)}
+      {...a11yProps}
+    >
       {showImage && imageUrl ? (
         // `unoptimized` because image URLs can come from any host, and the Next
         // image optimizer throws for hosts missing from `images.remotePatterns`.
         // TODO(cloudinary): uploaded headshots will come from Cloudinary. Add a Cloudinary loader
-        // (c_fill,g_face,w_96,h_128,f_auto,q_auto) for those URLs and keep `unoptimized` only for other hosts.
+        // (c_fill,g_face,f_auto,q_auto, at 2x the rendered size) for those URLs and keep `unoptimized` only for other hosts.
         <Image
           className={styles.image}
           src={imageUrl}
           alt={label}
-          width={HEADSHOT_WIDTH_PX}
-          height={HEADSHOT_HEIGHT_PX}
+          width={HEADSHOT_SIZES_PX[size].width}
+          height={HEADSHOT_SIZES_PX[size].height}
           unoptimized
           onError={() => setFailedUrl(imageUrl)}
         />

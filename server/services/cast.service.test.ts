@@ -10,6 +10,11 @@ import { ZodError } from 'zod';
 import { NotFoundError } from '../errors';
 import { User } from '@/types/user';
 import { CompletePerformance } from '@/types/performance';
+import {
+  createTestCastCredit,
+  createTestPerformance,
+  createTestPerson,
+} from '@/tests/utils/fixtures';
 
 const UserService = createUserService(getTestDb());
 const PerformanceService = createPerformanceService(getTestDb());
@@ -1309,6 +1314,229 @@ describe('Cast Service - setCastList', () => {
       expect(result.name).toBe('Show with Seen');
       expect(result.seenBy).toHaveLength(1);
       expect(result.castList).toHaveLength(1);
+    });
+  });
+});
+
+describe('Cast Service - getPerformerById', () => {
+  const person = createTestPerson({ canonicalName: 'Jane Doe' });
+
+  async function addPerformance(
+    overrides: Parameters<typeof createTestPerformance>[0],
+    credits: Parameters<typeof createTestCastCredit>[2][],
+    personId = person.id,
+  ) {
+    const performance = createTestPerformance(overrides);
+    await getTestDb().insert(schema.performances).values(performance);
+    await getTestDb()
+      .insert(schema.castCredits)
+      .values(
+        credits.map((credit, billingOrder) =>
+          createTestCastCredit(performance.id, personId, {
+            billingOrder,
+            ...credit,
+          }),
+        ),
+      );
+    return performance;
+  }
+
+  beforeEach(async () => {
+    await getTestDb().insert(schema.people).values(person);
+  });
+
+  it('should return the person with the details of their performance and role', async () => {
+    const performance = await addPerformance(
+      {
+        name: 'Hamlet',
+        city: 'London',
+        state: 'NA',
+        country: 'UK',
+        datePerformed: '2024-01-15',
+        timePerformed: '19:30',
+      },
+      [
+        {
+          id: 'credit-1',
+          nameAsBilled: 'Jane Q. Doe',
+          role: 'Ophelia',
+          bio: 'Jane bio',
+          isUnderstudy: true,
+          performed: false,
+          headshotUrl: 'http://example.com/jane.jpg',
+        },
+      ],
+    );
+
+    // toEqual on the whole result also guards against leaking extra columns
+    expect(await CastService.getPerformerById(person.id)).toEqual({
+      id: person.id,
+      canonicalName: 'Jane Doe',
+      headshotUrl: 'http://example.com/jane.jpg',
+      performances: [
+        {
+          id: performance.id,
+          name: 'Hamlet',
+          city: 'London',
+          state: 'NA',
+          country: 'UK',
+          datePerformed: '2024-01-15',
+          timePerformed: '19:30:00',
+          nameAsBilled: 'Jane Q. Doe',
+          headshotUrl: 'http://example.com/jane.jpg',
+          bio: 'Jane bio',
+          roles: [
+            {
+              id: 'credit-1',
+              role: 'Ophelia',
+              isUnderstudy: true,
+              performed: false,
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('should throw NotFoundError for a non-existent person', async () => {
+    await expect(
+      CastService.getPerformerById('nonexistent'),
+    ).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('should return no performances for a person without credits', async () => {
+    expect(await CastService.getPerformerById(person.id)).toEqual({
+      id: person.id,
+      canonicalName: 'Jane Doe',
+      headshotUrl: null,
+      performances: [],
+    });
+  });
+
+  it('should exclude other people and performances they are not in', async () => {
+    const otherPerson = createTestPerson();
+    await getTestDb().insert(schema.people).values(otherPerson);
+
+    const shared = await addPerformance({ name: 'Shared' }, [
+      { role: 'Jane role', billingOrder: 1 },
+    ]);
+    // Billed first and with a headshot and bio, so any leak would change the result
+    await getTestDb()
+      .insert(schema.castCredits)
+      .values(
+        createTestCastCredit(shared.id, otherPerson.id, {
+          role: 'Other role',
+          billingOrder: 0,
+          bio: 'Other bio',
+          headshotUrl: 'http://example.com/other.jpg',
+        }),
+      );
+    await addPerformance(
+      { name: 'Without Jane' },
+      [{ role: 'Other role' }],
+      otherPerson.id,
+    );
+
+    const result = await CastService.getPerformerById(person.id);
+
+    expect(result.headshotUrl).toBeNull();
+    expect(result.performances.map((p) => p.name)).toEqual(['Shared']);
+    expect(result.performances[0].roles.map((r) => r.role)).toEqual([
+      'Jane role',
+    ]);
+    expect(result.performances[0].bio).toBeNull();
+  });
+
+  it('should order by latest date, then earliest time with unknown first, then id', async () => {
+    // Inserted out of order so insertion order can't produce the expected result
+    const performances = [
+      { id: 'evening-b', datePerformed: '2024-12-24', timePerformed: '19:30' },
+      { id: 'oldest', datePerformed: '2023-12-31', timePerformed: '10:00' },
+      { id: 'matinee', datePerformed: '2024-12-24', timePerformed: '14:00' },
+      { id: 'evening-a', datePerformed: '2024-12-24', timePerformed: '19:30' },
+      { id: 'newest', datePerformed: '2024-12-25', timePerformed: '20:00' },
+      { id: 'no-time', datePerformed: '2024-12-24', timePerformed: null },
+    ];
+    for (const performance of performances) {
+      await addPerformance(performance, [{}]);
+    }
+
+    const result = await CastService.getPerformerById(person.id);
+    const ids = result.performances.map((p) => p.id);
+
+    expect(ids).toEqual([
+      'newest',
+      'no-time',
+      'matinee',
+      'evening-a',
+      'evening-b',
+      'oldest',
+    ]);
+    const allPerformances = await PerformanceService.getPerformances();
+    expect(ids).toEqual(allPerformances.map((p) => p.id));
+  });
+
+  describe('multiple roles in one performance', () => {
+    it('should group the roles under the performance in billing order', async () => {
+      await addPerformance({ name: 'Hamlet' }, [
+        { role: 'Gravedigger', billingOrder: 2 },
+        { role: 'Ghost', billingOrder: 0 },
+        { role: 'Player King', billingOrder: 1 },
+      ]);
+
+      const result = await CastService.getPerformerById(person.id);
+
+      expect(result.performances).toHaveLength(1);
+      expect(result.performances[0].roles.map((r) => r.role)).toEqual([
+        'Ghost',
+        'Player King',
+        'Gravedigger',
+      ]);
+    });
+
+    it('should use the first populated headshot and bio, even from different roles', async () => {
+      await addPerformance({}, [
+        { bio: null, headshotUrl: null },
+        { bio: 'First bio', headshotUrl: null },
+        { bio: 'Second bio', headshotUrl: 'http://example.com/first.jpg' },
+        { bio: null, headshotUrl: 'http://example.com/second.jpg' },
+      ]);
+
+      const [performance] = (await CastService.getPerformerById(person.id))
+        .performances;
+
+      expect(performance.bio).toBe('First bio');
+      expect(performance.headshotUrl).toBe('http://example.com/first.jpg');
+    });
+  });
+
+  describe('main headshot', () => {
+    it('should use the most recent performance that has one, regardless of insertion order', async () => {
+      await addPerformance({ datePerformed: '2023-01-01' }, [
+        { headshotUrl: 'http://example.com/middle.jpg' },
+      ]);
+      await addPerformance({ datePerformed: '2024-01-01' }, [
+        { headshotUrl: null },
+      ]);
+      await addPerformance({ datePerformed: '2022-01-01' }, [
+        { headshotUrl: 'http://example.com/oldest.jpg' },
+      ]);
+
+      const result = await CastService.getPerformerById(person.id);
+
+      expect(result.headshotUrl).toBe('http://example.com/middle.jpg');
+      // The fallback is only for the main headshot, not for the performance missing one
+      expect(result.performances[0].headshotUrl).toBeNull();
+    });
+
+    it('should be null when no performance has one', async () => {
+      await addPerformance({ datePerformed: '2023-01-01' }, [{}]);
+      await addPerformance({ datePerformed: '2024-01-01' }, [{}]);
+
+      const result = await CastService.getPerformerById(person.id);
+
+      expect(result.performances).toHaveLength(2);
+      expect(result.headshotUrl).toBeNull();
     });
   });
 });

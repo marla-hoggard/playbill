@@ -6,7 +6,7 @@ import {
 } from '@/types/performance';
 import { DbUser } from '@/types/user';
 import { DbOrTx, Tx } from '@/server/db/client';
-import { eq, asc, notExists } from 'drizzle-orm';
+import { eq, asc, desc, notExists, sql } from 'drizzle-orm';
 import sortBy from 'lodash/sortBy';
 import { NotFoundError } from '@/server/errors';
 import { DbCastCredit } from '@/types/cast';
@@ -25,6 +25,25 @@ export const performanceSelectColumns = {
   timePerformed: true,
   imageUrl: true,
 } as const satisfies ColumnSelection<DbPerformance>;
+
+/**
+ * The order for every list of performances: most recent date first, but chronological within a day,
+ * so a matinee comes before the evening show. Unknown times come first, and id breaks any ties.
+ *
+ * Takes the columns as an argument because relational queries alias the table.
+ */
+export function performanceOrderBy(
+  columns: Pick<
+    typeof schema.performances,
+    'datePerformed' | 'timePerformed' | 'id'
+  >,
+) {
+  return [
+    desc(columns.datePerformed),
+    sql`${columns.timePerformed} ASC NULLS FIRST`,
+    asc(columns.id),
+  ];
+}
 
 export const seenSelectColumns = {
   userId: true,

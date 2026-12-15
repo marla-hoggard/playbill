@@ -9,13 +9,14 @@ import {
   UpdatePerformanceData,
   ZUpdatePerformanceData,
 } from '@/types/performance';
-import { eq, and, notInArray, desc } from 'drizzle-orm';
+import { eq, and, notInArray } from 'drizzle-orm';
 import sortBy from 'lodash/sortBy';
 import { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { classifyDbError } from '../db/errors';
 import {
   deleteOrphanedPeople,
   fetchCompletePerformance,
+  performanceOrderBy,
   performanceSelectColumns,
   seenSelectColumns,
   userSelectColumns,
@@ -211,11 +212,7 @@ function createPerformanceService(db: Db) {
             },
           },
         },
-        orderBy: (p, { asc, sql }) => [
-          desc(p.datePerformed),
-          sql`${p.timePerformed} ASC NULLS FIRST`,
-          asc(p.id),
-        ],
+        orderBy: (p) => performanceOrderBy(p),
         limit: args?.limit,
         offset: args?.offset,
       });

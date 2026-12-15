@@ -7,13 +7,23 @@ import {
   SetCastListPayload,
   ZSetCastListPayload,
 } from '@/types/cast';
+import { Performer } from '@/types/performer';
 import { generateId } from '../db/id';
 import { classifyDbError } from '../db/errors';
 import { NotFoundError } from '../errors';
-import { eq, and, notInArray, sql, getTableColumns } from 'drizzle-orm';
+import {
+  eq,
+  and,
+  asc,
+  inArray,
+  notInArray,
+  sql,
+  getTableColumns,
+} from 'drizzle-orm';
 import {
   deleteOrphanedPeople,
   fetchCompletePerformance,
+  performanceOrderBy,
 } from '@/server/services/utils';
 
 function createCastService(db: Db) {
@@ -164,6 +174,91 @@ function createCastService(db: Db) {
 
         return fetchCompletePerformance(tx, performanceId);
       });
+    },
+
+    /**
+     * Gets a person and every performance they're credited in, in the standard performance order.
+     *
+     * Each credit stores its own billed name, headshot, and bio, but a playbill prints them once per
+     * person, so a person's credits in the same performance are assumed to agree. Each performance
+     * takes its billed name from the first credit, and its headshot and bio from the first credit
+     * that has one.
+     */
+    async getPerformerById(personId: string): Promise<Performer> {
+      const person = await db.query.people.findFirst({
+        where: eq(schema.people.id, personId),
+        columns: { id: true, canonicalName: true },
+      });
+      if (!person) {
+        throw new NotFoundError({
+          resourceName: 'Performer',
+          data: { id: personId },
+        });
+      }
+
+      const creditedPerformances = await db.query.performances.findMany({
+        columns: {
+          id: true,
+          name: true,
+          city: true,
+          state: true,
+          country: true,
+          datePerformed: true,
+          timePerformed: true,
+        },
+        where: (p) =>
+          inArray(
+            p.id,
+            db
+              .select({ id: schema.castCredits.performanceId })
+              .from(schema.castCredits)
+              .where(eq(schema.castCredits.personId, personId)),
+          ),
+        with: {
+          castCredits: {
+            columns: {
+              id: true,
+              nameAsBilled: true,
+              role: true,
+              bio: true,
+              isUnderstudy: true,
+              performed: true,
+              headshotUrl: true,
+            },
+            where: eq(schema.castCredits.personId, personId),
+            orderBy: [asc(schema.castCredits.billingOrder)],
+          },
+        },
+        orderBy: (p) => performanceOrderBy(p),
+      });
+
+      const performances = creditedPerformances.map(
+        ({ castCredits, ...performance }) => ({
+          ...performance,
+          nameAsBilled: castCredits[0].nameAsBilled,
+          // Find the first populated headshot, if for some reason they're not all identical
+          headshotUrl:
+            castCredits.find((credit) => credit.headshotUrl)?.headshotUrl ??
+            null,
+          // Find the first populated bio, if for some reason they're not all identical
+          bio: castCredits.find((credit) => credit.bio)?.bio ?? null,
+          roles: castCredits.map(({ id, role, isUnderstudy, performed }) => ({
+            id,
+            role,
+            isUnderstudy,
+            performed,
+          })),
+        }),
+      );
+
+      return {
+        ...person,
+        headshotUrl:
+          // Use the most-recent populated headshot for the primary photo
+          performances.find((performance) => performance.headshotUrl)
+            ?.headshotUrl ?? null,
+        performances,
+      };
     },
   };
 

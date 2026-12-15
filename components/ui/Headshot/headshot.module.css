@@ -2,7 +2,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  /* Fixed 3:4 size; without align-self, a stretching flex parent grows the height to match taller siblings */
+  /* Fixed 3:4 size, kept in sync with HEADSHOT_SIZES_PX; without align-self, a stretching flex parent grows the height to match taller siblings */
   flex-shrink: 0;
   align-self: flex-start;
   width: 3rem;
@@ -13,6 +13,13 @@
   font-weight: 600;
   color: #64748b;
   background: #f1f5f9;
+
+  &.lg {
+    width: 6rem;
+    height: 8rem;
+    border-radius: 8px;
+    font-size: 1.75rem;
+  }
 
   .image {
     width: 100%;

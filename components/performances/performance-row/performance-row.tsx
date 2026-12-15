@@ -4,24 +4,9 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { Trash2 } from 'lucide-react';
 import type { CompletePerformance } from '@/types/performance';
+import { formatDate, formatLocation } from '@/lib/format';
 import { DeletePerformanceModal } from './delete-performance-modal';
 import styles from './performance-row.module.css';
-
-function formatDate(date: string): string {
-  const [year, month, day] = date.split('-').map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-}
-
-function formatLocation(performance: CompletePerformance): string {
-  if (performance.state === 'NA') {
-    return `${performance.city}, ${performance.country}`;
-  }
-  return `${performance.city}, ${performance.state}`;
-}
 
 interface PerformanceRowProps {
   performance: CompletePerformance;

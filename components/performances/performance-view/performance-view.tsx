@@ -1,17 +1,9 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import type { CompletePerformance } from '@/types/performance';
+import { formatDate } from '@/lib/format';
 import { CastList } from '@/components/performances/cast-list/cast-list';
 import styles from './performance-view.module.css';
-
-function formatDate(date: string): string {
-  const [year, month, day] = date.split('-').map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-}
 
 function formatTime(time: string): string {
   const [hour, minute] = time.split(':').map(Number);
