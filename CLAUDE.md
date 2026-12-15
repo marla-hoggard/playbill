@@ -110,7 +110,7 @@ Rules:
 - **Co-located tests**: `server/services/user.service.test.ts` next to source
 - **Vitest config**: includes both `**/*.test.ts` from all main directories
 - **Test DB**: one container per run; each test file gets its own database cloned from the template
-- **Pattern**: tests import `getTestDb()` from `@/tests/utils/db` and construct services themselves: `const userService = createUserService(getTestDb())`
+- **Pattern**: each test file imports `getTestDb` from `@/tests/utils/db`, calls it once at the top of the file (`const testDb = getTestDb();`), and uses that constant everywhere: to construct services (`const UserService = createUserService(testDb);`) and for direct queries in tests
 
 ## Type/Validation Layer
 

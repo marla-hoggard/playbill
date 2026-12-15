@@ -5,7 +5,8 @@ import * as schema from '@/server/db/schema';
 import { eq } from 'drizzle-orm';
 import assert from 'assert';
 
-const UserService = createUserService(getTestDb());
+const testDb = getTestDb();
+const UserService = createUserService(testDb);
 
 describe('User Service', () => {
   describe('createUser', () => {
@@ -27,7 +28,7 @@ describe('User Service', () => {
       expect(user.updatedAt).toBeInstanceOf(Date);
 
       // Verify password is hashed in DB
-      const dbUser = await getTestDb()
+      const dbUser = await testDb
         .select()
         .from(schema.users)
         .where(eq(schema.users.id, user.id));
@@ -49,7 +50,7 @@ describe('User Service', () => {
       expect(user.email).toBe('test@example.com');
 
       // Verify email is trimmed and downcased in DB
-      const response = await getTestDb()
+      const response = await testDb
         .select()
         .from(schema.users)
         .where(eq(schema.users.id, user.id));
@@ -499,7 +500,7 @@ describe('User Service', () => {
         'newpassword456',
       );
 
-      const [dbUser] = await getTestDb()
+      const [dbUser] = await testDb
         .select()
         .from(schema.users)
         .where(eq(schema.users.id, created.id));

@@ -11,9 +11,10 @@ import { NotFoundError } from '../errors';
 import { User } from '@/types/user';
 import { CompletePerformance } from '@/types/performance';
 
-const UserService = createUserService(getTestDb());
-const PerformanceService = createPerformanceService(getTestDb());
-const CastService = createCastService(getTestDb());
+const testDb = getTestDb();
+const UserService = createUserService(testDb);
+const PerformanceService = createPerformanceService(testDb);
+const CastService = createCastService(testDb);
 
 describe('fetchCompletePerformance', () => {
   let user1: User;
@@ -51,10 +52,7 @@ describe('fetchCompletePerformance', () => {
 
   describe('returns correct performance fields', () => {
     it('should return all performance fields with correct values', async () => {
-      const result = await fetchCompletePerformance(
-        getTestDb(),
-        performance.id,
-      );
+      const result = await fetchCompletePerformance(testDb, performance.id);
 
       expect(result.id).toBe(performance.id);
       expect(result.name).toBe('Hamlet');
@@ -68,26 +66,20 @@ describe('fetchCompletePerformance', () => {
     });
 
     it('should not include createdAt field', async () => {
-      const result = await fetchCompletePerformance(
-        getTestDb(),
-        performance.id,
-      );
+      const result = await fetchCompletePerformance(testDb, performance.id);
       expect('createdAt' in result).toBe(false);
     });
 
     it('should throw NotFoundError for non-existent performance', async () => {
       await expect(
-        fetchCompletePerformance(getTestDb(), 'non-existent-id'),
+        fetchCompletePerformance(testDb, 'non-existent-id'),
       ).rejects.toBeInstanceOf(NotFoundError);
     });
   });
 
   describe('seenBy list ordering and data', () => {
     it('should return seenBy sorted by lastName then firstName ascending', async () => {
-      const result = await fetchCompletePerformance(
-        getTestDb(),
-        performance.id,
-      );
+      const result = await fetchCompletePerformance(testDb, performance.id);
 
       expect(result.seenBy).toHaveLength(2);
       expect(result.seenBy.map((s) => s.lastName)).toEqual(['One', 'Two']);
@@ -95,10 +87,7 @@ describe('fetchCompletePerformance', () => {
     });
 
     it('should return correct user data for each seenBy entry', async () => {
-      const result = await fetchCompletePerformance(
-        getTestDb(),
-        performance.id,
-      );
+      const result = await fetchCompletePerformance(testDb, performance.id);
 
       const seen1 = result.seenBy.find((s) => s.userId === user1.id);
       const seen2 = result.seenBy.find((s) => s.userId === user2.id);
@@ -123,7 +112,6 @@ describe('fetchCompletePerformance', () => {
     });
 
     it('should return review and rating when present', async () => {
-      const testDb = getTestDb();
       await testDb
         .update(schema.seen)
         .set({ review: 'Great show!', rating: '2a' })
@@ -134,10 +122,7 @@ describe('fetchCompletePerformance', () => {
           ),
         );
 
-      const result = await fetchCompletePerformance(
-        getTestDb(),
-        performance.id,
-      );
+      const result = await fetchCompletePerformance(testDb, performance.id);
 
       const seen1 = result.seenBy.find((s) => s.userId === user1.id);
       const seen2 = result.seenBy.find((s) => s.userId === user2.id);
@@ -160,7 +145,7 @@ describe('fetchCompletePerformance', () => {
         seenBy: [],
       });
 
-      const result = await fetchCompletePerformance(getTestDb(), emptyPerf.id);
+      const result = await fetchCompletePerformance(testDb, emptyPerf.id);
 
       expect(result.seenBy).toEqual([]);
     });
@@ -198,10 +183,7 @@ describe('fetchCompletePerformance', () => {
         ],
       });
 
-      const result = await fetchCompletePerformance(
-        getTestDb(),
-        performance.id,
-      );
+      const result = await fetchCompletePerformance(testDb, performance.id);
 
       expect(result.castList).toHaveLength(3);
       expect(result.castList.map((c) => c.nameAsBilled)).toEqual([
@@ -226,10 +208,7 @@ describe('fetchCompletePerformance', () => {
         ],
       });
 
-      const result = await fetchCompletePerformance(
-        getTestDb(),
-        performance.id,
-      );
+      const result = await fetchCompletePerformance(testDb, performance.id);
 
       expect(result.castList).toHaveLength(1);
       const credit = result.castList[0];
@@ -261,10 +240,7 @@ describe('fetchCompletePerformance', () => {
         ],
       });
 
-      const result = await fetchCompletePerformance(
-        getTestDb(),
-        performance.id,
-      );
+      const result = await fetchCompletePerformance(testDb, performance.id);
 
       expect(result.castList).toHaveLength(1);
       const credit = result.castList[0];
@@ -285,7 +261,7 @@ describe('fetchCompletePerformance', () => {
         seenBy: [],
       });
 
-      const result = await fetchCompletePerformance(getTestDb(), emptyPerf.id);
+      const result = await fetchCompletePerformance(testDb, emptyPerf.id);
 
       expect(result.castList).toEqual([]);
     });
@@ -315,10 +291,7 @@ describe('fetchCompletePerformance', () => {
         ],
       });
 
-      const result = await fetchCompletePerformance(
-        getTestDb(),
-        performance.id,
-      );
+      const result = await fetchCompletePerformance(testDb, performance.id);
 
       expect(result.id).toBe(performance.id);
       expect(result.name).toBe('Hamlet');

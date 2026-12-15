@@ -16,9 +16,10 @@ import {
   createTestPerson,
 } from '@/tests/utils/fixtures';
 
-const UserService = createUserService(getTestDb());
-const PerformanceService = createPerformanceService(getTestDb());
-const CastService = createCastService(getTestDb());
+const testDb = getTestDb();
+const UserService = createUserService(testDb);
+const PerformanceService = createPerformanceService(testDb);
+const CastService = createCastService(testDb);
 
 describe('Cast Service - setCastList', () => {
   let user1: User;
@@ -93,7 +94,7 @@ describe('Cast Service - setCastList', () => {
       ],
     });
 
-    const people = await getTestDb().select().from(schema.people);
+    const people = await testDb.select().from(schema.people);
     expect(people).toHaveLength(1);
     expect(people[0].canonicalName).toBe('New Actor');
   });
@@ -146,7 +147,7 @@ describe('Cast Service - setCastList', () => {
       ],
     });
 
-    const credits = await getTestDb()
+    const credits = await testDb
       .select({
         nameAsBilled: schema.castCredits.nameAsBilled,
         billingOrder: schema.castCredits.billingOrder,
@@ -211,7 +212,7 @@ describe('Cast Service - setCastList', () => {
         'New Actor 3',
       ]);
 
-      const credits = await getTestDb()
+      const credits = await testDb
         .select()
         .from(schema.castCredits)
         .where(eq(schema.castCredits.performanceId, performance.id));
@@ -231,7 +232,7 @@ describe('Cast Service - setCastList', () => {
         ],
       });
 
-      const oldPeople = await getTestDb().select().from(schema.people);
+      const oldPeople = await testDb.select().from(schema.people);
       expect(oldPeople).toHaveLength(1);
 
       const result = await CastService.setCastList({
@@ -246,7 +247,7 @@ describe('Cast Service - setCastList', () => {
         ],
       });
 
-      const newPeople = await getTestDb().select().from(schema.people);
+      const newPeople = await testDb.select().from(schema.people);
       // The same name without a personId is a new person, not a match to the old one
       expect(result.castList[0].personId).not.toBe(oldPeople[0].id);
       expect(newPeople.map((p) => p.id)).toEqual([result.castList[0].personId]);
@@ -484,7 +485,7 @@ describe('Cast Service - setCastList', () => {
 
       expect(result.castList).toEqual([]);
 
-      const credits = await getTestDb()
+      const credits = await testDb
         .select()
         .from(schema.castCredits)
         .where(eq(schema.castCredits.performanceId, performance.id));
@@ -504,7 +505,7 @@ describe('Cast Service - setCastList', () => {
         ],
       });
 
-      const peopleBefore = await getTestDb().select().from(schema.people);
+      const peopleBefore = await testDb.select().from(schema.people);
       expect(peopleBefore.length).toBeGreaterThan(0);
 
       await CastService.setCastList({
@@ -512,7 +513,7 @@ describe('Cast Service - setCastList', () => {
         castList: [],
       });
 
-      const peopleAfter = await getTestDb().select().from(schema.people);
+      const peopleAfter = await testDb.select().from(schema.people);
       expect(peopleAfter).toHaveLength(0);
     });
   });
@@ -526,7 +527,7 @@ describe('Cast Service - setCastList', () => {
 
       expect(result.castList).toEqual([]);
 
-      const credits = await getTestDb()
+      const credits = await testDb
         .select()
         .from(schema.castCredits)
         .where(eq(schema.castCredits.performanceId, performance.id));
@@ -628,7 +629,7 @@ describe('Cast Service - setCastList', () => {
         ],
       });
 
-      const credits = await getTestDb()
+      const credits = await testDb
         .select({
           nameAsBilled: schema.castCredits.nameAsBilled,
           billingOrder: schema.castCredits.billingOrder,
@@ -679,7 +680,7 @@ describe('Cast Service - setCastList', () => {
       const changedCredit = initialCredits[1];
 
       // Get initial xmin (transaction ID) - changes on UPDATE
-      const before = await getTestDb()
+      const before = await testDb
         .select({
           id: schema.castCredits.id,
           xmin: sql<number>`xmin`.as('xmin'),
@@ -713,7 +714,7 @@ describe('Cast Service - setCastList', () => {
         ],
       });
 
-      const after = await getTestDb()
+      const after = await testDb
         .select({
           id: schema.castCredits.id,
           xmin: sql<number>`xmin`.as('xmin'),
@@ -732,7 +733,7 @@ describe('Cast Service - setCastList', () => {
     it('should update changed row (xmin should change)', async () => {
       const changedCredit = initialCredits[1];
 
-      const before = await getTestDb()
+      const before = await testDb
         .select({
           id: schema.castCredits.id,
           xmin: sql<number>`xmin`.as('xmin'),
@@ -762,7 +763,7 @@ describe('Cast Service - setCastList', () => {
         ],
       });
 
-      const after = await getTestDb()
+      const after = await testDb
         .select({
           id: schema.castCredits.id,
           xmin: sql<number>`xmin`.as('xmin'),
@@ -888,7 +889,7 @@ describe('Cast Service - setCastList', () => {
       expect(second.castList[0].personId).toBe(personId);
       expect(second.castList[0].nameAsBilled).toBe('Actor Jr.');
 
-      const people = await getTestDb().select().from(schema.people);
+      const people = await testDb.select().from(schema.people);
       expect(people).toHaveLength(1);
       // Being billed under a different name does not rename the person
       expect(people[0].canonicalName).toBe('Actor');
@@ -913,7 +914,7 @@ describe('Cast Service - setCastList', () => {
     };
 
     async function getPersonIds() {
-      const people = await getTestDb()
+      const people = await testDb
         .select({ id: schema.people.id })
         .from(schema.people);
       return people.map((p) => p.id);
@@ -1122,7 +1123,7 @@ describe('Cast Service - setCastList', () => {
           },
         ],
       });
-      const peopleBefore = await getTestDb().select().from(schema.people);
+      const peopleBefore = await testDb.select().from(schema.people);
 
       // The invalid personId is only caught by the foreign key when credits are
       // inserted, after the new person is created and the old credit is deleted
@@ -1149,7 +1150,7 @@ describe('Cast Service - setCastList', () => {
 
       const after = await PerformanceService.getPerformanceById(performance.id);
       expect(after.castList).toEqual(initial.castList);
-      const peopleAfter = await getTestDb().select().from(schema.people);
+      const peopleAfter = await testDb.select().from(schema.people);
       expect(peopleAfter).toEqual(peopleBefore);
     });
   });
@@ -1209,7 +1210,7 @@ describe('Cast Service - setCastList', () => {
       ).toBe(personIdA);
 
       // Actor B has no credits left, so their person is deleted
-      const people = await getTestDb().select().from(schema.people);
+      const people = await testDb.select().from(schema.people);
       const personIds = people.map((p) => p.id);
       expect(personIds).toHaveLength(2);
       expect(personIds).toContain(personIdA);
@@ -1327,22 +1328,20 @@ describe('Cast Service - getPerformerById', () => {
     personId = person.id,
   ) {
     const performance = createTestPerformance(overrides);
-    await getTestDb().insert(schema.performances).values(performance);
-    await getTestDb()
-      .insert(schema.castCredits)
-      .values(
-        credits.map((credit, billingOrder) =>
-          createTestCastCredit(performance.id, personId, {
-            billingOrder,
-            ...credit,
-          }),
-        ),
-      );
+    await testDb.insert(schema.performances).values(performance);
+    await testDb.insert(schema.castCredits).values(
+      credits.map((credit, billingOrder) =>
+        createTestCastCredit(performance.id, personId, {
+          billingOrder,
+          ...credit,
+        }),
+      ),
+    );
     return performance;
   }
 
   beforeEach(async () => {
-    await getTestDb().insert(schema.people).values(person);
+    await testDb.insert(schema.people).values(person);
   });
 
   it('should return the person with the details of their performance and role', async () => {
@@ -1415,22 +1414,20 @@ describe('Cast Service - getPerformerById', () => {
 
   it('should exclude other people and performances they are not in', async () => {
     const otherPerson = createTestPerson();
-    await getTestDb().insert(schema.people).values(otherPerson);
+    await testDb.insert(schema.people).values(otherPerson);
 
     const shared = await addPerformance({ name: 'Shared' }, [
       { role: 'Jane role', billingOrder: 1 },
     ]);
     // Billed first and with a headshot and bio, so any leak would change the result
-    await getTestDb()
-      .insert(schema.castCredits)
-      .values(
-        createTestCastCredit(shared.id, otherPerson.id, {
-          role: 'Other role',
-          billingOrder: 0,
-          bio: 'Other bio',
-          headshotUrl: 'http://example.com/other.jpg',
-        }),
-      );
+    await testDb.insert(schema.castCredits).values(
+      createTestCastCredit(shared.id, otherPerson.id, {
+        role: 'Other role',
+        billingOrder: 0,
+        bio: 'Other bio',
+        headshotUrl: 'http://example.com/other.jpg',
+      }),
+    );
     await addPerformance(
       { name: 'Without Jane' },
       [{ role: 'Other role' }],

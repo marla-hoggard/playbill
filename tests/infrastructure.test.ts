@@ -9,9 +9,11 @@ import {
   createTestSeen,
 } from './utils/fixtures';
 
+const testDb = getTestDb();
+
 describe('Test Infrastructure', () => {
   it('should have testDb available', () => {
-    expect(getTestDb()).toBeDefined();
+    expect(testDb).toBeDefined();
   });
 
   it('should create test user fixture', () => {
@@ -57,14 +59,14 @@ describe('Test Infrastructure', () => {
 
 describe('Database Connection', () => {
   it('should be able to query the database', async () => {
-    const result = await getTestDb().execute<{ test: number }>(
+    const result = await testDb.execute<{ test: number }>(
       sql`SELECT 1 as test`,
     );
     expect(result.rows[0]?.test).toBe(1);
   });
 
   it('should have all tables created from migrations', async () => {
-    const result = await getTestDb().execute<{ table_name: string }>(sql`
+    const result = await testDb.execute<{ table_name: string }>(sql`
       SELECT table_name FROM information_schema.tables
       WHERE table_schema = 'public'
     `);

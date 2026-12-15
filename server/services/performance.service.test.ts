@@ -10,9 +10,10 @@ import { NotFoundError } from '../errors';
 import { User } from '@/types/user';
 import { CompletePerformance } from '@/types/performance';
 
-const UserService = createUserService(getTestDb());
-const PerformanceService = createPerformanceService(getTestDb());
-const CastService = createCastService(getTestDb());
+const testDb = getTestDb();
+const UserService = createUserService(testDb);
+const PerformanceService = createPerformanceService(testDb);
+const CastService = createCastService(testDb);
 
 describe('Performance Service', () => {
   describe('createPerformance', () => {
@@ -312,7 +313,7 @@ describe('Performance Service', () => {
         // Directly update seen records to add review and rating
 
         // Update user1's seen record with review and rating
-        await getTestDb()
+        await testDb
           .update(schema.seen)
           .set({ review: 'Great show!', rating: '2a' })
           .where(
@@ -323,7 +324,7 @@ describe('Performance Service', () => {
           );
 
         // Update user2's seen record with review and rating
-        await getTestDb()
+        await testDb
           .update(schema.seen)
           .set({ review: 'Meh', rating: '4' })
           .where(
@@ -345,7 +346,7 @@ describe('Performance Service', () => {
         expect(updated.name).toBe('Review Test');
 
         // Verify seen records are deleted from database
-        const remainingSeen = await getTestDb()
+        const remainingSeen = await testDb
           .select()
           .from(schema.seen)
           .where(eq(schema.seen.performanceId, perfWithReviews.id));
@@ -397,7 +398,7 @@ describe('Performance Service', () => {
 
         // Verify user2's seen record is deleted
 
-        const user2Seen = await getTestDb()
+        const user2Seen = await testDb
           .select()
           .from(schema.seen)
           .where(
@@ -421,7 +422,7 @@ describe('Performance Service', () => {
         });
 
         // Set review/rating for user1
-        await getTestDb()
+        await testDb
           .update(schema.seen)
           .set({ review: 'Amazing!', rating: '1' })
           .where(
@@ -447,7 +448,7 @@ describe('Performance Service', () => {
 
         // Verify user1's seen record is deleted
 
-        const user1Seen = await getTestDb()
+        const user1Seen = await testDb
           .select()
           .from(schema.seen)
           .where(
@@ -720,7 +721,6 @@ describe('Performance Service', () => {
       });
 
       // Validate the data is in the db before the delete
-      const testDb = getTestDb();
       const perfBefore = await testDb
         .select({ id: schema.performances.id })
         .from(schema.performances)
@@ -785,7 +785,6 @@ describe('Performance Service', () => {
 
       await PerformanceService.deletePerformance(toDelete.id);
 
-      const testDb = getTestDb();
       const credits = await testDb
         .select({ id: schema.castCredits.id })
         .from(schema.castCredits);
