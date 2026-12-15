@@ -4,7 +4,7 @@ import styles from './page.module.css';
 
 export default function Home() {
   return (
-    <main className={styles.main}>
+    <>
       <h1 className={styles.title}>Playbill</h1>
       <div className={styles.cards}>
         <Link href="/performers" className={styles.card}>
@@ -16,6 +16,6 @@ export default function Home() {
           <span className={styles.cardTitle}>Performances</span>
         </Link>
       </div>
-    </main>
+    </>
   );
 }

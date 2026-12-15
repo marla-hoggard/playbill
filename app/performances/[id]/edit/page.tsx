@@ -4,7 +4,6 @@ import { updatePerformance } from '@/actions/performances';
 import { PerformanceForm } from '@/components/performances/performance-form/performance-form';
 import performanceService from '@/server/services/performance.service';
 import { NotFoundError } from '@/server/errors';
-import styles from './page.module.css';
 
 export default function EditPerformancePage({
   params,
@@ -12,11 +11,9 @@ export default function EditPerformancePage({
   params: Promise<{ id: string }>;
 }) {
   return (
-    <main className={styles.page}>
-      <Suspense fallback={<p>Loading...</p>}>
-        <EditPerformanceDetail params={params} />
-      </Suspense>
-    </main>
+    <Suspense fallback={<p>Loading...</p>}>
+      <EditPerformanceDetail params={params} />
+    </Suspense>
   );
 }
 

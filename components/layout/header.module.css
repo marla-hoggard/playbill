@@ -1,4 +1,9 @@
 .header {
+  /* Sticky rather than fixed: stays in the document flow, so content below needs no offset */
+  position: sticky;
+  top: 0;
+  /* Above page content, below Modal (1000) and Toast (9999) */
+  z-index: 100;
   display: flex;
   align-items: center;
   justify-content: space-between;

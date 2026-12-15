@@ -2,7 +2,6 @@ import { Suspense } from 'react';
 import { io } from 'next/cache';
 import { createPerformance } from '@/actions/performances';
 import { PerformanceForm } from '@/components/performances/performance-form/performance-form';
-import styles from './page.module.css';
 import type { CreatePerformanceData } from '@/types/performance';
 
 function todayISO(): string {
@@ -11,11 +10,9 @@ function todayISO(): string {
 
 export default function NewPerformancePage() {
   return (
-    <main className={styles.page}>
-      <Suspense fallback={<p>Loading...</p>}>
-        <NewPerformanceForm />
-      </Suspense>
-    </main>
+    <Suspense fallback={<p>Loading...</p>}>
+      <NewPerformanceForm />
+    </Suspense>
   );
 }
 

@@ -3,7 +3,6 @@ import { notFound } from 'next/navigation';
 import performanceService from '@/server/services/performance.service';
 import { NotFoundError } from '@/server/errors';
 import { PerformanceView } from '@/components/performances/performance-view/performance-view';
-import styles from './page.module.css';
 
 export default function PerformancePage({
   params,
@@ -11,13 +10,7 @@ export default function PerformancePage({
   params: Promise<{ id: string }>;
 }) {
   return (
-    <Suspense
-      fallback={
-        <main className={styles.page}>
-          <p>Loading...</p>
-        </main>
-      }
-    >
+    <Suspense fallback={<p>Loading...</p>}>
       <PerformanceDetail params={params} />
     </Suspense>
   );
@@ -40,9 +33,5 @@ async function PerformanceDetail({
     throw error;
   }
 
-  return (
-    <main className={styles.page}>
-      <PerformanceView performance={performance} />
-    </main>
-  );
+  return <PerformanceView performance={performance} />;
 }
