@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useCallback, useEffect, useState } from 'react';
+import { useCallback, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useToast } from '@/components/ui/Toast/toast';
 import Input from '@/components/ui/Input/input';
@@ -17,23 +17,15 @@ import type {
 import styles from './performance-form.module.css';
 import { PERFORMANCE_LEVELS } from '@/types/constants';
 
-const initialState: FormActionState<UpdatePerformanceData> = {
-  message: null,
-  fieldErrors: {},
-  success: false,
-};
-
 interface PerformanceFormClientProps {
   users: { id: string; firstName: string }[];
   initialValues: CreatePerformanceData;
   action: (
-    state: FormActionState<UpdatePerformanceData>,
     formData: FormData,
   ) => Promise<FormActionState<UpdatePerformanceData>>;
   title: string;
   subtitle: string;
   submitLabel: string;
-  successTitle: string;
   errorTitle: string;
   cancelHref: string;
 }
@@ -45,13 +37,15 @@ export function PerformanceFormClient({
   title,
   subtitle,
   submitLabel,
-  successTitle,
   errorTitle,
   cancelHref,
 }: PerformanceFormClientProps) {
   const router = useRouter();
   const { toast } = useToast();
-  const [state, formAction, isPending] = useActionState(action, initialState);
+  const [isPending, startTransition] = useTransition();
+  const [fieldErrors, setFieldErrors] = useState<
+    FormActionState<UpdatePerformanceData>['fieldErrors']
+  >({});
   const [values, setValues] = useState<CreatePerformanceData>(initialValues);
   const [hasTime, setHasTime] = useState(initialValues.timePerformed != null);
   const [prevInitialValues, setPrevInitialValues] = useState(initialValues);
@@ -61,6 +55,7 @@ export function PerformanceFormClient({
     setPrevInitialValues(initialValues);
     setValues(initialValues);
     setHasTime(initialValues.timePerformed != null);
+    setFieldErrors({});
   }
 
   const handleChange = useCallback(
@@ -93,21 +88,30 @@ export function PerformanceFormClient({
     router.push(cancelHref);
   }, [cancelHref, router]);
 
-  useEffect(() => {
-    if (state.message) {
-      toast({
-        title: errorTitle,
-        description: state.message,
-        type: 'error',
-      });
-    }
-  }, [state, toast, successTitle, errorTitle]);
+  // Uses onSubmit rather than a form action because React resets the form after
+  // an action, which visually resets controlled checkboxes and selects on a failed save
+  const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+
+    startTransition(async () => {
+      const result = await action(formData);
+      setFieldErrors(result.fieldErrors);
+      if (result.message) {
+        toast({
+          title: errorTitle,
+          description: result.message,
+          type: 'error',
+        });
+      }
+    });
+  };
 
   const fieldError = (key: keyof CreatePerformanceData): string | undefined =>
-    state.fieldErrors[key]?.[0];
+    fieldErrors[key]?.[0];
 
   return (
-    <form action={formAction} className={styles.form} noValidate>
+    <form onSubmit={handleSubmit} className={styles.form} noValidate>
       <h1 className={styles.title}>{title}</h1>
       <p className={styles.subtitle}>{subtitle}</p>
 

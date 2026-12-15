@@ -13,13 +13,11 @@ const getCachedUsers = unstable_cache(
 interface PerformanceFormProps {
   initialValues: Omit<CreatePerformanceData, 'seenBy'> & { seenBy?: string[] };
   action: (
-    state: FormActionState<UpdatePerformanceData>,
     formData: FormData,
   ) => Promise<FormActionState<UpdatePerformanceData>>;
   title: string;
   subtitle: string;
   submitLabel: string;
-  successTitle: string;
   errorTitle: string;
   cancelHref: string;
 }
@@ -30,7 +28,6 @@ export async function PerformanceForm({
   title,
   subtitle,
   submitLabel,
-  successTitle,
   errorTitle,
   cancelHref,
 }: PerformanceFormProps) {
@@ -52,7 +49,6 @@ export async function PerformanceForm({
       title={title}
       subtitle={subtitle}
       submitLabel={submitLabel}
-      successTitle={successTitle}
       errorTitle={errorTitle}
       cancelHref={cancelHref}
     />

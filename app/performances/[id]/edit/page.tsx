@@ -54,7 +54,6 @@ async function EditPerformanceDetail({
       title="Edit Performance"
       subtitle="Update the details of this performance."
       submitLabel="Save changes"
-      successTitle="Performance updated"
       errorTitle="Could not update performance"
       cancelHref={`/performances/${performance.id}`}
     />

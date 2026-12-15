@@ -27,7 +27,6 @@ function performanceDataFromFormData(formData: FormData) {
 }
 
 export async function createPerformance(
-  _prevState: FormActionState<CreatePerformanceData>,
   formData: FormData,
 ): Promise<FormActionState<CreatePerformanceData>> {
   const data = performanceDataFromFormData(formData);
@@ -89,7 +88,6 @@ export async function deletePerformance(
 
 export async function updatePerformance(
   id: string,
-  _prevState: FormActionState<UpdatePerformanceData>,
   formData: FormData,
 ): Promise<FormActionState<UpdatePerformanceData>> {
   const data = performanceDataFromFormData(formData);

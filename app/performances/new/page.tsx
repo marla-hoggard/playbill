@@ -38,7 +38,6 @@ async function NewPerformanceForm() {
       title="New Performance"
       subtitle="Record the details of a performance you have seen."
       submitLabel="Save performance"
-      successTitle="Performance saved"
       errorTitle="Could not save performance"
       cancelHref="/performances"
     />
