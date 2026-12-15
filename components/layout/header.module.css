@@ -1,13 +1,10 @@
 .header {
-  /* Sticky rather than fixed: stays in the document flow, so content below needs no offset */
   position: sticky;
   top: 0;
-  /* Above page content, below Modal (1000) and Toast (9999) */
-  z-index: 100;
+  z-index: 100; /* Above page content, below Modal (1000) and Toast (9999) */
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+  gap: 1.25rem;
   padding: 0 1.5rem;
   height: 4rem;
   border-bottom: 1px solid
@@ -16,6 +13,7 @@
 }
 
 .title {
+  align-self: stretch;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -31,7 +29,15 @@
   color: var(--foreground);
 }
 
-.addLink {
+.nav {
+  align-self: stretch;
+  display: flex;
+}
+
+.navLink {
+  display: flex;
+  align-items: center;
+  padding: 0 0.75rem;
   color: var(--foreground);
   text-decoration: none;
   font-size: 1rem;

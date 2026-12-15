@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import Link from 'next/link';
 import performanceService from '@/server/services/performance.service';
 import { PerformanceRow } from '@/components/performances/performance-row/performance-row';
 import styles from './page.module.css';
@@ -6,7 +7,12 @@ import styles from './page.module.css';
 export default function PerformancesPage() {
   return (
     <>
-      <h1 className={styles.title}>Performances</h1>
+      <div className={styles.heading}>
+        <h1 className={styles.title}>Performances</h1>
+        <Link href="/performances/new" className={styles.addLink}>
+          Add show
+        </Link>
+      </div>
       <Suspense fallback={<p>Loading...</p>}>
         <PerformanceList />
       </Suspense>

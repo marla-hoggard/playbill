@@ -9,9 +9,14 @@ export default function Header() {
         <DramaIcon className={styles.icon} />
         Playbill
       </Link>
-      <Link href="/performances/new" className={styles.addLink}>
-        Add Show
-      </Link>
+      <nav className={styles.nav}>
+        <Link href="/performers" className={styles.navLink}>
+          Performers
+        </Link>
+        <Link href="/performances" className={styles.navLink}>
+          Performances
+        </Link>
+      </nav>
     </header>
   );
 }
