@@ -1,5 +1,7 @@
 {
   "$schema": "https://app.kilo.ai/config.json",
+  // Shared conventions first, then the Kilo-only rules
+  "instructions": ["CLAUDE.md", ".kilo/instructions.md"],
   "permission": {
     "read": {
       "*": "allow",

@@ -1,3 +1,10 @@
+@AGENTS.md
+
+# Project Basics
+
+- This repo uses `pnpm`. Never run `npm` or `yarn` commands in it.
+- The original plans are in `docs/plans/`: `complete-implementation.md` (overall) and `crud-implementation.md` (expands the CRUD steps). Treat them as a big-picture guide to goals and upcoming work, not as fact: parts are outdated. Where they disagree with the code or this file, the code and this file win.
+
 # Architecture Patterns (established during implementation)
 
 ## Service Layer Pattern
@@ -129,6 +136,17 @@ Rules:
 - **Server Components** = data fetching (direct service calls)
 - **Route Handlers** = only NextAuth, Cloudinary signed upload, Gemini AI
 - Never import `drizzle-orm`/`pg` in `'use client'` files
+- Keep components Server Components by default; add `'use client'` only for hooks, browser APIs, or interactive UI
+- Use Server Actions + `useActionState` for mutations, not API routes + `useEffect` fetches
+- `params` and `searchParams` are async: `await` them
+- Before using Next.js APIs (routing, caching, Server Actions, proxy/middleware), read the matching doc in `node_modules/next/dist/docs/`. Start from `index.md` or `llms.txt` there, and skip `pages/`: this app uses the App Router only
+
+## React and Dependencies
+
+- Pass `ref` as a regular prop; do not wrap new components in `forwardRef`
+- Render `<Context value={...}>`, not `<Context.Provider value={...}>`
+- Keep `react`, `react-dom`, `@types/react`, and `@types/react-dom` aligned; do not install React 18 shims or use `--legacy-peer-deps` without asking
+- Use `pg` with `drizzle-orm/node-postgres` via `DATABASE_URL` for both local Postgres and Neon; do not use `@neondatabase/serverless`
 
 ---
 
