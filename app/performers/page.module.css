@@ -1,8 +1,32 @@
 .title {
+  margin-bottom: 1.5rem;
   font-size: 3rem;
   font-weight: 700;
   background: linear-gradient(135deg, var(--foreground), #666);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  overflow: hidden;
+
+  @media (prefers-color-scheme: dark) {
+    border-color: #334155;
+  }
+}
+
+.empty {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #64748b;
+
+  @media (prefers-color-scheme: dark) {
+    color: #94a3b8;
+  }
 }

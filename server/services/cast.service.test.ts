@@ -1537,3 +1537,234 @@ describe('Cast Service - getPerformerById', () => {
     });
   });
 });
+
+describe('Cast Service - getPerformers', () => {
+  async function addPerson(canonicalName: string, id?: string) {
+    const person = createTestPerson({ canonicalName, ...(id && { id }) });
+    await testDb.insert(schema.people).values(person);
+    return person;
+  }
+
+  async function addPerformance(
+    overrides: Parameters<typeof createTestPerformance>[0],
+  ) {
+    const performance = createTestPerformance(overrides);
+    await testDb.insert(schema.performances).values(performance);
+    return performance;
+  }
+
+  async function addCredit(
+    ...args: Parameters<typeof createTestCastCredit>
+  ): Promise<void> {
+    await testDb
+      .insert(schema.castCredits)
+      .values(createTestCastCredit(...args));
+  }
+
+  async function getNames(args?: { limit?: number; offset?: number }) {
+    const performers = await CastService.getPerformers(args);
+    return performers.map((p) => p.canonicalName);
+  }
+
+  it('should return an empty array when there are no people', async () => {
+    expect(await CastService.getPerformers()).toEqual([]);
+  });
+
+  it('should return each person with only their own headshot and performances', async () => {
+    const jane = await addPerson('Jane Doe');
+    const sam = await addPerson('Sam Smith');
+    const uncredited = await addPerson('Una Zed');
+    const hamlet = await addPerformance({
+      name: 'Hamlet',
+      datePerformed: '2024-01-15',
+    });
+    const macbeth = await addPerformance({
+      name: 'Macbeth',
+      datePerformed: '2023-01-15',
+    });
+    await addCredit(hamlet.id, jane.id, {
+      headshotUrl: 'http://example.com/jane.jpg',
+    });
+    await addCredit(hamlet.id, sam.id);
+    await addCredit(macbeth.id, sam.id);
+
+    const hamletSummary = {
+      id: hamlet.id,
+      name: 'Hamlet',
+      datePerformed: '2024-01-15',
+    };
+    // toEqual on the whole result also guards against leaking extra columns
+    expect(await CastService.getPerformers()).toEqual([
+      {
+        id: jane.id,
+        canonicalName: 'Jane Doe',
+        headshotUrl: 'http://example.com/jane.jpg',
+        performances: [hamletSummary],
+      },
+      {
+        id: sam.id,
+        canonicalName: 'Sam Smith',
+        headshotUrl: null,
+        performances: [
+          hamletSummary,
+          { id: macbeth.id, name: 'Macbeth', datePerformed: '2023-01-15' },
+        ],
+      },
+      {
+        id: uncredited.id,
+        canonicalName: 'Una Zed',
+        headshotUrl: null,
+        performances: [],
+      },
+    ]);
+  });
+
+  it('should list a performance once for someone with multiple roles in it', async () => {
+    const person = await addPerson('Jane Doe');
+    const performance = await addPerformance({});
+    await addCredit(performance.id, person.id, { role: 'Ghost' });
+    await addCredit(performance.id, person.id, { role: 'Gravedigger' });
+
+    const [performer] = await CastService.getPerformers();
+
+    expect(performer.performances.map((p) => p.id)).toEqual([performance.id]);
+  });
+
+  it('should match the headshot and performance order of getPerformerById', async () => {
+    const person = await addPerson('Jane Doe');
+    const performances = [
+      { id: 'evening', datePerformed: '2024-12-24', timePerformed: '19:30' },
+      { id: 'oldest', datePerformed: '2023-12-31', timePerformed: '10:00' },
+      { id: 'matinee', datePerformed: '2024-12-24', timePerformed: '14:00' },
+      { id: 'newest', datePerformed: '2024-12-25', timePerformed: '20:00' },
+    ];
+    for (const performance of performances) {
+      await addPerformance(performance);
+    }
+    await addCredit('newest', person.id, { headshotUrl: null });
+    await addCredit('oldest', person.id, { headshotUrl: 'oldest.jpg' });
+    await addCredit('evening', person.id, { headshotUrl: 'evening.jpg' });
+    await addCredit('matinee', person.id, {
+      billingOrder: 2,
+      headshotUrl: 'matinee-second.jpg',
+    });
+    await addCredit('matinee', person.id, {
+      billingOrder: 1,
+      headshotUrl: 'matinee-first.jpg',
+    });
+
+    const [performer] = await CastService.getPerformers();
+
+    expect(performer.headshotUrl).toBe('matinee-first.jpg');
+    expect(performer.performances.map((p) => p.id)).toEqual([
+      'newest',
+      'matinee',
+      'evening',
+      'oldest',
+    ]);
+    const individual = await CastService.getPerformerById(person.id);
+    expect(performer.headshotUrl).toBe(individual.headshotUrl);
+    expect(performer.performances.map((p) => p.id)).toEqual(
+      individual.performances.map((p) => p.id),
+    );
+  });
+
+  describe('sorting', () => {
+    it('should sort by last name, then full name', async () => {
+      for (const name of ['Zoe Adams', 'Amy Young', 'Ben Adams', 'Bex']) {
+        await addPerson(name);
+      }
+
+      expect(await getNames()).toEqual([
+        'Ben Adams',
+        'Zoe Adams',
+        'Bex',
+        'Amy Young',
+      ]);
+    });
+
+    it('should ignore case, accents, and surrounding spaces', async () => {
+      for (const name of [
+        'Al Zed',
+        'Al Évans',
+        'Al adams',
+        'Al Foster ',
+        'Al Dunn',
+      ]) {
+        await addPerson(name);
+      }
+
+      expect(await getNames()).toEqual([
+        'Al adams',
+        'Al Dunn',
+        'Al Évans',
+        'Al Foster ',
+        'Al Zed',
+      ]);
+    });
+
+    it('should ignore suffixes', async () => {
+      for (const name of [
+        'Al Evans',
+        'Al Dunn III',
+        'Al Carter, Jr.',
+        'Al Baker Sr',
+        'Al Adams',
+      ]) {
+        await addPerson(name);
+      }
+
+      expect(await getNames()).toEqual([
+        'Al Adams',
+        'Al Baker Sr',
+        'Al Carter, Jr.',
+        'Al Dunn III',
+        'Al Evans',
+      ]);
+    });
+
+    it('should use the last word of a surname with spaces', async () => {
+      for (const name of ['Al Dunn', 'Ana de la Cruz', 'Al Baker']) {
+        await addPerson(name);
+      }
+
+      expect(await getNames()).toEqual([
+        'Al Baker',
+        'Ana de la Cruz',
+        'Al Dunn',
+      ]);
+    });
+
+    it('should sort people with the same name by id', async () => {
+      for (const id of ['person-b', 'person-c', 'person-a']) {
+        await addPerson('Jane Doe', id);
+      }
+
+      const performers = await CastService.getPerformers();
+
+      expect(performers.map((p) => p.id)).toEqual([
+        'person-a',
+        'person-b',
+        'person-c',
+      ]);
+    });
+  });
+
+  it('should respect limit and offset', async () => {
+    for (const name of ['Al Evans', 'Al Adams', 'Al Carter', 'Al Baker']) {
+      const person = await addPerson(name);
+      // Two credits each, so limiting credits instead of people would change the result
+      const performance = await addPerformance({});
+      await addCredit(performance.id, person.id);
+      await addCredit(performance.id, person.id);
+    }
+
+    expect(await getNames({ limit: 2 })).toEqual(['Al Adams', 'Al Baker']);
+    expect(await getNames({ limit: 2, offset: 2 })).toEqual([
+      'Al Carter',
+      'Al Evans',
+    ]);
+    expect(await getNames({ offset: 3 })).toEqual(['Al Evans']);
+    expect(await getNames({ limit: 2, offset: 4 })).toEqual([]);
+  });
+});

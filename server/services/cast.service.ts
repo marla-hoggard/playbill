@@ -7,7 +7,7 @@ import {
   SetCastListPayload,
   ZSetCastListPayload,
 } from '@/types/cast';
-import { Performer } from '@/types/performer';
+import { Performer, PerformerSummary } from '@/types/performer';
 import { generateId } from '../db/id';
 import { classifyDbError } from '../db/errors';
 import { NotFoundError } from '../errors';
@@ -20,10 +20,13 @@ import {
   sql,
   getTableColumns,
 } from 'drizzle-orm';
+import groupBy from 'lodash/groupBy';
+import uniqBy from 'lodash/uniqBy';
 import {
   deleteOrphanedPeople,
   fetchCompletePerformance,
   performanceOrderBy,
+  performerOrderBy,
 } from '@/server/services/utils';
 
 function createCastService(db: Db) {
@@ -259,6 +262,65 @@ function createCastService(db: Db) {
             ?.headshotUrl ?? null,
         performances,
       };
+    },
+
+    /**
+     * Gets people alphabetically by last name, each with their most recent populated headshot and
+     * the performances they're credited in, in the standard performance order.
+     */
+    async getPerformers(args?: {
+      limit?: number;
+      offset?: number;
+    }): Promise<PerformerSummary[]> {
+      const people = await db.query.people.findMany({
+        columns: { id: true, canonicalName: true },
+        orderBy: (p) => performerOrderBy(p),
+        limit: args?.limit,
+        offset: args?.offset,
+      });
+
+      // Queried separately because a nested relational query can't order credits by performance date
+      const credits = await db
+        .select({
+          personId: schema.castCredits.personId,
+          headshotUrl: schema.castCredits.headshotUrl,
+          performance: {
+            id: schema.performances.id,
+            name: schema.performances.name,
+            datePerformed: schema.performances.datePerformed,
+          },
+        })
+        .from(schema.castCredits)
+        .innerJoin(
+          schema.performances,
+          eq(schema.performances.id, schema.castCredits.performanceId),
+        )
+        .where(
+          inArray(
+            schema.castCredits.personId,
+            people.map(({ id }) => id),
+          ),
+        )
+        .orderBy(
+          ...performanceOrderBy(schema.performances),
+          asc(schema.castCredits.billingOrder),
+        );
+      const creditsByPerson = groupBy(credits, 'personId');
+
+      return people.map((person) => {
+        const personCredits = creditsByPerson[person.id] ?? [];
+        return {
+          ...person,
+          headshotUrl:
+            personCredits.find((credit) => credit.headshotUrl)?.headshotUrl ??
+            null,
+          // Someone with several roles in a performance has a credit for each
+          performances: uniqBy(
+            personCredits.map((credit) => credit.performance),
+            'id',
+          ),
+        };
+      });
     },
   };
 

@@ -35,3 +35,13 @@ export const ZPerformer = ZDbPerformer.omit({ createdAt: true }).extend({
   performances: z.array(ZPerformerPerformance),
 });
 export type Performer = z.infer<typeof ZPerformer>;
+
+/** A person as shown in a list of performers, with just enough to identify each performance */
+export const ZPerformerSummary = ZPerformer.omit({ performances: true }).extend(
+  {
+    performances: z.array(
+      ZPerformerPerformance.pick({ id: true, name: true, datePerformed: true }),
+    ),
+  },
+);
+export type PerformerSummary = z.infer<typeof ZPerformerSummary>;
