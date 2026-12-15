@@ -14,6 +14,11 @@ let defaultDb: Db | null = null;
 export function getDb(): Db {
   if (defaultDb) return defaultDb;
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  // Without a listener, an idle connection dropped by the server crashes the whole process.
+  // Neon can drop them whenever it suspends. The pool discards the dead client by itself.
+  pool.on('error', (error) => {
+    console.error('Idle database connection lost:', error.message);
+  });
   defaultDb = drizzle(pool, { schema: schemaWithRelations });
   return defaultDb;
 }
