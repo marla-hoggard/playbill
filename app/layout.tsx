@@ -12,7 +12,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: 'Playbill',
+  title: { template: 'Playbill · %s', default: 'Playbill' },
   description: 'Playbill tracker',
 };
 

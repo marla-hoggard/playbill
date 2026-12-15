@@ -1,8 +1,17 @@
+import type { Metadata } from 'next';
 import { Suspense } from 'react';
-import { notFound } from 'next/navigation';
-import castService from '@/server/services/cast.service';
-import { NotFoundError } from '@/server/errors';
+import { getPerformerOr404 } from '@/lib/queries';
 import { PerformerView } from '@/components/performers/performer-view/performer-view';
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const performer = await getPerformerOr404(id);
+  return { title: performer.canonicalName };
+}
 
 export default function PerformerPage({
   params,
@@ -22,16 +31,7 @@ async function PerformerDetail({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-
-  let performer;
-  try {
-    performer = await castService.getPerformerById(id);
-  } catch (error) {
-    if (error instanceof NotFoundError) {
-      notFound();
-    }
-    throw error;
-  }
+  const performer = await getPerformerOr404(id);
 
   return <PerformerView performer={performer} />;
 }

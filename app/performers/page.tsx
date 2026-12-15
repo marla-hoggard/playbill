@@ -1,7 +1,10 @@
+import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import castService from '@/server/services/cast.service';
 import { PerformerRow } from '@/components/performers/performer-row/performer-row';
 import styles from './page.module.css';
+
+export const metadata: Metadata = { title: 'Performers' };
 
 export default function PerformersPage() {
   return (

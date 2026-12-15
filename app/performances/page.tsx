@@ -1,8 +1,11 @@
+import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import Link from 'next/link';
 import performanceService from '@/server/services/performance.service';
 import { PerformanceRow } from '@/components/performances/performance-row/performance-row';
 import styles from './page.module.css';
+
+export const metadata: Metadata = { title: 'Performances' };
 
 export default function PerformancesPage() {
   return (

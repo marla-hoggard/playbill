@@ -1,8 +1,11 @@
+import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { io } from 'next/cache';
 import { createPerformance } from '@/actions/performances';
 import { PerformanceForm } from '@/components/performances/performance-form/performance-form';
 import type { CreatePerformanceData } from '@/types/performance';
+
+export const metadata: Metadata = { title: 'Create performance' };
 
 function todayISO(): string {
   return new Date().toISOString().split('T')[0];

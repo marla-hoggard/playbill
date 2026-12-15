@@ -1,9 +1,18 @@
+import type { Metadata } from 'next';
 import { Suspense } from 'react';
-import { notFound } from 'next/navigation';
 import { updatePerformance } from '@/actions/performances';
 import { PerformanceForm } from '@/components/performances/performance-form/performance-form';
-import performanceService from '@/server/services/performance.service';
-import { NotFoundError } from '@/server/errors';
+import { getPerformanceOr404 } from '@/lib/queries';
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const performance = await getPerformanceOr404(id);
+  return { title: `Edit ${performance.name}` };
+}
 
 export default function EditPerformancePage({
   params,
@@ -23,16 +32,7 @@ async function EditPerformanceDetail({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-
-  let performance;
-  try {
-    performance = await performanceService.getPerformanceById(id);
-  } catch (error) {
-    if (error instanceof NotFoundError) {
-      notFound();
-    }
-    throw error;
-  }
+  const performance = await getPerformanceOr404(id);
 
   const initialValues = {
     name: performance.name,
