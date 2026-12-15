@@ -14,6 +14,7 @@ import sortBy from 'lodash/sortBy';
 import { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { classifyDbError } from '../db/errors';
 import {
+  deleteOrphanedPeople,
   fetchCompletePerformance,
   performanceSelectColumns,
   seenSelectColumns,
@@ -238,9 +239,14 @@ function createPerformanceService(db: Db) {
     },
 
     async deletePerformance(id: string): Promise<void> {
-      await db
-        .delete(schema.performances)
-        .where(eq(schema.performances.id, id));
+      await db.transaction(async (tx) => {
+        // Cascades automatically to seenBy and castCredits, but not to people,
+        // so we need to clean those up manually after deleting the performance
+        await tx
+          .delete(schema.performances)
+          .where(eq(schema.performances.id, id));
+        await deleteOrphanedPeople(tx);
+      });
     },
   };
 

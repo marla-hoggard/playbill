@@ -213,7 +213,7 @@ describe('Cast Service - setCastList', () => {
       expect(credits).toHaveLength(3);
     });
 
-    it('should create new people for new cast (old people not deleted - no cascade)', async () => {
+    it('should create new people for new cast and delete the people it replaced', async () => {
       await CastService.setCastList({
         performanceId: performance.id,
         castList: [
@@ -227,9 +227,9 @@ describe('Cast Service - setCastList', () => {
       });
 
       const oldPeople = await getTestDb().select().from(schema.people);
-      const oldPeopleCount = oldPeople.length;
+      expect(oldPeople).toHaveLength(1);
 
-      await CastService.setCastList({
+      const result = await CastService.setCastList({
         performanceId: performance.id,
         castList: [
           {
@@ -242,8 +242,9 @@ describe('Cast Service - setCastList', () => {
       });
 
       const newPeople = await getTestDb().select().from(schema.people);
-      // Old people are NOT deleted (no cascade delete on people table)
-      expect(newPeople).toHaveLength(oldPeopleCount + 1);
+      // The same name without a personId is a new person, not a match to the old one
+      expect(result.castList[0].personId).not.toBe(oldPeople[0].id);
+      expect(newPeople.map((p) => p.id)).toEqual([result.castList[0].personId]);
     });
   });
 
@@ -485,7 +486,7 @@ describe('Cast Service - setCastList', () => {
       expect(credits).toHaveLength(0);
     });
 
-    it('should keep people when removing all cast (no cascade)', async () => {
+    it('should delete people left without credits when removing all cast', async () => {
       await CastService.setCastList({
         performanceId: performance.id,
         castList: [
@@ -507,8 +508,7 @@ describe('Cast Service - setCastList', () => {
       });
 
       const peopleAfter = await getTestDb().select().from(schema.people);
-      // People are NOT deleted (no cascade delete on people table)
-      expect(peopleAfter).toHaveLength(peopleBefore.length);
+      expect(peopleAfter).toHaveLength(0);
     });
   });
 
@@ -899,6 +899,102 @@ describe('Cast Service - setCastList', () => {
     });
   });
 
+  describe('deleting people without credits', () => {
+    const newCredit = {
+      nameAsBilled: 'Actor',
+      role: 'Role',
+      isUnderstudy: false,
+      performed: null,
+    };
+
+    async function getPersonIds() {
+      const people = await getTestDb()
+        .select({ id: schema.people.id })
+        .from(schema.people);
+      return people.map((p) => p.id);
+    }
+
+    it('should keep a person until their last credit in any performance is removed', async () => {
+      const first = await CastService.setCastList({
+        performanceId: performance.id,
+        castList: [newCredit],
+      });
+      const personId = first.castList[0].personId;
+
+      const otherPerf = await PerformanceService.createPerformance({
+        name: 'Other Show',
+        city: 'NYC',
+        state: 'NY',
+        country: 'USA',
+        datePerformed: '2024-02-01',
+        seenBy: [],
+      });
+      await CastService.setCastList({
+        performanceId: otherPerf.id,
+        castList: [{ ...newCredit, personId }],
+      });
+
+      await CastService.setCastList({
+        performanceId: performance.id,
+        castList: [],
+      });
+      expect(await getPersonIds()).toEqual([personId]);
+
+      await CastService.setCastList({
+        performanceId: otherPerf.id,
+        castList: [],
+      });
+      expect(await getPersonIds()).toEqual([]);
+    });
+
+    it('should keep a person who still has another role in the same performance', async () => {
+      const first = await CastService.setCastList({
+        performanceId: performance.id,
+        castList: [{ ...newCredit, role: 'Role A' }],
+      });
+      const [creditA] = first.castList;
+      const both = await CastService.setCastList({
+        performanceId: performance.id,
+        castList: [
+          creditA,
+          { ...newCredit, role: 'Role B', personId: creditA.personId },
+        ],
+      });
+      expect(both.castList).toHaveLength(2);
+
+      const result = await CastService.setCastList({
+        performanceId: performance.id,
+        castList: [creditA],
+      });
+
+      expect(result.castList).toEqual([creditA]);
+      expect(await getPersonIds()).toEqual([creditA.personId]);
+    });
+
+    it('should delete a person when their last credit is reassigned to someone else', async () => {
+      const initial = await CastService.setCastList({
+        performanceId: performance.id,
+        castList: [
+          { ...newCredit, nameAsBilled: 'Actor A' },
+          { ...newCredit, nameAsBilled: 'Actor B' },
+        ],
+      });
+      const [creditA, creditB] = initial.castList;
+
+      const result = await CastService.setCastList({
+        performanceId: performance.id,
+        castList: [creditA, { ...creditB, personId: creditA.personId }],
+      });
+
+      // Both credits remain, so only the change of person can orphan Actor B
+      expect(result.castList.map((c) => c.id)).toEqual([
+        creditA.id,
+        creditB.id,
+      ]);
+      expect(await getPersonIds()).toEqual([creditA.personId]);
+    });
+  });
+
   describe('isolation between performances', () => {
     let otherPerformanceId: string;
     let initialCredits: CompletePerformance['castList'];
@@ -1107,11 +1203,12 @@ describe('Cast Service - setCastList', () => {
           ?.personId,
       ).toBe(personIdA);
 
-      // Actor B's person is NOT deleted (no cascade delete on people table)
+      // Actor B has no credits left, so their person is deleted
       const people = await getTestDb().select().from(schema.people);
       const personIds = people.map((p) => p.id);
+      expect(personIds).toHaveLength(2);
       expect(personIds).toContain(personIdA);
-      expect(personIds).toContain(personIdB); // Not deleted
+      expect(personIds).not.toContain(personIdB);
     });
 
     it('should handle multiple updates in sequence correctly', async () => {

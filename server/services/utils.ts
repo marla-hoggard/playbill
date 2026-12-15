@@ -5,8 +5,8 @@ import {
   DbSeen,
 } from '@/types/performance';
 import { DbUser } from '@/types/user';
-import { DbOrTx } from '@/server/db/client';
-import { eq, asc } from 'drizzle-orm';
+import { DbOrTx, Tx } from '@/server/db/client';
+import { eq, asc, notExists } from 'drizzle-orm';
 import sortBy from 'lodash/sortBy';
 import { NotFoundError } from '@/server/errors';
 import { DbCastCredit } from '@/types/cast';
@@ -48,6 +48,22 @@ export const castCreditSelectColumns = {
   performed: true,
   headshotUrl: true,
 } as const satisfies ColumnSelection<DbCastCredit>;
+
+/**
+ * Deletes every person with no cast credits, not just those affected by the current change.
+ * A person only exists to link credits together, so call this in the same transaction as
+ * any change that can remove credits or reassign them to someone else.
+ */
+export async function deleteOrphanedPeople(tx: Tx): Promise<void> {
+  await tx.delete(schema.people).where(
+    notExists(
+      tx
+        .select({ id: schema.castCredits.id })
+        .from(schema.castCredits)
+        .where(eq(schema.castCredits.personId, schema.people.id)),
+    ),
+  );
+}
 
 export async function fetchCompletePerformance(
   dbOrTx: DbOrTx,

@@ -11,7 +11,10 @@ import { generateId } from '../db/id';
 import { classifyDbError } from '../db/errors';
 import { NotFoundError } from '../errors';
 import { eq, and, notInArray, sql, getTableColumns } from 'drizzle-orm';
-import { fetchCompletePerformance } from '@/server/services/utils';
+import {
+  deleteOrphanedPeople,
+  fetchCompletePerformance,
+} from '@/server/services/utils';
 
 function createCastService(db: Db) {
   const service = {
@@ -154,6 +157,10 @@ function createCastService(db: Db) {
             throw error;
           }
         }
+
+        // 6. Delete people left without credits. This must follow the upsert, which can
+        // reassign a credit to another person and is what links new people to their credits
+        await deleteOrphanedPeople(tx);
 
         return fetchCompletePerformance(tx, performanceId);
       });

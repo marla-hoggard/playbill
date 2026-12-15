@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { getTestDb } from '@/tests/utils/db';
 import { createUserService } from '@/server/services/user.service';
 import { createPerformanceService } from '@/server/services/performance.service';
+import { createCastService } from '@/server/services/cast.service';
 import * as schema from '@/server/db/schema';
 import { eq, and } from 'drizzle-orm';
 import assert from 'assert';
@@ -11,6 +12,7 @@ import { CompletePerformance } from '@/types/performance';
 
 const UserService = createUserService(getTestDb());
 const PerformanceService = createPerformanceService(getTestDb());
+const CastService = createCastService(getTestDb());
 
 describe('Performance Service', () => {
   describe('createPerformance', () => {
@@ -745,6 +747,54 @@ describe('Performance Service', () => {
         .from(schema.seen)
         .where(eq(schema.seen.performanceId, perf.id));
       expect(seenByAfter).toHaveLength(0);
+    });
+
+    it('should delete cast credits, and only the people left without any', async () => {
+      const performanceData = {
+        name: 'Hamlet',
+        city: 'New York',
+        state: 'NY',
+        country: 'USA',
+        datePerformed: '2024-01-15',
+        seenBy: [],
+      };
+      const newCredit = { role: 'Role', isUnderstudy: false, performed: null };
+      const toDelete =
+        await PerformanceService.createPerformance(performanceData);
+      const toKeep =
+        await PerformanceService.createPerformance(performanceData);
+
+      const { castList } = await CastService.setCastList({
+        performanceId: toDelete.id,
+        castList: [
+          { ...newCredit, nameAsBilled: 'In Both Shows' },
+          { ...newCredit, nameAsBilled: 'In Deleted Show' },
+        ],
+      });
+      const sharedPersonId = castList[0].personId;
+      const kept = await CastService.setCastList({
+        performanceId: toKeep.id,
+        castList: [
+          {
+            ...newCredit,
+            nameAsBilled: 'In Both Shows',
+            personId: sharedPersonId,
+          },
+        ],
+      });
+
+      await PerformanceService.deletePerformance(toDelete.id);
+
+      const testDb = getTestDb();
+      const credits = await testDb
+        .select({ id: schema.castCredits.id })
+        .from(schema.castCredits);
+      expect(credits).toEqual([{ id: kept.castList[0].id }]);
+
+      const people = await testDb
+        .select({ id: schema.people.id })
+        .from(schema.people);
+      expect(people).toEqual([{ id: sharedPersonId }]);
     });
   });
 });
