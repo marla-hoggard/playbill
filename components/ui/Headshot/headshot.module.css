@@ -1,0 +1,29 @@
+.headshot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* Fixed 3:4 size; without align-self, a stretching flex parent grows the height to match taller siblings */
+  flex-shrink: 0;
+  align-self: flex-start;
+  width: 3rem;
+  height: 4rem;
+  overflow: hidden;
+  border-radius: 4px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #64748b;
+  background: #f1f5f9;
+
+  .image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    /* Scans won't all be exactly 3:4; when cropping, keep the top so faces aren't cut off */
+    object-position: top;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    color: #94a3b8;
+    background: #1e293b;
+  }
+}

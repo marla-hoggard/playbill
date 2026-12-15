@@ -1,6 +1,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import type { CompletePerformance } from '@/types/performance';
+import { CastList } from '@/components/performances/cast-list/cast-list';
 import styles from './performance-view.module.css';
 
 function formatDate(date: string): string {
@@ -24,7 +25,7 @@ interface PerformanceViewProps {
 }
 
 export function PerformanceView({ performance }: PerformanceViewProps) {
-  const { seenBy } = performance;
+  const { seenBy, castList } = performance;
 
   return (
     <article className={styles.card}>
@@ -83,6 +84,7 @@ export function PerformanceView({ performance }: PerformanceViewProps) {
           </div>
         )}
       </dl>
+      <CastList castList={castList} />
       <section className={styles.seenBy}>
         <h2>Seen by</h2>
         {seenBy.length === 0 ? (
