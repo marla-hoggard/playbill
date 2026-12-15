@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { Menu as MenuIcon, X as XIcon } from 'lucide-react';
 import Button from '@/components/ui/Button/button';
+import NavLink from './nav-link';
 import styles from './mobile-nav.module.css';
 
 interface MobileNavProps {
@@ -61,14 +61,14 @@ export default function MobileNav({ links }: MobileNavProps) {
       </Button>
       <nav id="mobile-nav-menu" className={styles.menu} hidden={!isOpen}>
         {links.map(({ href, label }) => (
-          <Link
+          <NavLink
             key={href}
             href={href}
             className={styles.link}
             onClick={() => setIsOpen(false)}
           >
             {label}
-          </Link>
+          </NavLink>
         ))}
       </nav>
     </div>

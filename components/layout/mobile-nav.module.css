@@ -43,5 +43,9 @@
     &:focus-visible {
       background: color-mix(in srgb, var(--foreground) 6%, transparent);
     }
+
+    &[aria-current] {
+      box-shadow: inset 3px 0 0 var(--foreground);
+    }
   }
 }
