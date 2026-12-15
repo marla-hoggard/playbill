@@ -1,14 +1,7 @@
-import { unstable_cache } from 'next/cache';
 import { PerformanceFormClient } from './performance-form-client';
 import userService from '@/server/services/user.service';
 import type { FormActionState } from '@/actions/types';
 import type { CreatePerformanceData, UpdatePerformanceData } from '@/types/performance';
-
-const getCachedUsers = unstable_cache(
-  async () => userService.getAllUsers(),
-  ['playbill-users'],
-  { revalidate: false, tags: ['playbill-users'] },
-);
 
 interface PerformanceFormProps {
   initialValues: Omit<CreatePerformanceData, 'seenBy'> & { seenBy?: string[] };
@@ -31,7 +24,7 @@ export async function PerformanceForm({
   errorTitle,
   cancelHref,
 }: PerformanceFormProps) {
-  const users = (await getCachedUsers()).map((user) => ({
+  const users = (await userService.getAllUsers()).map((user) => ({
     id: user.id,
     firstName: user.firstName,
   }));
