@@ -32,6 +32,11 @@
 .nav {
   align-self: stretch;
   display: flex;
+
+  /* Replaced by MobileNav; keep in sync with mobile-nav.module.css */
+  @media (max-width: 600px) {
+    display: none;
+  }
 }
 
 .navLink {

@@ -1,6 +1,12 @@
 import Link from 'next/link';
 import { Drama as DramaIcon } from 'lucide-react';
+import MobileNav from './mobile-nav';
 import styles from './header.module.css';
+
+const navLinks = [
+  { href: '/performers', label: 'Performers' },
+  { href: '/performances', label: 'Performances' },
+];
 
 export default function Header() {
   return (
@@ -10,13 +16,13 @@ export default function Header() {
         Playbill
       </Link>
       <nav className={styles.nav}>
-        <Link href="/performers" className={styles.navLink}>
-          Performers
-        </Link>
-        <Link href="/performances" className={styles.navLink}>
-          Performances
-        </Link>
+        {navLinks.map(({ href, label }) => (
+          <Link key={href} href={href} className={styles.navLink}>
+            {label}
+          </Link>
+        ))}
       </nav>
+      <MobileNav links={navLinks} />
     </header>
   );
 }

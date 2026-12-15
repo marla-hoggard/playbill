@@ -1,0 +1,47 @@
+.mobileNav {
+  display: none;
+
+  /* Keep in sync with the breakpoint that hides .nav in header.module.css */
+  @media (max-width: 600px) {
+    display: block;
+    margin-left: auto;
+  }
+
+  .toggle {
+    padding: 0.625rem;
+    /* Aligns the icon, rather than the button's padding, with the header edge */
+    margin-right: -0.625rem;
+  }
+
+  .icon {
+    display: block;
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  .menu {
+    /* Positioned against the sticky header so it spans the full header width */
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    padding: 0.5rem 0;
+    background: var(--background);
+    border-bottom: 1px solid
+      color-mix(in srgb, var(--foreground) 10%, transparent);
+  }
+
+  .link {
+    display: block;
+    padding: 0.875rem 1.5rem;
+    color: var(--foreground);
+    text-decoration: none;
+    font-size: 1rem;
+    font-weight: 500;
+
+    &:hover,
+    &:focus-visible {
+      background: color-mix(in srgb, var(--foreground) 6%, transparent);
+    }
+  }
+}
