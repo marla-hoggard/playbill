@@ -9,7 +9,12 @@ import StateSelectMenu from '@/components/ui/StateSelectMenu/state-select-menu';
 import DateInput from '@/components/ui/DateInput/date-input';
 import TimeInput from '@/components/ui/TimeInput/time-input';
 import Button from '@/components/ui/Button/button';
+import ImageUpload, {
+  type ImageUploadValue,
+} from '@/components/ui/ImageUpload/image-upload';
+import { getPerformanceFieldErrors } from '@/actions/performances';
 import type { FormActionState } from '@/actions/types';
+import { ImageTooLargeError, uploadImage } from '@/lib/upload-image';
 import type {
   CreatePerformanceData,
   UpdatePerformanceData,
@@ -47,6 +52,10 @@ export function PerformanceFormClient({
     FormActionState<UpdatePerformanceData>['fieldErrors']
   >({});
   const [values, setValues] = useState<CreatePerformanceData>(initialValues);
+  const [cover, setCover] = useState<ImageUploadValue>(
+    initialValues.imageUrl ?? null,
+  );
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
   const [hasTime, setHasTime] = useState(initialValues.timePerformed != null);
   const [prevInitialValues, setPrevInitialValues] = useState(initialValues);
 
@@ -54,6 +63,7 @@ export function PerformanceFormClient({
   if (initialValues !== prevInitialValues) {
     setPrevInitialValues(initialValues);
     setValues(initialValues);
+    setCover(initialValues.imageUrl ?? null);
     setHasTime(initialValues.timePerformed != null);
     setFieldErrors({});
   }
@@ -88,6 +98,43 @@ export function PerformanceFormClient({
     router.push(cancelHref);
   }, [cancelHref, router]);
 
+  /** Returns the uploaded cover's URL, or null after showing the user what went wrong */
+  const uploadCover = async (
+    file: File,
+    formData: FormData,
+  ): Promise<string | null> => {
+    try {
+      const errors = await getPerformanceFieldErrors(formData);
+      setFieldErrors(errors ?? {});
+      if (errors) return null;
+
+      setIsUploadingCover(true);
+      const url = await uploadImage(file, {
+        kind: 'cover',
+        labels: {
+          show: values.name.slice(0, 200),
+          originalFilename: file.name.slice(0, 200),
+        },
+      });
+      // If saving fails after this, trying again won't repeat the upload
+      setCover(url);
+      return url;
+    } catch (error) {
+      console.error('Cover upload failed:', error);
+      toast({
+        title: errorTitle,
+        description:
+          error instanceof ImageTooLargeError
+            ? error.message
+            : 'The cover photo could not be uploaded. Please try again.',
+        type: 'error',
+      });
+      return null;
+    } finally {
+      setIsUploadingCover(false);
+    }
+  };
+
   // Uses onSubmit rather than a form action because React resets the form after
   // an action, which visually resets controlled checkboxes and selects on a failed save
   const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
@@ -95,6 +142,14 @@ export function PerformanceFormClient({
     const formData = new FormData(event.currentTarget);
 
     startTransition(async () => {
+      let imageUrl = cover;
+      if (imageUrl instanceof File) {
+        const uploadedUrl = await uploadCover(imageUrl, formData);
+        if (!uploadedUrl) return;
+        imageUrl = uploadedUrl;
+      }
+      formData.set('imageUrl', imageUrl ?? '');
+
       const result = await action(formData);
       setFieldErrors(result.fieldErrors);
       if (result.message) {
@@ -124,6 +179,14 @@ export function PerformanceFormClient({
         required
         autoComplete="off"
         error={fieldError('name')}
+      />
+
+      <ImageUpload
+        label="Cover photo"
+        value={cover}
+        onChange={setCover}
+        error={fieldError('imageUrl')}
+        disabled={isPending}
       />
 
       <Input
@@ -256,7 +319,11 @@ export function PerformanceFormClient({
           className={styles.submitButton}
           disabled={isPending}
         >
-          {isPending ? 'Saving...' : submitLabel}
+          {isUploadingCover
+            ? 'Uploading cover...'
+            : isPending
+              ? 'Saving...'
+              : submitLabel}
         </Button>
       </div>
     </form>

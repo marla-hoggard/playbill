@@ -1,0 +1,26 @@
+.slider {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+
+  .label {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--foreground);
+  }
+
+  .input {
+    flex: 1;
+    min-width: 0;
+    accent-color: #2563eb;
+  }
+
+  .value {
+    /* Fits the widest value, so the slider doesn't shift as it changes */
+    min-width: 3rem;
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    color: var(--foreground);
+  }
+}

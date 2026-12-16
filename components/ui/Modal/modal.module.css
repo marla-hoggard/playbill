@@ -28,6 +28,12 @@
   }
 }
 
+.xl {
+  .content {
+    max-width: 960px;
+  }
+}
+
 .content {
   background: var(--background);
   border-radius: 12px;

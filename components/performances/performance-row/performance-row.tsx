@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { Trash2 } from 'lucide-react';
 import type { CompletePerformance } from '@/types/performance';
+import { ShowCover } from '@/components/performances/show-cover/show-cover';
 import { formatDate, formatLocation } from '@/lib/format';
 import { DeletePerformanceModal } from './delete-performance-modal';
 import styles from './performance-row.module.css';
@@ -18,11 +19,16 @@ export function PerformanceRow({ performance }: PerformanceRowProps) {
   return (
     <div className={styles.rowWrapper}>
       <Link href={`/performances/${performance.id}`} className={styles.row}>
-        <span className={styles.cell}>
+        <ShowCover
+          imageUrl={performance.imageUrl}
+          alt=""
+          className={styles.cover}
+        />
+        <span className={styles.name}>{performance.name}</span>
+        <span>{formatLocation(performance)}</span>
+        <span className={styles.date}>
           {formatDate(performance.datePerformed)}
         </span>
-        <span className={styles.cell}>{performance.name}</span>
-        <span className={styles.cell}>{formatLocation(performance)}</span>
       </Link>
       <button
         type="button"

@@ -5,24 +5,51 @@
   max-width: 560px;
 }
 
-.image {
-  width: 100%;
-  max-height: 16rem;
-  object-fit: cover;
-  border-radius: 12px;
-}
-
-.titleRow {
+.overview {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: flex-start;
   gap: 1rem;
+
+  .cover {
+    flex-shrink: 0;
+    width: 7.5rem;
+    /* Keeps each photo's own proportions, so no part of the cover is cut off */
+    height: auto;
+    border-radius: 8px;
+
+    @media (max-width: 480px) {
+      width: 6rem;
+    }
+  }
+
+  .info {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+  }
+
+  /* Narrower columns beside a cover, so the details don't stack into one tall column */
+  .cover + .info .details {
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    column-gap: 1rem;
+  }
+
+  .titleRow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+  }
 }
 
 .title {
   font-size: 1.75rem;
   font-weight: 700;
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--foreground);
 }
 
