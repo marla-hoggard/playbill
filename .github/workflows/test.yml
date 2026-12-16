@@ -1,0 +1,30 @@
+name: Tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a PR cancels the run for the previous one
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The ruleset on `main` requires a check with this name. Renaming it here without updating the
+  # ruleset would block every PR.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # Uses the pnpm version in package.json
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The tests start their own Postgres with Docker, which the runner already has
+      - run: pnpm test
