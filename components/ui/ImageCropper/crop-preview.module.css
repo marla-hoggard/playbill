@@ -1,0 +1,59 @@
+/*
+ * Its size doesn't depend on the preview, which changes shape while dragging. Otherwise the dialog
+ * would resize too, and move the photo out from under the pointer.
+ */
+.preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(var(--crop-image-max-height) - 3rem);
+  container-type: size;
+
+  @media (min-width: 48rem) {
+    /* Fills the space beside the photo */
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+
+  .image {
+    /* Shrinks to the canvas, so the guides cover it exactly */
+    position: relative;
+  }
+
+  .canvas {
+    display: block;
+    max-width: 100cqw;
+    max-height: 100cqh;
+  }
+
+  .guides {
+    position: absolute;
+    inset: 0;
+    /* A line across every eighth, and down every quarter including the center */
+    background-image:
+      linear-gradient(
+        to bottom,
+        transparent calc(50% - 0.5px),
+        #fff 0 calc(50% + 0.5px),
+        transparent 0
+      ),
+      linear-gradient(
+        to right,
+        transparent calc(25% - 0.5px),
+        #fff 0 calc(25% + 0.5px),
+        transparent 0 calc(50% - 0.5px),
+        #fff 0 calc(50% + 0.5px),
+        transparent 0 calc(75% - 0.5px),
+        #fff 0 calc(75% + 0.5px),
+        transparent 0
+      );
+    background-size:
+      100% 12.5%,
+      100% 100%;
+    /* Stays visible on both light and dark covers */
+    mix-blend-mode: difference;
+    opacity: 0.45;
+    pointer-events: none;
+  }
+}

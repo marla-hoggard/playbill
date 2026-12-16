@@ -2,12 +2,34 @@
 
 import { useCallback, useId, useRef, useState } from 'react';
 import Image from 'next/image';
-import { Camera as CameraIcon, ImagePlus as ImagePlusIcon } from 'lucide-react';
+import {
+  Camera as CameraIcon,
+  Crop as CropIcon,
+  ImagePlus as ImagePlusIcon,
+} from 'lucide-react';
 import Button from '@/components/ui/Button/button';
+import ImageCropper from '@/components/ui/ImageCropper/image-cropper';
+import { type CropShape, cropImage, DEFAULT_CROP_SHAPE } from '@/lib/crop-image';
+import imageLoader from '@/lib/image-loader';
 import styles from './image-upload.module.css';
 
 /** A newly chosen file, the URL of a saved image, or null for no image */
 export type ImageUploadValue = File | string | null;
+
+/** A photo open in the cropper */
+interface CropSession {
+  original: File;
+  /** An object URL for `original`, revoked when the cropper closes */
+  url: string;
+  shape: CropShape;
+}
+
+/** How the current value was made, so its crop can be adjusted from the original photo */
+interface CropSource {
+  original: File;
+  shape: CropShape;
+  result: File;
+}
 
 interface ImageUploadProps {
   label: string;
@@ -18,7 +40,7 @@ interface ImageUploadProps {
 }
 
 /**
- * Picks an image and previews it. Doesn't upload anything: the parent does that when it's ready.
+ * Picks an image, offers to crop it, and previews it. Doesn't upload anything: the parent does that when it's ready.
  * Touch devices also get a button that opens the camera.
  */
 export default function ImageUpload({
@@ -32,6 +54,48 @@ export default function ImageUpload({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [cropSession, setCropSession] = useState<CropSession | null>(null);
+  const [cropSource, setCropSource] = useState<CropSource | null>(null);
+  const [isLoadingSaved, setIsLoadingSaved] = useState(false);
+
+  // The parent can change the value too, which leaves `cropSource` out of date
+  const currentSource = cropSource?.result === value ? cropSource : null;
+
+  const openCropper = (original: File, shape: CropShape = DEFAULT_CROP_SHAPE) => {
+    setCropSession({ original, shape, url: URL.createObjectURL(original) });
+  };
+
+  const closeCropper = () => {
+    if (cropSession) URL.revokeObjectURL(cropSession.url);
+    setCropSession(null);
+  };
+
+  const finishCropping = (source: CropSource) => {
+    setCropSource(source);
+    onChange(source.result);
+    closeCropper();
+  };
+
+  const handleCropSaved = async (savedUrl: string) => {
+    setFileError(null);
+    setIsLoadingSaved(true);
+    try {
+      // Through the loader so the browser gets a format it can read, whatever was uploaded
+      const response = await fetch(
+        imageLoader({ src: savedUrl, width: 2000, quality: 90 }),
+      );
+      if (!response.ok) {
+        throw new Error(`Loading the image failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      openCropper(new File([blob], 'saved-photo', { type: blob.type }));
+    } catch (loadError) {
+      console.error('Could not load the saved photo to crop:', loadError);
+      setFileError('Could not open the saved photo. Please try again.');
+    } finally {
+      setIsLoadingSaved(false);
+    }
+  };
 
   const handleFile = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -44,7 +108,7 @@ export default function ImageUpload({
       return;
     }
     setFileError(null);
-    onChange(file);
+    openCropper(file);
   };
 
   const handleRemove = () => {
@@ -112,6 +176,31 @@ export default function ImageUpload({
           <ImagePlusIcon size={16} aria-hidden />{' '}
           {value ? 'Replace photo' : 'Choose photo'}
         </Button>
+        {typeof value === 'string' && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={disabled}
+            loading={isLoadingSaved}
+            onClick={() => handleCropSaved(value)}
+          >
+            <CropIcon size={16} aria-hidden /> Crop photo
+          </Button>
+        )}
+        {currentSource && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={disabled}
+            onClick={() =>
+              openCropper(currentSource.original, currentSource.shape)
+            }
+          >
+            <CropIcon size={16} aria-hidden /> Adjust crop
+          </Button>
+        )}
         {value && (
           <Button
             type="button"
@@ -129,6 +218,32 @@ export default function ImageUpload({
         <span className={styles.errorMessage} role="alert">
           {message}
         </span>
+      )}
+
+      {cropSession && (
+        <ImageCropper
+          photo={cropSession.original}
+          imageUrl={cropSession.url}
+          initialShape={cropSession.shape}
+          onCrop={async (shape) => {
+            const { original } = cropSession;
+            const result = await cropImage(original, shape);
+            finishCropping({ original, shape, result });
+          }}
+          onSkip={() =>
+            finishCropping({
+              original: cropSession.original,
+              shape: DEFAULT_CROP_SHAPE,
+              result: cropSession.original,
+            })
+          }
+          onCancel={closeCropper}
+          onUnreadable={() => {
+            // It can still be uploaded whole: see FilePreview
+            onChange(cropSession.original);
+            closeCropper();
+          }}
+        />
       )}
     </div>
   );
