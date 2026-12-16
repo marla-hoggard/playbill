@@ -13,6 +13,8 @@ import {
 import performanceService from '@/server/services/performance.service';
 
 function performanceDataFromFormData(formData: FormData) {
+  const imageUrl = formData.get('imageUrl');
+
   return {
     name: formData.get('name'),
     venue: formData.get('venue'),
@@ -22,8 +24,23 @@ function performanceDataFromFormData(formData: FormData) {
     level: formData.get('level'),
     datePerformed: formData.get('datePerformed'),
     timePerformed: formData.get('timePerformed'),
+    // Empty means no cover. Missing means leave it as is.
+    imageUrl: imageUrl === '' ? null : (imageUrl ?? undefined),
     seenBy: formData.getAll('seenBy'),
   };
+}
+
+/**
+ * Checks the form without saving it, so a cover isn't uploaded for a form that can't be saved.
+ * Returns null when there are no errors.
+ */
+export async function getPerformanceFieldErrors(
+  formData: FormData,
+): Promise<FormActionState<CreatePerformanceData>['fieldErrors'] | null> {
+  const result = ZCreatePerformanceData.safeParse(
+    performanceDataFromFormData(formData),
+  );
+  return result.success ? null : z.flattenError(result.error).fieldErrors;
 }
 
 export async function createPerformance(

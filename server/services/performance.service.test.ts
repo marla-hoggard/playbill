@@ -257,6 +257,24 @@ describe('Performance Service', () => {
       expect(updated.timePerformed).toBe('20:00:00');
     });
 
+    it('should remove the image when imageUrl is null', async () => {
+      const updated = await PerformanceService.updatePerformance(
+        performance.id,
+        { imageUrl: null },
+      );
+
+      expect(updated.imageUrl).toBeNull();
+    });
+
+    it('should keep the image when imageUrl is omitted', async () => {
+      const updated = await PerformanceService.updatePerformance(
+        performance.id,
+        { name: 'New Name' },
+      );
+
+      expect(updated.imageUrl).toBe('http://example.com/image.jpg');
+    });
+
     it('should update imageUrl field', async () => {
       const updated = await PerformanceService.updatePerformance(
         performance.id,

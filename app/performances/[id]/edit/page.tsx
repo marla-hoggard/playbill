@@ -43,6 +43,7 @@ async function EditPerformanceDetail({
     level: performance.level,
     datePerformed: performance.datePerformed,
     timePerformed: performance.timePerformed,
+    imageUrl: performance.imageUrl,
     seenBy: performance.seenBy.map((s) => s.userId),
   };
 

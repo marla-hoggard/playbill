@@ -54,7 +54,7 @@ export const ZCreatePerformanceData = z.object({
   level: z.enum(PERFORMANCE_LEVELS).optional(),
   datePerformed: z.iso.date('Please enter a valid date'),
   timePerformed: z.iso.time('Please enter a valid time').nullable().optional(),
-  imageUrl: z.url('Please enter a valid URL').optional(), // Optional image URL for the performance (i.e. playbill cover or show logo)
+  imageUrl: z.url('Please enter a valid URL').nullable().optional(), // Optional image URL for the performance (i.e. playbill cover or show logo). Null removes it.
   seenBy: z.array(z.string()), // Array of user IDs who saw this performance
 });
 export type CreatePerformanceData = z.infer<typeof ZCreatePerformanceData>;

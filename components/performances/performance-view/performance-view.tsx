@@ -21,61 +21,66 @@ export function PerformanceView({ performance }: PerformanceViewProps) {
 
   return (
     <article className={styles.card}>
-      {performance.imageUrl && (
-        <Image
-          className={styles.image}
-          src={performance.imageUrl}
-          alt={performance.name}
-          width={640}
-          height={360}
-          loading="eager"
-        />
-      )}
-      <header className={styles.titleRow}>
-        <h1 className={styles.title}>{performance.name}</h1>
-        <Link
-          href={`/performances/${performance.id}/edit`}
-          className={styles.editLink}
-        >
-          Edit
-        </Link>
-      </header>
-      <dl className={styles.details}>
-        <div className={styles.detail}>
-          <dt>Venue</dt>
-          <dd>{performance.venue ?? '—'}</dd>
-        </div>
-        <div className={styles.detail}>
-          <dt>City</dt>
-          <dd>{performance.city}</dd>
-        </div>
-        {performance.state !== 'NA' && (
-          <div className={styles.detail}>
-            <dt>State</dt>
-            <dd>{performance.state}</dd>
-          </div>
+      <div className={styles.overview}>
+        {performance.imageUrl && (
+          <Image
+            className={styles.cover}
+            src={performance.imageUrl}
+            // The show's name is right beside it
+            alt=""
+            width={120}
+            height={160}
+            loading="eager"
+          />
         )}
-        {performance.country !== 'USA' && (
-          <div className={styles.detail}>
-            <dt>Country</dt>
-            <dd>{performance.country}</dd>
-          </div>
-        )}
-        <div className={styles.detail}>
-          <dt>Level</dt>
-          <dd>{performance.level}</dd>
+        <div className={styles.info}>
+          <header className={styles.titleRow}>
+            <h1 className={styles.title}>{performance.name}</h1>
+            <Link
+              href={`/performances/${performance.id}/edit`}
+              className={styles.editLink}
+            >
+              Edit
+            </Link>
+          </header>
+          <dl className={styles.details}>
+            <div className={styles.detail}>
+              <dt>Venue</dt>
+              <dd>{performance.venue ?? '—'}</dd>
+            </div>
+            <div className={styles.detail}>
+              <dt>City</dt>
+              <dd>{performance.city}</dd>
+            </div>
+            {performance.state !== 'NA' && (
+              <div className={styles.detail}>
+                <dt>State</dt>
+                <dd>{performance.state}</dd>
+              </div>
+            )}
+            {performance.country !== 'USA' && (
+              <div className={styles.detail}>
+                <dt>Country</dt>
+                <dd>{performance.country}</dd>
+              </div>
+            )}
+            <div className={styles.detail}>
+              <dt>Level</dt>
+              <dd>{performance.level}</dd>
+            </div>
+            <div className={styles.detail}>
+              <dt>Date</dt>
+              <dd>{formatDate(performance.datePerformed)}</dd>
+            </div>
+            {performance.timePerformed && (
+              <div className={styles.detail}>
+                <dt>Time</dt>
+                <dd>{formatTime(performance.timePerformed)}</dd>
+              </div>
+            )}
+          </dl>
         </div>
-        <div className={styles.detail}>
-          <dt>Date</dt>
-          <dd>{formatDate(performance.datePerformed)}</dd>
-        </div>
-        {performance.timePerformed && (
-          <div className={styles.detail}>
-            <dt>Time</dt>
-            <dd>{formatTime(performance.timePerformed)}</dd>
-          </div>
-        )}
-      </dl>
+      </div>
       <CastList performanceId={performance.id} castList={castList} />
       <section className={styles.seenBy}>
         <h2>Seen by</h2>
