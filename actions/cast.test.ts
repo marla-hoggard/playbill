@@ -1,0 +1,71 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { headers } from 'next/headers';
+import { getTestDb } from '@/tests/utils/db';
+import { signUpTestUser } from '@/tests/utils/auth';
+import { getRedirectUrl } from '@/tests/utils/redirect';
+import * as schema from '@/server/db/schema';
+import { createPerformanceService } from '@/server/services/performance.service';
+import { saveCast } from '@/actions/cast';
+import type { SaveCastPayload } from '@/types/cast';
+
+// Outside a real request, Next can't supply request headers or revalidate pages.
+// Everything else is real: the action checks the session with the real Better Auth.
+vi.mock('next/headers', () => ({ headers: vi.fn() }));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+
+const testDb = getTestDb();
+const PerformanceService = createPerformanceService(testDb);
+
+let performanceId: string;
+let payload: SaveCastPayload;
+
+async function findCastMembers() {
+  return testDb
+    .select()
+    .from(schema.castMembers)
+    .where(eq(schema.castMembers.performanceId, performanceId));
+}
+
+describe('saveCast', () => {
+  beforeEach(async () => {
+    vi.mocked(headers).mockResolvedValue(new Headers());
+    ({ id: performanceId } = await PerformanceService.createPerformance({
+      name: 'Hamlet',
+      city: 'Durham',
+      state: 'NC',
+      country: 'USA',
+      datePerformed: '2024-01-15',
+      seenBy: [],
+    }));
+    payload = {
+      performanceId,
+      members: [{ nameAsBilled: 'Jane Doe' }],
+      roles: [
+        {
+          nameAsBilled: 'Jane Doe',
+          role: 'Hamlet',
+          isUnderstudy: false,
+          performed: true,
+        },
+      ],
+    };
+  });
+
+  it('redirects to sign in without saving anything when signed out', async () => {
+    const url = await getRedirectUrl(saveCast(payload));
+
+    expect(url).toBe('/signin');
+    expect(await findCastMembers()).toEqual([]);
+  });
+
+  it('saves the cast when signed in', async () => {
+    vi.mocked(headers).mockResolvedValue(await signUpTestUser(testDb));
+
+    const url = await getRedirectUrl(saveCast(payload));
+
+    expect(url).toBe(`/performances/${performanceId}`);
+    const members = await findCastMembers();
+    expect(members.map((m) => m.nameAsBilled)).toEqual(['Jane Doe']);
+  });
+});

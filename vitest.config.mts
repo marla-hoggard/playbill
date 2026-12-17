@@ -12,6 +12,7 @@ export default defineConfig({
     setupFiles: ['./tests/setup.ts'],
     include: [
       'tests/**/*.test.ts',
+      'actions/**/*.test.ts',
       'server/**/*.test.ts',
       'app/**/*.test.ts',
       'lib/**/*.test.ts',
@@ -38,7 +39,7 @@ export default defineConfig({
         'components/**',
         'lib/**',
         'server/auth/**',
-        'server/actions/**',
+        'actions/**',
       ],
     },
   },
