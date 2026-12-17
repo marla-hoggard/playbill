@@ -49,6 +49,9 @@ jobs:
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         # Pinned, because it's handed the Vercel token. Waits for the build, and fails if it fails.
+        # Unlike the default shell, this also fails when any command in a pipe fails, so a failed build
+        # isn't hidden by `tee`.
+        shell: bash
         run: |
           pnpm --reporter=silent dlx vercel@68.2.0 deploy --yes --token "$VERCEL_TOKEN" | tee deploy-output.txt
           url=$(grep -oE 'https://[^[:space:]]+\.vercel\.app' deploy-output.txt | tail -1)
@@ -58,35 +61,10 @@ jobs:
           fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
-      # The deployment's own URL changes with every push, so point one link per branch at the latest
-      # one: playbill-git-<branch>-marla-hoggards-projects.vercel.app, the pattern Vercel's own
-      # Git deployments use. Ending in the team's name keeps it in the team's part of vercel.app.
-      - name: Point the branch link at this deployment
-        id: alias
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          URL: ${{ steps.deploy.outputs.url }}
-          BRANCH: ${{ github.head_ref }}
-        run: |
-          prefix=playbill-git-
-          suffix=-marla-hoggards-projects
-          slug=$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
-          # A domain label is at most 63 characters. A long branch name is shortened, with a hash of
-          # the full name so two long names that start the same way still get different links.
-          max=$((63 - ${#prefix} - ${#suffix}))
-          if [ ${#slug} -gt $max ]; then
-            hash=$(printf '%s' "$BRANCH" | sha256sum | cut -c1-6)
-            slug="$(printf '%s' "${slug:0:$((max - 7))}" | sed -E 's/-+$//')-$hash"
-          fi
-          alias="$prefix$slug$suffix.vercel.app"
-          pnpm --reporter=silent dlx vercel@68.2.0 alias set "$URL" "$alias" --token "$VERCEL_TOKEN"
-          echo "url=https://$alias" >> "$GITHUB_OUTPUT"
-
       - name: Comment the preview link
         env:
           GH_TOKEN: ${{ github.token }}
-          URL: ${{ steps.alias.outputs.url }}
-          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          URL: ${{ steps.deploy.outputs.url }}
           SHA: ${{ github.event.pull_request.head.sha }}
           PR: ${{ github.event.pull_request.number }}
         # Keeps one comment up to date, found by the marker on its first line
@@ -94,7 +72,7 @@ jobs:
           marker='<!-- preview-deployment -->'
           body="$marker
           **Preview:** $URL
-          Built from ${SHA:0:7}, as $DEPLOYMENT_URL."
+          Built from ${SHA:0:7}."
           comment_id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
             --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -1)
           if [ -n "$comment_id" ]; then
