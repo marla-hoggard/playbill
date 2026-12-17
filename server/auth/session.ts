@@ -25,9 +25,14 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   return { id, username, displayUsername, firstName, lastName, name };
 });
 
-/** The signed-in user. Redirects to the sign in page when no one is signed in */
-export async function requireUser(): Promise<CurrentUser> {
+/**
+ * The signed-in user. Call it first in every Server Action and page that writes data.
+ * When no one is signed in, redirects to `redirectTo`: edit pages pass their read-only parent
+ * page (ex: a performance's edit page sends you to the performance).
+ * Route Handlers use getCurrentUser() instead, and respond 401 to API callers.
+ */
+export async function redirectIfNotAuthed(redirectTo = '/signin'): Promise<CurrentUser> {
   const user = await getCurrentUser();
-  if (!user) redirect('/signin');
+  if (!user) redirect(redirectTo);
   return user;
 }

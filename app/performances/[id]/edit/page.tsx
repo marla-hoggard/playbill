@@ -3,6 +3,7 @@ import { Suspense } from 'react';
 import { updatePerformance } from '@/actions/performances';
 import { PerformanceForm } from '@/components/performances/performance-form/performance-form';
 import { getPerformanceOr404 } from '@/lib/queries';
+import { redirectIfNotAuthed } from '@/server/auth/session';
 
 export async function generateMetadata({
   params,
@@ -32,6 +33,8 @@ async function EditPerformanceDetail({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  // Signed-out visitors get the read-only performance instead
+  await redirectIfNotAuthed(`/performances/${id}`);
   const performance = await getPerformanceOr404(id);
 
   const initialValues = {

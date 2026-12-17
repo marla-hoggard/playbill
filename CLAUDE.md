@@ -63,7 +63,11 @@ export { createUserService };
 
 Better Auth (`server/auth/auth.ts`), username/password, with sessions stored in the database. The auth tables (`users`, `sessions`, `accounts`, `verifications`) must keep the shape Better Auth expects; it checks the Drizzle schema on startup.
 
-- **Read the session only through `server/auth/session.ts`**: `getCurrentUser()` (user or null) and `requireUser()` (redirects to `/signin`). Use them in Server Components, Server Actions, and Route Handlers. Don't call `auth.api.getSession` elsewhere
+- **Signed out = read only.** Anyone can view everything; only signed-in users can change data:
+  - Every Server Action that writes calls `await redirectIfNotAuthed()` first. Route Handlers that write check `getCurrentUser()` and return 401
+  - Edit pages call `redirectIfNotAuthed(parentPath)` inside their `<Suspense>` boundary, so signed-out visitors land on the read-only page (ex: `/performances/[id]/edit` -> `/performances/[id]`)
+  - Edit controls (links, buttons) are wrapped in `<IfSignedIn>` from `components/auth/if-signed-in.tsx`, so they aren't rendered for signed-out visitors. Hiding is UI only: the server checks above are what enforce it
+- **Read the session only through `server/auth/session.ts`**: `getCurrentUser()` (user or null) and `redirectIfNotAuthed()` (redirects to `/signin`). Use them in Server Components, Server Actions, and Route Handlers. Don't call `auth.api.getSession` elsewhere
 - Client Components use `useCurrentUser()` from `components/auth/user-provider.tsx`, inside a `<Suspense>` boundary
 - With Cache Components, anything reading the session must render inside `<Suspense>`
 - Creating users, passwords, and sessions go through `auth.api.*`, never direct inserts. `user.service.ts` only reads users and updates names
