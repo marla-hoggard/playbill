@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { getTestDb } from '@/tests/utils/db';
-import { createUserService } from '@/server/services/user.service';
+import { insertTestUser } from '@/tests/utils/fixtures';
 import { createPerformanceService } from '@/server/services/performance.service';
 import { createCastService } from '@/server/services/cast.service';
 import * as schema from '@/server/db/schema';
@@ -11,7 +11,6 @@ import { User } from '@/types/user';
 import { CompletePerformance } from '@/types/performance';
 
 const testDb = getTestDb();
-const UserService = createUserService(testDb);
 const PerformanceService = createPerformanceService(testDb);
 const CastService = createCastService(testDb);
 
@@ -44,19 +43,17 @@ describe('Performance Service', () => {
     });
 
     it('should write and return all data correctly', async () => {
-      const user1 = await UserService.createUser({
+      const user1 = await insertTestUser(testDb, {
         username: 'seenuser',
         email: 'seen@example.com',
         firstName: 'Seen',
         lastName: 'User',
-        password: 'password123',
       });
-      const user2 = await UserService.createUser({
+      const user2 = await insertTestUser(testDb, {
         username: 'seenuser2',
         email: 'seen2@example.com',
         firstName: 'Seen2',
         lastName: 'User2',
-        password: 'password123',
       });
 
       const perf = await PerformanceService.createPerformance({
@@ -129,26 +126,23 @@ describe('Performance Service', () => {
     let performance: CompletePerformance;
 
     beforeEach(async () => {
-      user1 = await UserService.createUser({
+      user1 = await insertTestUser(testDb, {
         username: 'user1',
         email: 'user1@example.com',
         firstName: 'User',
         lastName: 'One',
-        password: 'password123',
       });
-      user2 = await UserService.createUser({
+      user2 = await insertTestUser(testDb, {
         username: 'user2',
         email: 'user2@example.com',
         firstName: 'User',
         lastName: 'Two',
-        password: 'password123',
       });
-      user3 = await UserService.createUser({
+      user3 = await insertTestUser(testDb, {
         username: 'user3',
         email: 'user3@example.com',
         firstName: 'User',
         lastName: 'Three',
-        password: 'password123',
       });
 
       performance = await PerformanceService.createPerformance({
@@ -542,19 +536,17 @@ describe('Performance Service', () => {
 
   describe('getPerformanceById', () => {
     it('should return the performance with all data including seenBy', async () => {
-      const user1 = await UserService.createUser({
+      const user1 = await insertTestUser(testDb, {
         username: 'seenuser2',
         email: 'seen2@example.com',
         firstName: 'Seen2',
         lastName: 'Zebra',
-        password: 'password123',
       });
-      const user2 = await UserService.createUser({
+      const user2 = await insertTestUser(testDb, {
         username: 'seenuser3',
         email: 'seen3@example.com',
         firstName: 'Seen3',
         lastName: 'Alpha',
-        password: 'password123',
       });
 
       const created = await PerformanceService.createPerformance({
@@ -639,12 +631,11 @@ describe('Performance Service', () => {
         undefined,
       ];
 
-      const user = await UserService.createUser({
+      const user = await insertTestUser(testDb, {
         username: 'seenuser',
         email: 'seen@example.com',
         firstName: 'Seen',
         lastName: 'User',
-        password: 'password123',
       });
 
       for (let i = 0; i < performanceNames.length; i++) {
@@ -711,19 +702,17 @@ describe('Performance Service', () => {
     });
 
     it('should delete related seenBy references', async () => {
-      const user1 = await UserService.createUser({
+      const user1 = await insertTestUser(testDb, {
         username: 'seenuser',
         email: 'seen@example.com',
         firstName: 'Seen',
         lastName: 'User',
-        password: 'password123',
       });
-      const user2 = await UserService.createUser({
+      const user2 = await insertTestUser(testDb, {
         username: 'seenuser2',
         email: 'seen2@example.com',
         firstName: 'Seen2',
         lastName: 'User2',
-        password: 'password123',
       });
 
       const perf = await PerformanceService.createPerformance({

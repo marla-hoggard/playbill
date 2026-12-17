@@ -1,0 +1,52 @@
+.signInLink {
+  padding: 0.5rem 0.75rem;
+  color: var(--foreground);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+/* Button wraps its content in an inline span, so line up the icon and name in their own flex row */
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+
+  .icon {
+    display: block;
+    flex-shrink: 0;
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+}
+
+.firstName {
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.identity {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+
+  .name {
+    font-weight: 600;
+  }
+
+  .username {
+    font-size: 0.875rem;
+    color: color-mix(in srgb, var(--foreground) 60%, transparent);
+  }
+}
+
+.fallback {
+  display: block;
+  width: 6rem;
+}

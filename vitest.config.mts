@@ -12,11 +12,17 @@ export default defineConfig({
     setupFiles: ['./tests/setup.ts'],
     include: [
       'tests/**/*.test.ts',
+      'actions/**/*.test.ts',
       'server/**/*.test.ts',
       'app/**/*.test.ts',
       'lib/**/*.test.ts',
       'components/**/*.test.ts',
     ],
+    // Fixed values so tests never depend on .env. Better Auth only needs a secret for signing
+    env: {
+      BETTER_AUTH_SECRET: 'test-secret-not-for-production-use-0123456789',
+      BETTER_AUTH_URL: 'http://localhost:3000',
+    },
     clearMocks: true,
     testTimeout: 10_000,
     hookTimeout: 60_000,
@@ -33,7 +39,7 @@ export default defineConfig({
         'components/**',
         'lib/**',
         'server/auth/**',
-        'server/actions/**',
+        'actions/**',
       ],
     },
   },

@@ -1,6 +1,9 @@
 import { generateId } from '@/server/db/id';
 import type { InferInsertModel } from 'drizzle-orm';
-import type * as schema from '@/server/db/schema';
+import * as schema from '@/server/db/schema';
+import type { Db } from '@/server/db/client';
+import type { User } from '@/types/user';
+import { formatFullName } from '@/lib/format';
 
 type UserInsert = InferInsertModel<typeof schema.users>;
 type PerformanceInsert = InferInsertModel<typeof schema.performances>;
@@ -9,20 +12,43 @@ type CastMemberInsert = InferInsertModel<typeof schema.castMembers>;
 type CastCreditInsert = InferInsertModel<typeof schema.castCredits>;
 type SeenInsert = InferInsertModel<typeof schema.seen>;
 
+/**
+ * A user row without a password. Use createAuth(testDb).api.signUpEmail instead when a test
+ * needs to sign in.
+ */
 export function createTestUser(
   overrides: Partial<UserInsert> = {},
 ): UserInsert {
+  const {
+    username = `user_${generateId(6)}`,
+    firstName = 'Test',
+    lastName = `User ${generateId(4)}`,
+    ...rest
+  } = overrides;
   return {
     id: generateId(),
-    username: `user_${generateId(6)}`,
+    // Mirrors Better Auth's username plugin, which stores the username lowercased
+    username: username.toLowerCase(),
+    displayUsername: username,
     email: `user_${generateId(6)}@example.com`,
-    firstName: 'Test',
-    lastName: `User ${generateId(4)}`,
-    passwordHash: '$2b$10$hashedpassword',
+    firstName,
+    lastName,
+    name: formatFullName(firstName, lastName),
     createdAt: new Date(),
     updatedAt: new Date(),
-    ...overrides,
+    ...rest,
   };
+}
+
+export async function insertTestUser(
+  db: Db,
+  overrides: Partial<UserInsert> = {},
+): Promise<User> {
+  const [user] = await db
+    .insert(schema.users)
+    .values(createTestUser(overrides))
+    .returning();
+  return user;
 }
 
 export function createTestPerformance(

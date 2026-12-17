@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { type SaveCastPayload, ZSaveCastPayload } from '@/types/cast';
 import castService from '@/server/services/cast.service';
+import { redirectIfNotAuthed } from '@/server/auth/session';
 
 export type CastMemberErrors = { nameAsBilled?: string };
 export type CastRoleErrors = { nameAsBilled?: string; role?: string };
@@ -21,6 +22,8 @@ export type SaveCastFailure = {
 export async function saveCast(
   data: SaveCastPayload,
 ): Promise<SaveCastFailure> {
+  await redirectIfNotAuthed();
+
   const result = ZSaveCastPayload.safeParse(data);
 
   if (!result.success) {

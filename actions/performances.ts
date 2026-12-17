@@ -11,6 +11,7 @@ import {
   ZUpdatePerformanceData,
 } from '@/types/performance';
 import performanceService from '@/server/services/performance.service';
+import { redirectIfNotAuthed } from '@/server/auth/session';
 
 function performanceDataFromFormData(formData: FormData) {
   const imageUrl = formData.get('imageUrl');
@@ -46,6 +47,8 @@ export async function getPerformanceFieldErrors(
 export async function createPerformance(
   formData: FormData,
 ): Promise<FormActionState<CreatePerformanceData>> {
+  await redirectIfNotAuthed();
+
   const data = performanceDataFromFormData(formData);
   const result = ZCreatePerformanceData.safeParse(data);
 
@@ -78,6 +81,8 @@ export async function deletePerformance(
   _prevState: FormActionState<{ id: string }>,
   formData: FormData,
 ): Promise<FormActionState<{ id: string }>> {
+  await redirectIfNotAuthed();
+
   const id = formData.get('id') as string;
 
   if (!id) {
@@ -107,6 +112,8 @@ export async function updatePerformance(
   id: string,
   formData: FormData,
 ): Promise<FormActionState<UpdatePerformanceData>> {
+  await redirectIfNotAuthed();
+
   const data = performanceDataFromFormData(formData);
 
   const result = ZUpdatePerformanceData.safeParse(data);

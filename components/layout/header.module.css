@@ -39,6 +39,15 @@
   }
 }
 
+.account {
+  margin-left: auto;
+
+  /* MobileNav shows the account section on narrow screens; keep in sync with mobile-nav.module.css */
+  @media (max-width: 600px) {
+    display: none;
+  }
+}
+
 .navLink {
   display: flex;
   align-items: center;

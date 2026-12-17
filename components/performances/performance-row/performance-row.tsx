@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import IfSignedIn from '@/components/auth/if-signed-in';
 import { Trash2 } from 'lucide-react';
 import type { CompletePerformance } from '@/types/performance';
 import { ShowCover } from '@/components/performances/show-cover/show-cover';
@@ -30,22 +31,24 @@ export function PerformanceRow({ performance }: PerformanceRowProps) {
           {formatDate(performance.datePerformed)}
         </span>
       </Link>
-      <button
-        type="button"
-        className={styles.deleteButton}
-        onClick={() => setIsDeleteModalOpen(true)}
-        aria-label={`Delete ${performance.name}`}
-      >
-        <Trash2 className={styles.trashIcon} size={18} />
-      </button>
-      {isDeleteModalOpen && (
-        <DeletePerformanceModal
-          isOpen={isDeleteModalOpen}
-          onClose={() => setIsDeleteModalOpen(false)}
-          performanceId={performance.id}
-          performanceName={performance.name}
-        />
-      )}
+      <IfSignedIn>
+        <button
+          type="button"
+          className={styles.deleteButton}
+          onClick={() => setIsDeleteModalOpen(true)}
+          aria-label={`Delete ${performance.name}`}
+        >
+          <Trash2 className={styles.trashIcon} size={18} />
+        </button>
+        {isDeleteModalOpen && (
+          <DeletePerformanceModal
+            isOpen={isDeleteModalOpen}
+            onClose={() => setIsDeleteModalOpen(false)}
+            performanceId={performance.id}
+            performanceName={performance.name}
+          />
+        )}
+      </IfSignedIn>
     </div>
   );
 }

@@ -1,14 +1,15 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { startTransition, useActionState, useCallback, useState } from 'react';
+import Link from 'next/link';
 import { z } from 'zod';
 import { signup } from '@/actions/auth';
-import { useToast } from '@/components/ui/Toast/toast';
 import Input from '@/components/ui/Input/input';
 import Button from '@/components/ui/Button/button';
 import type { FormActionState } from '@/actions/types';
 import { ZSignupData, type SignupData } from '@/types/auth';
-import styles from './signup.module.css';
+import styles from '@/components/auth/auth-form.module.css';
+import { useResetKeyOnHide } from '@/lib/use-reset-key-on-hide';
 
 const EMPTY: SignupData = {
   username: '',
@@ -26,14 +27,22 @@ const initialState: FormActionState<SignupData> = {
 };
 
 export default function SignupPage() {
-  const { toast } = useToast();
+  // Clears typed values (including the password) and errors when the user leaves without
+  // submitting, since Next.js keeps visited pages alive in the background
+  const formKey = useResetKeyOnHide();
+  return <SignupForm key={formKey} />;
+}
+
+function SignupForm() {
   const [values, setValues] = useState<SignupData>(EMPTY);
   const [submitAttempted, setSubmitAttempted] = useState(false);
+  // Client-side validation errors, refreshed on every change after the first submit
   const [errors, setErrors] = useState<
     Partial<Record<keyof SignupData, string>>
   >({});
-  const [serverMessage, setServerMessage] = useState<string | null>(null);
-  const [isPending, setIsPending] = useState(false);
+  // On success the action signs the user in and redirects home, so state only ever holds errors
+  const [state, dispatch, isPending] = useActionState(signup, initialState);
+  const [showServerErrors, setShowServerErrors] = useState(false);
 
   const allRequiredFilled = Object.values(values).every(
     (value) => value !== '',
@@ -46,7 +55,7 @@ export default function SignupPage() {
       if (!submitAttempted) return;
 
       // Backend errors clear immediately on any change
-      setServerMessage(null);
+      setShowServerErrors(false);
 
       // Re-validate the whole form with zod so errors clear/update on change
       const result = ZSignupData.safeParse({ ...values, [name]: value });
@@ -66,42 +75,22 @@ export default function SignupPage() {
     [submitAttempted, values],
   );
 
-  const handleSubmit = async (event: React.FormEvent) => {
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitAttempted(true);
     setErrors({});
-    setServerMessage(null);
-    setIsPending(true);
+    setShowServerErrors(true);
 
-    const formData = new FormData(event.currentTarget as HTMLFormElement);
-    const result: FormActionState<SignupData> = await signup(
-      initialState,
-      formData,
-    );
-
-    setIsPending(false);
-
-    if (result.success) {
-      setValues(EMPTY);
-      setErrors({});
-      setServerMessage(null);
-      toast({
-        title: 'Account created',
-        description: 'Welcome to Playbill!',
-        type: 'success',
-      });
-      return;
-    }
-
-    const next: Partial<Record<keyof SignupData, string>> = {};
-    for (const [key, messages] of Object.entries(result.fieldErrors ?? {})) {
-      if (messages?.[0]) {
-        next[key as keyof SignupData] = messages[0];
-      }
-    }
-    setErrors(next);
-    setServerMessage(result.message ?? null);
+    const formData = new FormData(event.currentTarget);
+    // Dispatching through the action state (rather than awaiting the action directly) lets
+    // the action's redirect navigate, which brings back a header showing the new user
+    startTransition(() => dispatch(formData));
   };
+
+  const fieldError = (name: keyof SignupData) =>
+    errors[name] ??
+    (showServerErrors ? state.fieldErrors[name]?.[0] : undefined);
+  const serverMessage = showServerErrors ? state.message : null;
 
   return (
     <section className={styles.section}>
@@ -129,7 +118,7 @@ export default function SignupPage() {
           autoComplete="username"
           minLength={3}
           maxLength={50}
-          error={errors.username}
+          error={fieldError('username')}
         />
 
         <Input
@@ -141,7 +130,7 @@ export default function SignupPage() {
           onChange={(value) => handleChange('email', value)}
           required
           autoComplete="email"
-          error={errors.email}
+          error={fieldError('email')}
         />
 
         <Input
@@ -155,7 +144,7 @@ export default function SignupPage() {
           autoComplete="given-name"
           minLength={1}
           maxLength={100}
-          error={errors.firstName}
+          error={fieldError('firstName')}
         />
 
         <Input
@@ -169,7 +158,7 @@ export default function SignupPage() {
           autoComplete="family-name"
           minLength={1}
           maxLength={100}
-          error={errors.lastName}
+          error={fieldError('lastName')}
         />
 
         <Input
@@ -183,7 +172,7 @@ export default function SignupPage() {
           autoComplete="new-password"
           minLength={8}
           maxLength={100}
-          error={errors.password}
+          error={fieldError('password')}
         />
 
         <Input
@@ -195,12 +184,16 @@ export default function SignupPage() {
           onChange={(value) => handleChange('confirmPassword', value)}
           required
           autoComplete="new-password"
-          error={errors.confirmPassword}
+          error={fieldError('confirmPassword')}
         />
 
         <Button type="submit" disabled={isPending || !allRequiredFilled}>
           {isPending ? 'Creating account...' : 'Create account'}
         </Button>
+
+        <p className={styles.footer}>
+          Already have an account? <Link href="/signin">Sign in</Link>
+        </p>
       </form>
     </section>
   );

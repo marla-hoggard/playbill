@@ -1,7 +1,9 @@
+import { Suspense } from 'react';
 import Link from 'next/link';
 import { Drama as DramaIcon } from 'lucide-react';
 import MobileNav from './mobile-nav';
 import NavLink from './nav-link';
+import UserMenu, { UserMenuFallback } from './user-menu/user-menu';
 import styles from './header.module.css';
 
 const navLinks = [
@@ -23,6 +25,12 @@ export default function Header() {
           </NavLink>
         ))}
       </nav>
+      <div className={styles.account}>
+        {/* Reads the session, so it streams in without holding up the rest of the page */}
+        <Suspense fallback={<UserMenuFallback />}>
+          <UserMenu />
+        </Suspense>
+      </div>
       <MobileNav links={navLinks} />
     </header>
   );

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import IfSignedIn from '@/components/auth/if-signed-in';
 import type {
   PerformanceCastCredit,
   PerformanceCastMember,
@@ -31,12 +32,14 @@ export function CastList({
     <section className={styles.cast}>
       <header className={styles.headingRow}>
         <h2 className={styles.heading}>Cast</h2>
-        <Link
-          href={`/performances/${performanceId}/cast/edit`}
-          className={styles.editLink}
-        >
-          {hasCast ? 'Edit cast' : 'Add cast'}
-        </Link>
+        <IfSignedIn>
+          <Link
+            href={`/performances/${performanceId}/cast/edit`}
+            className={styles.editLink}
+          >
+            {hasCast ? 'Edit cast' : 'Add cast'}
+          </Link>
+        </IfSignedIn>
       </header>
       {hasCast ? (
         <ul className={styles.list}>

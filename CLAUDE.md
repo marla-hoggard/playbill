@@ -56,8 +56,24 @@ export { createUserService };
 - **Case-insensitive unique**: `uniqueIndex('name_lower_idx').on(sql`lower(${t.column})`)`
 - **Enforce lowercase**: `check('name_lowercase', sql`${t.column} = lower(${t.column})`)`
 - Emails always stored lowercase (Zod `.toLowerCase()` + DB check constraint)
-- Usernames stored with original casing, looked up case-insensitively
+- Usernames stored lowercase in `username` (by Better Auth's username plugin + DB check constraint), with the original casing in `displayUsername` for display
 - IDs: 8-10 char random alphanumeric from `server/db/id.ts`
+
+## Auth
+
+Better Auth (`server/auth/auth.ts`), username/password, with sessions stored in the database. The auth tables (`users`, `sessions`, `accounts`, `verifications`) must keep the shape Better Auth expects; it checks the Drizzle schema on startup.
+
+- **Sign up is invite-only**: `ALLOWED_SIGNUP_EMAILS` (comma-separated, or `*` for anyone) is checked by Better Auth's `user.validateUserInfo` hook in `server/auth/auth.ts`, which covers every sign in method. Empty or missing means no one can sign up
+- **Signed out = read only.** Anyone can view everything; only signed-in users can change data:
+  - Every Server Action that writes calls `await redirectIfNotAuthed()` first. Route Handlers that write check `getCurrentUser()` and return 401
+  - Edit pages call `redirectIfNotAuthed(parentPath)` inside their `<Suspense>` boundary, so signed-out visitors land on the read-only page (ex: `/performances/[id]/edit` -> `/performances/[id]`)
+  - Edit controls (links, buttons) are wrapped in `<IfSignedIn>` from `components/auth/if-signed-in.tsx`, so they aren't rendered for signed-out visitors. Hiding is UI only: the server checks above are what enforce it
+- **Read the session only through `server/auth/session.ts`**: `getCurrentUser()` (user or null) and `redirectIfNotAuthed()` (redirects to `/signin`). Use them in Server Components, Server Actions, and Route Handlers. Don't call `auth.api.getSession` elsewhere
+- Client Components use `useCurrentUser()` from `components/auth/user-provider.tsx`, inside a `<Suspense>` boundary
+- With Cache Components, anything reading the session must render inside `<Suspense>`
+- Creating users, passwords, and sessions go through `auth.api.*`, never direct inserts. `user.service.ts` only reads users and updates names
+- `users.name` is required by Better Auth and always derived from `firstName` + `lastName`
+- Tests: build an instance with `createAuth(testDb)`. Use `insertTestUser` from `tests/utils/fixtures.ts` when a test needs a user but not a password
 
 ## UI Conventions
 
@@ -134,7 +150,7 @@ Rules:
 
 - **Server Actions** = mutations (thin wrappers calling services)
 - **Server Components** = data fetching (direct service calls)
-- **Route Handlers** = only NextAuth, Cloudinary signed upload, Gemini AI
+- **Route Handlers** = only Better Auth (`app/api/auth/[...all]`), Cloudinary signed upload, Gemini AI
 - Never import `drizzle-orm`/`pg` in `'use client'` files
 - Keep components Server Components by default; add `'use client'` only for hooks, browser APIs, or interactive UI
 - Use Server Actions + `useActionState` for mutations, not API routes + `useEffect` fetches

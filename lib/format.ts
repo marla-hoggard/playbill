@@ -11,6 +11,11 @@ export function formatDate(date: string): string {
   });
 }
 
+/** A user's full name, ex: "Jane Doe" */
+export function formatFullName(firstName: string, lastName: string): string {
+  return `${firstName} ${lastName}`;
+}
+
 /** "City, State", or "City, Country" for places without a state */
 export function formatLocation({
   city,

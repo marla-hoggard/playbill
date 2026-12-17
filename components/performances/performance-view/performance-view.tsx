@@ -1,5 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
+import IfSignedIn from '@/components/auth/if-signed-in';
 import type { CompletePerformance } from '@/types/performance';
 import { formatDate } from '@/lib/format';
 import { CastList } from '@/components/performances/cast-list/cast-list';
@@ -36,12 +37,14 @@ export function PerformanceView({ performance }: PerformanceViewProps) {
         <div className={styles.info}>
           <header className={styles.titleRow}>
             <h1 className={styles.title}>{performance.name}</h1>
-            <Link
-              href={`/performances/${performance.id}/edit`}
-              className={styles.editLink}
-            >
-              Edit
-            </Link>
+            <IfSignedIn>
+              <Link
+                href={`/performances/${performance.id}/edit`}
+                className={styles.editLink}
+              >
+                Edit
+              </Link>
+            </IfSignedIn>
           </header>
           <dl className={styles.details}>
             <div className={styles.detail}>
