@@ -5,6 +5,7 @@ import {
   createTestUser,
   createTestPerformance,
   createTestPerson,
+  createTestCastMember,
   createTestCastCredit,
   createTestSeen,
 } from './utils/fixtures';
@@ -38,13 +39,17 @@ describe('Test Infrastructure', () => {
     expect(person.canonicalName).toMatch(/^Test Person /);
   });
 
+  it('should create test cast member fixture', () => {
+    const member = createTestCastMember('perf123', 'person123');
+    expect(member.id).toBeDefined();
+    expect(member.performanceId).toBe('perf123');
+    expect(member.personId).toBe('person123');
+  });
+
   it('should create test cast credit fixture', () => {
-    const perfId = 'perf123';
-    const personId = 'person123';
-    const credit = createTestCastCredit(perfId, personId);
+    const credit = createTestCastCredit('member123');
     expect(credit.id).toBeDefined();
-    expect(credit.performanceId).toBe(perfId);
-    expect(credit.personId).toBe(personId);
+    expect(credit.castMemberId).toBe('member123');
   });
 
   it('should create test seen fixture', () => {
@@ -74,6 +79,7 @@ describe('Database Connection', () => {
     expect(tables).toContain('users');
     expect(tables).toContain('performances');
     expect(tables).toContain('people');
+    expect(tables).toContain('cast_members');
     expect(tables).toContain('cast_credits');
     expect(tables).toContain('seen');
   });

@@ -153,34 +153,18 @@ describe('fetchCompletePerformance', () => {
 
   describe('castList ordering and data', () => {
     it('should return castList sorted by billingOrder ascending', async () => {
-      await CastService.setCastList({
+      await CastService.saveCast({
         performanceId: performance.id,
-        castList: [
-          {
-            nameAsBilled: 'Actor Three',
-            role: 'Role C',
-            bio: 'Bio C',
-            isUnderstudy: false,
-            performed: true,
-            headshotUrl: 'http://example.com/c.jpg',
-          },
-          {
-            nameAsBilled: 'Actor One',
-            role: 'Role A',
-            bio: 'Bio A',
-            isUnderstudy: true,
-            performed: false,
-            headshotUrl: 'http://example.com/a.jpg',
-          },
-          {
-            nameAsBilled: 'Actor Two',
-            role: 'Role B',
-            bio: 'Bio B',
-            isUnderstudy: false,
-            performed: null,
-            headshotUrl: null,
-          },
-        ],
+        members: [
+{ nameAsBilled: 'Actor Three', bio: 'Bio C', headshotUrl: 'http://example.com/c.jpg' },
+{ nameAsBilled: 'Actor One', bio: 'Bio A', headshotUrl: 'http://example.com/a.jpg' },
+{ nameAsBilled: 'Actor Two', bio: 'Bio B', headshotUrl: null },
+],
+roles: [
+{ nameAsBilled: 'Actor Three', role: 'Role C', isUnderstudy: false, performed: true },
+{ nameAsBilled: 'Actor One', role: 'Role A', isUnderstudy: true, performed: false },
+{ nameAsBilled: 'Actor Two', role: 'Role B', isUnderstudy: false, performed: null },
+],
       });
 
       const result = await fetchCompletePerformance(testDb, performance.id);
@@ -194,18 +178,14 @@ describe('fetchCompletePerformance', () => {
     });
 
     it('should return correct cast credit data without performanceId, billingOrder, createdAt', async () => {
-      await CastService.setCastList({
+      await CastService.saveCast({
         performanceId: performance.id,
-        castList: [
-          {
-            nameAsBilled: 'Test Actor',
-            role: 'Test Role',
-            bio: 'Test Bio',
-            isUnderstudy: true,
-            performed: true,
-            headshotUrl: 'http://example.com/headshot.jpg',
-          },
-        ],
+        members: [
+{ nameAsBilled: 'Test Actor', bio: 'Test Bio', headshotUrl: 'http://example.com/headshot.jpg' },
+],
+roles: [
+{ nameAsBilled: 'Test Actor', role: 'Test Role', isUnderstudy: true, performed: true },
+],
       });
 
       const result = await fetchCompletePerformance(testDb, performance.id);
@@ -222,22 +202,22 @@ describe('fetchCompletePerformance', () => {
       expect(credit.performed).toBe(true);
       expect(credit.headshotUrl).toBe('http://example.com/headshot.jpg');
 
+      expect(credit.castMemberId).toBe(result.castMembers[0].id);
+
       expect('performanceId' in credit).toBe(false);
       expect('billingOrder' in credit).toBe(false);
       expect('createdAt' in credit).toBe(false);
     });
 
     it('should handle nullable fields correctly (bio, performed, headshotUrl)', async () => {
-      await CastService.setCastList({
+      await CastService.saveCast({
         performanceId: performance.id,
-        castList: [
-          {
-            nameAsBilled: 'Minimal Actor',
-            role: 'Minimal Role',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
+        members: [
+{ nameAsBilled: 'Minimal Actor' },
+],
+roles: [
+{ nameAsBilled: 'Minimal Actor', role: 'Minimal Role', isUnderstudy: false, performed: null },
+],
       });
 
       const result = await fetchCompletePerformance(testDb, performance.id);
@@ -267,28 +247,73 @@ describe('fetchCompletePerformance', () => {
     });
   });
 
+  describe('castMembers', () => {
+    it('should include members without roles, in the order they were listed', async () => {
+      await CastService.saveCast({
+        performanceId: performance.id,
+        members: [
+          { nameAsBilled: 'Zoe' },
+          { nameAsBilled: 'Amy', bio: 'Amy bio', headshotUrl: 'amy.jpg' },
+          { nameAsBilled: 'Max' },
+        ],
+        roles: [
+          { nameAsBilled: 'Max', role: 'Lead', isUnderstudy: false, performed: true },
+        ],
+      });
+
+      const result = await fetchCompletePerformance(testDb, performance.id);
+
+      expect(result.castMembers.map((m) => m.nameAsBilled)).toEqual([
+        'Zoe',
+        'Amy',
+        'Max',
+      ]);
+      // toEqual on the whole member also guards against leaking extra columns
+      expect(result.castMembers[1]).toEqual({
+        id: expect.any(String),
+        personId: expect.any(String),
+        nameAsBilled: 'Amy',
+        bio: 'Amy bio',
+        headshotUrl: 'amy.jpg',
+      });
+      expect(result.castList.map((c) => c.nameAsBilled)).toEqual(['Max']);
+    });
+
+    it('should keep billing order when one person’s roles are scattered', async () => {
+      const toRole = (nameAsBilled: string, role: string) => ({
+        nameAsBilled,
+        role,
+        isUnderstudy: false,
+        performed: true,
+      });
+      await CastService.saveCast({
+        performanceId: performance.id,
+        members: [{ nameAsBilled: 'A' }, { nameAsBilled: 'B' }],
+        roles: [toRole('B', '1'), toRole('A', '2'), toRole('B', '3')],
+      });
+
+      const result = await fetchCompletePerformance(testDb, performance.id);
+
+      expect(result.castList.map((c) => [c.nameAsBilled, c.role])).toEqual([
+        ['B', '1'],
+        ['A', '2'],
+        ['B', '3'],
+      ]);
+    });
+  });
+
   describe('combined data', () => {
     it('should return complete performance with seenBy and castList', async () => {
-      await CastService.setCastList({
+      await CastService.saveCast({
         performanceId: performance.id,
-        castList: [
-          {
-            nameAsBilled: 'Lead Actor',
-            role: 'Hamlet',
-            bio: 'Lead bio',
-            isUnderstudy: false,
-            performed: true,
-            headshotUrl: 'http://example.com/lead.jpg',
-          },
-          {
-            nameAsBilled: 'Supporting Actor',
-            role: 'Claudius',
-            bio: 'Supporting bio',
-            isUnderstudy: false,
-            performed: true,
-            headshotUrl: 'http://example.com/supporting.jpg',
-          },
-        ],
+        members: [
+{ nameAsBilled: 'Lead Actor', bio: 'Lead bio', headshotUrl: 'http://example.com/lead.jpg' },
+{ nameAsBilled: 'Supporting Actor', bio: 'Supporting bio', headshotUrl: 'http://example.com/supporting.jpg' },
+],
+roles: [
+{ nameAsBilled: 'Lead Actor', role: 'Hamlet', isUnderstudy: false, performed: true },
+{ nameAsBilled: 'Supporting Actor', role: 'Claudius', isUnderstudy: false, performed: true },
+],
       });
 
       const result = await fetchCompletePerformance(testDb, performance.id);

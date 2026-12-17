@@ -1,28 +1,23 @@
 // Must be the first import: the services below connect to DATABASE_URL as soon as they are imported
 import 'dotenv/config';
 import { getDb } from '@/server/db/client';
-import { generateId } from '@/server/db/id';
-import * as schema from '@/server/db/schema';
 import performanceService from '@/server/services/performance.service';
 import castService from '@/server/services/cast.service';
-import type { WriteCastCredit } from '@/types/cast';
+import type { WriteCastRole } from '@/types/cast';
 import type { CreatePerformanceData } from '@/types/performance';
 
 /**
  * Dev-only seed: creates several performances with overlapping casts, covering each state the
  * cast list and performer pages render. People are shared between the performances of one run,
  * but every run creates new performances and new people; delete old performances from the UI,
- * which also deletes the people left without credits.
+ * which also deletes the people who are no longer in any.
  *
  * Run with: pnpm db:seed-cast
  */
 
-type SeedRole = Pick<WriteCastCredit, 'role' | 'isUnderstudy' | 'performed'>;
+type SeedRole = Pick<WriteCastRole, 'role' | 'isUnderstudy' | 'performed'>;
 
-/**
- * One person's entry in a playbill. The headshot and bio belong to the entry rather than to each
- * role, because a playbill prints them once per person no matter how many roles they play.
- */
+/** One person's entry in a playbill, with all of their roles */
 interface SeedCastMember {
   /** Canonical name. Entries with the same name are linked to the same person */
   person: string;
@@ -245,32 +240,26 @@ async function seedShow(
     seenBy: [],
   });
 
-  // setCastList creates a separate person for every credit without a personId, so people with
-  // several roles have to exist beforehand. It also deletes everyone without credits, so people
-  // can only be created right before the first show they're in, not all up front.
-  const newPeople = cast
-    .filter(({ person }) => !personIds.has(person))
-    .map(({ person }) => ({ id: generateId(), canonicalName: person }));
-  if (newPeople.length) {
-    await getDb().insert(schema.people).values(newPeople);
-    newPeople.forEach(({ id, canonicalName }) =>
-      personIds.set(canonicalName, id),
-    );
-  }
-
-  return castService.setCastList({
+  const saved = await castService.saveCast({
     performanceId,
-    castList: cast.flatMap(
-      ({ person, nameAsBilled = person, bio, headshotUrl, roles }) =>
-        roles.map((role) => ({
-          ...role,
-          personId: personIds.get(person),
-          nameAsBilled,
-          bio,
-          headshotUrl,
-        })),
+    members: cast.map(
+      ({ person, nameAsBilled = person, bio, headshotUrl }) => ({
+        personId: personIds.get(person),
+        nameAsBilled,
+        bio,
+        headshotUrl,
+      }),
+    ),
+    roles: cast.flatMap(({ person, nameAsBilled = person, roles }) =>
+      roles.map((role) => ({ ...role, nameAsBilled })),
     ),
   });
+
+  // New people are named after how they're billed in the first show they're in
+  saved.castMembers.forEach(({ personId }, i) =>
+    personIds.set(cast[i].person, personId),
+  );
+  return saved;
 }
 
 async function main() {

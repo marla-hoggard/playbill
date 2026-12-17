@@ -1,35 +1,122 @@
-import { castCredits, people } from '@/server/db/schema';
+import { castCredits, castMembers } from '@/server/db/schema';
+import { getNameKey } from '@/lib/match-names';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
 
-/** The database schema for a cast credit */
+/** The database schema for a cast member: one per person per performance */
+export const ZDbCastMember = createSelectSchema(castMembers);
+export type DbCastMember = z.infer<typeof ZDbCastMember>;
+
+/**
+ * The database schema for a cast credit: one role played by a cast member
+ * Note: Some cast lists assign multiple roles as a single credit, like Marquis de Lafeyette / Thomas Jefferson.
+ * In that case, a single cast credit may represent multiple roles, to preserve the original billing. We will follow the program's billing.
+ */
 export const ZDbCastCredit = createSelectSchema(castCredits);
 export type DbCastCredit = z.infer<typeof ZDbCastCredit>;
 
-/** The database schema for the people table */
-export const ZDbPerformer = createSelectSchema(people);
-export type DbPerformer = z.infer<typeof ZDbPerformer>;
+const ZNameAsBilled = z.string().trim().min(1, 'Name as billed is required');
 
-export const ZWriteCastCredit = z.object({
-  id: z.string().min(1).optional(), // Included if editing an existing row
-  personId: z.string().min(1).nullable().optional(), // A new person will be created if omitted or null
-  nameAsBilled: z.string().trim().min(1, 'Name as billed is required'),
+const ZRoleFields = z.object({
   role: z.string().trim().min(1, 'Role is required'),
-  bio: z.string().nullable().optional(),
   isUnderstudy: z.boolean(),
   performed: z.boolean().nullable(),
-  headshotUrl: z.string().nullable().optional(),
 });
-export type WriteCastCredit = z.infer<typeof ZWriteCastCredit>;
 
-export const ZSetCastListPayload = z.object({
+export const ZWriteCastMember = z.object({
+  id: z.string().min(1).optional(), // Included if editing an existing member
+  // Links to an existing person. If omitted, an existing member keeps theirs, and a new member gets a new person
+  personId: z.string().min(1).optional(),
+  nameAsBilled: ZNameAsBilled,
+  // Null removes the headshot or bio. If omitted, an existing member keeps theirs
+  headshotUrl: z.string().nullable().optional(),
+  bio: z.string().nullable().optional(),
+});
+export type WriteCastMember = z.infer<typeof ZWriteCastMember>;
+
+export const ZWriteCastRole = ZRoleFields.extend({
+  id: z.string().min(1).optional(), // Included if editing an existing credit
+  /** Which of the submitted members plays it. A name, because new members don't have an id yet. */
+  nameAsBilled: z.string().trim().min(1, 'Choose a cast member'),
+});
+export type WriteCastRole = z.infer<typeof ZWriteCastRole>;
+
+/** A performance's entire cast. Saving it removes any members and roles that aren't included. */
+export const ZSaveCastPayload = z
+  .object({
+    performanceId: z.string().min(1),
+    members: z.array(ZWriteCastMember),
+    /** In billing order */
+    roles: z.array(ZWriteCastRole),
+  })
+  .superRefine(({ members, roles }, ctx) => {
+    const names = new Set<string>();
+    members.forEach(({ nameAsBilled }, i) => {
+      const key = getNameKey(nameAsBilled);
+      if (key && names.has(key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['members', i, 'nameAsBilled'],
+          message: 'This name is already in the cast',
+        });
+      }
+      names.add(key);
+    });
+    roles.forEach(({ nameAsBilled }, i) => {
+      const key = getNameKey(nameAsBilled);
+      if (key && !names.has(key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['roles', i, 'nameAsBilled'],
+          message: 'This person is not in the cast',
+        });
+      }
+    });
+    for (const [field, items] of [
+      ['members', members],
+      ['roles', roles],
+    ] as const) {
+      const ids = items.flatMap(({ id }) => (id ? [id] : []));
+      if (new Set(ids).size !== ids.length) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [field],
+          message: 'The same record can only appear once',
+        });
+      }
+    }
+  });
+export type SaveCastPayload = z.infer<typeof ZSaveCastPayload>;
+
+/**
+ * Someone named on one page of a playbill, to match to a cast member or add as a new one.
+ * See `findByName` for how names are matched.
+ */
+const ZImportedName = z.object({
+  nameAsBilled: ZNameAsBilled,
+  /** The member this is, when the user has matched them by hand */
+  castMemberId: z.string().min(1).optional(),
+  /** The user has confirmed that someone who isn't in the cast yet should be added */
+  isConfirmedNew: z.boolean().optional(),
+});
+
+export const ZImportCastMembersPayload = z.object({
   performanceId: z.string().min(1),
-  castList: z.array(ZWriteCastCredit).refine(
-    (credits) => {
-      const ids = credits.flatMap((credit) => (credit.id ? [credit.id] : []));
-      return new Set(ids).size === ids.length;
-    },
-    { message: 'Each cast credit can only appear once' },
+  members: z.array(
+    ZImportedName.extend({
+      // An import only ever adds or replaces these, so there's no null to remove them
+      headshotUrl: z.string().min(1).optional(),
+      bio: z.string().trim().min(1).optional(),
+    }),
   ),
 });
-export type SetCastListPayload = z.infer<typeof ZSetCastListPayload>;
+export type ImportCastMembersPayload = z.infer<
+  typeof ZImportCastMembersPayload
+>;
+
+export const ZImportCastRolesPayload = z.object({
+  performanceId: z.string().min(1),
+  /** In billing order */
+  roles: z.array(ZImportedName.extend(ZRoleFields.shape)),
+});
+export type ImportCastRolesPayload = z.infer<typeof ZImportCastRolesPayload>;

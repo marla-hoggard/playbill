@@ -9,7 +9,7 @@ import { DbOrTx, Tx } from '@/server/db/client';
 import { eq, asc, desc, notExists, sql } from 'drizzle-orm';
 import sortBy from 'lodash/sortBy';
 import { NotFoundError } from '@/server/errors';
-import { DbCastCredit } from '@/types/cast';
+import { DbCastCredit, DbCastMember } from '@/types/cast';
 
 type ColumnSelection<T> = Partial<Record<keyof T, boolean>>;
 
@@ -38,15 +38,20 @@ export const userSelectColumns = {
   lastName: true,
 } as const satisfies ColumnSelection<DbUser>;
 
+export const castMemberSelectColumns = {
+  id: true,
+  personId: true,
+  nameAsBilled: true,
+  headshotUrl: true,
+  bio: true,
+} as const satisfies ColumnSelection<DbCastMember>;
+
 export const castCreditSelectColumns = {
   id: true,
-  nameAsBilled: true,
+  castMemberId: true,
   role: true,
-  personId: true,
-  bio: true,
   isUnderstudy: true,
   performed: true,
-  headshotUrl: true,
 } as const satisfies ColumnSelection<DbCastCredit>;
 
 /**
@@ -89,9 +94,9 @@ export function performerOrderBy(
 }
 
 /**
- * Deletes every person with no cast credits, not just those affected by the current change.
- * A person only exists to link credits together, so call this in the same transaction as
- * any change that can remove credits or reassign them to someone else.
+ * Deletes every person who isn't in any cast, not just those affected by the current change.
+ * A person only exists to link cast members together, so call this in the same transaction as
+ * any change that can remove members or reassign them to someone else.
  */
 export async function deleteOrphanedPeople(tx: Tx): Promise<void> {
   await tx
@@ -99,9 +104,9 @@ export async function deleteOrphanedPeople(tx: Tx): Promise<void> {
     .where(
       notExists(
         tx
-          .select({ id: schema.castCredits.id })
-          .from(schema.castCredits)
-          .where(eq(schema.castCredits.personId, schema.people.id)),
+          .select({ id: schema.castMembers.id })
+          .from(schema.castMembers)
+          .where(eq(schema.castMembers.personId, schema.people.id)),
       ),
     );
 }
@@ -122,9 +127,14 @@ export async function fetchCompletePerformance(
           },
         },
       },
-      castCredits: {
-        columns: castCreditSelectColumns,
-        orderBy: [asc(schema.castCredits.billingOrder)],
+      castMembers: {
+        columns: castMemberSelectColumns,
+        orderBy: (m) => [asc(m.position), asc(m.id)],
+        with: {
+          castCredits: {
+            columns: { ...castCreditSelectColumns, billingOrder: true },
+          },
+        },
       },
     },
   });
@@ -136,7 +146,7 @@ export async function fetchCompletePerformance(
     });
   }
 
-  const { seen, castCredits, ...performanceFields } = performance;
+  const { seen, castMembers, ...performanceFields } = performance;
 
   return {
     ...performanceFields,
@@ -147,6 +157,18 @@ export async function fetchCompletePerformance(
       review: s.review,
       rating: s.rating,
     })),
-    castList: castCredits,
+    castMembers: castMembers.map(
+      ({ castCredits: _castCredits, ...memberFields }) => memberFields,
+    ),
+    // Sorted here because one person's roles can be scattered throughout the cast list
+    castList: sortBy(
+      castMembers.flatMap(
+        // id here is the cast member id, which is also included as credits.castMemberId, so we don't need to include it twice
+        // then, build up a full member+credit row for each credit, and sort by billing order to create the full cast list
+        ({ id: _id, castCredits: credits, ...memberFields }) =>
+          credits.map((credit) => ({ ...memberFields, ...credit })),
+      ),
+      'billingOrder',
+    ).map(({ billingOrder: _billingOrder, ...credit }) => credit),
   };
 }

@@ -1,27 +1,24 @@
 import * as schema from '@/server/db/schema';
-import { getDb, type Db } from '@/server/db/client';
+import { getDb, type Db, type Tx } from '@/server/db/client';
 import { CompletePerformance } from '@/types/performance';
 import {
   DbCastCredit,
-  DbPerformer,
-  SetCastListPayload,
-  ZSetCastListPayload,
+  DbCastMember,
+  ImportCastMembersPayload,
+  ImportCastRolesPayload,
+  SaveCastPayload,
+  ZImportCastMembersPayload,
+  ZImportCastRolesPayload,
+  ZSaveCastPayload,
 } from '@/types/cast';
-import { Performer, PerformerSummary } from '@/types/performer';
+import { Performer, PerformerSummary } from '@/types/people';
+import { findByName, getNameKey } from '@/lib/match-names';
 import { generateId } from '../db/id';
 import { classifyDbError } from '../db/errors';
-import { NotFoundError } from '../errors';
-import {
-  eq,
-  and,
-  asc,
-  inArray,
-  notInArray,
-  sql,
-  getTableColumns,
-} from 'drizzle-orm';
+import { DuplicateResourceError, NotFoundError } from '../errors';
+import { eq, asc, inArray, sql } from 'drizzle-orm';
 import groupBy from 'lodash/groupBy';
-import uniqBy from 'lodash/uniqBy';
+import keyBy from 'lodash/keyBy';
 import {
   deleteOrphanedPeople,
   fetchCompletePerformance,
@@ -29,150 +26,114 @@ import {
   performerOrderBy,
 } from '@/server/services/utils';
 
+type CastMemberRow = Omit<DbCastMember, 'createdAt'>;
+type CastCreditRow = Omit<DbCastCredit, 'createdAt'>;
+
+/** Nothing is saved until every name is matched to a member or confirmed as new */
+export type ImportCastResult =
+  | { saved: true; performance: CompletePerformance }
+  | { saved: false; unmatchedNames: string[] };
+
 function createCastService(db: Db) {
   const service = {
-    async setCastList(data: SetCastListPayload): Promise<CompletePerformance> {
-      const { performanceId, castList } = ZSetCastListPayload.parse(data);
+    /** Replaces a performance's entire cast, updating the members and roles whose ids are included */
+    async saveCast(data: SaveCastPayload): Promise<CompletePerformance> {
+      const { performanceId, members, roles } = ZSaveCastPayload.parse(data);
 
       return db.transaction(async (tx) => {
-        // 1. Lock the parent (performance table) serializes concurrent edits and doubles as the existence check
-        const [parent] = await tx
-          .select({ id: schema.performances.id })
-          .from(schema.performances)
-          .where(eq(schema.performances.id, performanceId))
-          .for('no key update');
-        if (!parent)
-          throw new NotFoundError({
-            resourceName: 'Performance',
-            data: { id: performanceId },
-          });
+        await lockPerformance(tx, performanceId);
+        const existingMembers = await fetchMembers(tx, performanceId);
+        const existingMembersById = keyBy(existingMembers, 'id');
 
-        // 2. Check for existing cast credits for this performance
-        const { createdAt: _createdAt, ...existingCastColumns } =
-          getTableColumns(schema.castCredits);
-        const existingCastCreditsInDb = await tx
-          .select(existingCastColumns)
-          .from(schema.castCredits)
-          .where(eq(schema.castCredits.performanceId, performanceId));
-        const existingCreditsById = existingCastCreditsInDb.reduce(
-          (acc, credit) => {
-            acc[credit.id] = credit;
-            return acc;
-          },
-          {} as Record<string, Omit<DbCastCredit, 'createdAt'>>,
+        // Checked up front because `writeMembers` creates any people that don't exist
+        const linkedPersonIds = members.flatMap(({ personId }) =>
+          personId ? [personId] : [],
+        );
+        const existingPersonIds = await fetchExistingPersonIds(
+          tx,
+          linkedPersonIds,
+        );
+        const missingPersonIds = linkedPersonIds.filter(
+          (id) => !existingPersonIds.has(id),
+        );
+        if (missingPersonIds.length) {
+          throw new NotFoundError({
+            message: 'One or more people in the cast do not exist',
+            data: { ids: missingPersonIds },
+          });
+        }
+
+        // Read before removing any members, which deletes their credits too. A credit can be moved
+        // to another member in the same save that removes its old one.
+        const existingCreditIds = await fetchCreditIds(tx, performanceId);
+
+        const memberRows = members.map((member, position): CastMemberRow => {
+          if (!member.id) {
+            return createMemberRow({ ...member, performanceId, position });
+          }
+          const existing = existingMembersById[member.id];
+          if (!existing) {
+            throw new NotFoundError({
+              message: 'Cast member not found for performance',
+              data: { castMemberId: member.id, performanceId },
+            });
+          }
+          // Undefined fields keep their old values, while null resets them
+          return {
+            ...existing,
+            nameAsBilled: member.nameAsBilled,
+            personId: member.personId ?? existing.personId,
+            headshotUrl:
+              member.headshotUrl === undefined
+                ? existing.headshotUrl
+                : member.headshotUrl,
+            bio: member.bio === undefined ? existing.bio : member.bio,
+            position,
+          };
+        });
+        const memberIdsByName = new Map(
+          memberRows.map((m) => [getNameKey(m.nameAsBilled), m.id]),
         );
 
-        // Put together all our data to write
-        const peopleToCreate: Omit<DbPerformer, 'createdAt'>[] = [];
-        const castListingsToWrite: Omit<DbCastCredit, 'createdAt'>[] = [];
-        const persistedCreditIds: string[] = [];
-        castList.forEach((credit, billingOrder) => {
-          const personId = credit.personId ?? generateId();
-          if (!credit.personId) {
-            peopleToCreate.push({
-              id: personId,
-              canonicalName: credit.nameAsBilled,
+        const creditRows = roles.map((role, billingOrder): CastCreditRow => {
+          if (role.id && !existingCreditIds.includes(role.id)) {
+            throw new NotFoundError({
+              message: 'Cast credit not found for performance',
+              data: { creditId: role.id, performanceId },
             });
           }
-
-          if (credit.id) {
-            const existingCredit = existingCreditsById[credit.id];
-            if (!existingCredit) {
-              throw new NotFoundError({
-                message: 'Cast credit not found for performance',
-                data: { creditId: credit.id, performanceId },
-              });
-            }
-            // Track which cast records already exist and are persisted
-            // We're going to delete all other existing records
-            persistedCreditIds.push(credit.id);
-
-            // Spreading old + new allows undefined payload fields to keep their old values
-            // while null fields reset nullable fields to null
-            castListingsToWrite.push({
-              ...existingCredit,
-              ...credit,
-              performanceId,
-              personId,
-              billingOrder,
-            });
-          } else {
-            castListingsToWrite.push({
-              id: generateId(),
-              performanceId,
-              nameAsBilled: credit.nameAsBilled,
-              role: credit.role,
-              personId,
-              billingOrder,
-              bio: credit.bio ?? null,
-              isUnderstudy: credit.isUnderstudy,
-              performed: credit.performed,
-              headshotUrl: credit.headshotUrl ?? null,
+          const castMemberId = memberIdsByName.get(
+            getNameKey(role.nameAsBilled),
+          );
+          // The payload schema only allows names of submitted members
+          if (!castMemberId) {
+            throw new NotFoundError({
+              resourceName: 'Cast member',
+              data: { nameAsBilled: role.nameAsBilled },
             });
           }
+          return {
+            id: role.id ?? generateId(),
+            castMemberId,
+            role: role.role,
+            billingOrder,
+            isUnderstudy: role.isUnderstudy,
+            performed: role.performed,
+          };
         });
 
-        // 3. Create new person records for each new performer
-        if (peopleToCreate.length) {
-          await tx.insert(schema.people).values(peopleToCreate);
+        const keptMemberIds = new Set(memberRows.map(({ id }) => id));
+        const removedMemberIds = existingMembers
+          .map(({ id }) => id)
+          .filter((id) => !keptMemberIds.has(id));
+        // Removed first, so that their name and person are free for another member to use
+        if (removedMemberIds.length) {
+          await tx
+            .delete(schema.castMembers)
+            .where(inArray(schema.castMembers.id, removedMemberIds));
         }
-
-        // 4. Delete any cast credits whose ids are not present in the new list
-        if (existingCastCreditsInDb.length) {
-          // If we have any credits to persist, filter those out
-          if (persistedCreditIds.length) {
-            await tx
-              .delete(schema.castCredits)
-              .where(
-                and(
-                  eq(schema.castCredits.performanceId, performanceId),
-                  notInArray(schema.castCredits.id, persistedCreditIds),
-                ),
-              );
-          } else {
-            // Otherwise, delete all credits from this show
-            await tx
-              .delete(schema.castCredits)
-              .where(and(eq(schema.castCredits.performanceId, performanceId)));
-          }
-        }
-
-        // 5. Add or update the full new cast list
-        if (castListingsToWrite.length) {
-          try {
-            await tx
-              .insert(schema.castCredits)
-              .values(castListingsToWrite)
-              // This ensures that any existing credits are updated with new values only where values have changed
-              // If nothing has changed, no update is made, if anything is different, new values overwrite the old
-              .onConflictDoUpdate({
-                target: schema.castCredits.id,
-                set: {
-                  nameAsBilled: sql`excluded.name_as_billed`,
-                  role: sql`excluded.role`,
-                  personId: sql`excluded.person_id`,
-                  billingOrder: sql`excluded.billing_order`,
-                  bio: sql`excluded.bio`,
-                  isUnderstudy: sql`excluded.is_understudy`,
-                  performed: sql`excluded.performed`,
-                  headshotUrl: sql`excluded.headshot_url`,
-                },
-                setWhere: sql`(${schema.castCredits.nameAsBilled}, ${schema.castCredits.role}, ${schema.castCredits.personId}, ${schema.castCredits.billingOrder}, ${schema.castCredits.bio}, ${schema.castCredits.isUnderstudy}, ${schema.castCredits.performed}, ${schema.castCredits.headshotUrl})
-          is distinct from (excluded.name_as_billed, excluded.role, excluded.person_id, excluded.billing_order, excluded.bio, excluded.is_understudy, excluded.performed, excluded.headshot_url)`,
-              });
-          } catch (error) {
-            throwIfPersonIdInvalid(
-              error,
-              castList.flatMap((credit) =>
-                credit.personId ? [credit.personId] : [],
-              ),
-            );
-            throw error;
-          }
-        }
-
-        // 6. Delete people left without credits. This must follow the upsert, which can
-        // reassign a credit to another person and is what links new people to their credits
+        await writeMembers(tx, memberRows, existingMembers);
+        await writeCredits(tx, creditRows, existingCreditIds);
         await deleteOrphanedPeople(tx);
 
         return fetchCompletePerformance(tx, performanceId);
@@ -180,13 +141,89 @@ function createCastService(db: Db) {
     },
 
     /**
-     * Gets a person and every performance they're credited in, in the standard performance order.
-     *
-     * Each credit stores its own billed name, headshot, and bio, but a playbill prints them once per
-     * person, so a person's credits in the same performance are assumed to agree. Each performance
-     * takes its billed name from the first credit, and its headshot and bio from the first credit
-     * that has one.
+     * Adds the people named on one page of a playbill, such as the headshots, to a cast that may
+     * already have some of them. Fills in only what's provided, so pages can be added in any order.
      */
+    async importCastMembers(
+      data: ImportCastMembersPayload,
+    ): Promise<ImportCastResult> {
+      const { performanceId, members } = ZImportCastMembersPayload.parse(data);
+
+      return db.transaction(async (tx) => {
+        await lockPerformance(tx, performanceId);
+        const existing = await fetchMembers(tx, performanceId);
+        const { matches, cast, unmatchedNames } = matchOrCreateMembers(
+          performanceId,
+          members,
+          existing,
+        );
+        if (unmatchedNames.length) return { saved: false, unmatchedNames };
+
+        const details = new Map<
+          string,
+          { headshotUrl?: string; bio?: string }
+        >();
+        members.forEach(({ headshotUrl, bio }, i) => {
+          details.set(matches[i].id, {
+            ...details.get(matches[i].id),
+            ...(headshotUrl && { headshotUrl }),
+            ...(bio && { bio }),
+          });
+        });
+        await writeMembers(
+          tx,
+          cast.map((member) => ({ ...member, ...details.get(member.id) })),
+          existing,
+        );
+
+        return {
+          saved: true,
+          performance: await fetchCompletePerformance(tx, performanceId),
+        };
+      });
+    },
+
+    /**
+     * Replaces every role in a performance with a newly read cast list. Never removes or changes
+     * existing members, so the ones missing from the list are left without a role.
+     */
+    async importCastRoles(
+      data: ImportCastRolesPayload,
+    ): Promise<ImportCastResult> {
+      const { performanceId, roles } = ZImportCastRolesPayload.parse(data);
+
+      return db.transaction(async (tx) => {
+        await lockPerformance(tx, performanceId);
+        const existing = await fetchMembers(tx, performanceId);
+        const { matches, cast, unmatchedNames } = matchOrCreateMembers(
+          performanceId,
+          roles,
+          existing,
+        );
+        if (unmatchedNames.length) return { saved: false, unmatchedNames };
+
+        await writeMembers(tx, cast, existing);
+        await writeCredits(
+          tx,
+          roles.map(({ role, isUnderstudy, performed }, billingOrder) => ({
+            id: generateId(),
+            castMemberId: matches[billingOrder].id,
+            role,
+            billingOrder,
+            isUnderstudy,
+            performed,
+          })),
+          await fetchCreditIds(tx, performanceId),
+        );
+
+        return {
+          saved: true,
+          performance: await fetchCompletePerformance(tx, performanceId),
+        };
+      });
+    },
+
+    /** Gets a person and every performance they're in, in the standard performance order */
     async getPerformerById(personId: string): Promise<Performer> {
       const person = await db.query.people.findFirst({
         where: eq(schema.people.id, personId),
@@ -199,7 +236,7 @@ function createCastService(db: Db) {
         });
       }
 
-      const creditedPerformances = await db.query.performances.findMany({
+      const performancesWithMember = await db.query.performances.findMany({
         columns: {
           id: true,
           name: true,
@@ -213,45 +250,38 @@ function createCastService(db: Db) {
           inArray(
             p.id,
             db
-              .select({ id: schema.castCredits.performanceId })
-              .from(schema.castCredits)
-              .where(eq(schema.castCredits.personId, personId)),
+              .select({ id: schema.castMembers.performanceId })
+              .from(schema.castMembers)
+              .where(eq(schema.castMembers.personId, personId)),
           ),
         with: {
-          castCredits: {
-            columns: {
-              id: true,
-              nameAsBilled: true,
-              role: true,
-              bio: true,
-              isUnderstudy: true,
-              performed: true,
-              headshotUrl: true,
+          castMembers: {
+            columns: { nameAsBilled: true, headshotUrl: true, bio: true },
+            where: eq(schema.castMembers.personId, personId),
+            with: {
+              castCredits: {
+                columns: {
+                  id: true,
+                  role: true,
+                  isUnderstudy: true,
+                  performed: true,
+                },
+                orderBy: [asc(schema.castCredits.billingOrder)],
+              },
             },
-            where: eq(schema.castCredits.personId, personId),
-            orderBy: [asc(schema.castCredits.billingOrder)],
           },
         },
         orderBy: (p) => performanceOrderBy(p),
       });
 
-      const performances = creditedPerformances.map(
-        ({ castCredits, ...performance }) => ({
-          ...performance,
-          nameAsBilled: castCredits[0].nameAsBilled,
-          // Find the first populated headshot, if for some reason they're not all identical
-          headshotUrl:
-            castCredits.find((credit) => credit.headshotUrl)?.headshotUrl ??
-            null,
-          // Find the first populated bio, if for some reason they're not all identical
-          bio: castCredits.find((credit) => credit.bio)?.bio ?? null,
-          roles: castCredits.map(({ id, role, isUnderstudy, performed }) => ({
-            id,
-            role,
-            isUnderstudy,
-            performed,
+      // A person is only in each cast once, so there's exactly one member per performance
+      const performances = performancesWithMember.flatMap(
+        ({ castMembers, ...performance }) =>
+          castMembers.map(({ castCredits: roles, ...member }) => ({
+            ...performance,
+            ...member,
+            roles,
           })),
-        }),
       );
 
       return {
@@ -266,7 +296,7 @@ function createCastService(db: Db) {
 
     /**
      * Gets people alphabetically by last name, each with their most recent populated headshot and
-     * the performances they're credited in, in the standard performance order.
+     * the performances they're in, in the standard performance order.
      */
     async getPerformers(args?: {
       limit?: number;
@@ -279,46 +309,39 @@ function createCastService(db: Db) {
         offset: args?.offset,
       });
 
-      // Queried separately because a nested relational query can't order credits by performance date
-      const credits = await db
+      // Queried separately because a nested relational query can't order members by performance date
+      const members = await db
         .select({
-          personId: schema.castCredits.personId,
-          headshotUrl: schema.castCredits.headshotUrl,
+          personId: schema.castMembers.personId,
+          headshotUrl: schema.castMembers.headshotUrl,
           performance: {
             id: schema.performances.id,
             name: schema.performances.name,
             datePerformed: schema.performances.datePerformed,
           },
         })
-        .from(schema.castCredits)
+        .from(schema.castMembers)
         .innerJoin(
           schema.performances,
-          eq(schema.performances.id, schema.castCredits.performanceId),
+          eq(schema.performances.id, schema.castMembers.performanceId),
         )
         .where(
           inArray(
-            schema.castCredits.personId,
+            schema.castMembers.personId,
             people.map(({ id }) => id),
           ),
         )
-        .orderBy(
-          ...performanceOrderBy(schema.performances),
-          asc(schema.castCredits.billingOrder),
-        );
-      const creditsByPerson = groupBy(credits, 'personId');
+        .orderBy(...performanceOrderBy(schema.performances));
+      const membersByPerson = groupBy(members, 'personId');
 
       return people.map((person) => {
-        const personCredits = creditsByPerson[person.id] ?? [];
+        const appearances = membersByPerson[person.id] ?? [];
         return {
           ...person,
           headshotUrl:
-            personCredits.find((credit) => credit.headshotUrl)?.headshotUrl ??
+            appearances.find((member) => member.headshotUrl)?.headshotUrl ??
             null,
-          // Someone with several roles in a performance has a credit for each
-          performances: uniqBy(
-            personCredits.map((credit) => credit.performance),
-            'id',
-          ),
+          performances: appearances.map((member) => member.performance),
         };
       });
     },
@@ -327,17 +350,229 @@ function createCastService(db: Db) {
   return service;
 }
 
-function throwIfPersonIdInvalid(err: unknown, personIds: string[]) {
+/** Serializes concurrent edits to a performance's cast, and checks that the performance exists */
+async function lockPerformance(tx: Tx, id: string): Promise<void> {
+  const [performance] = await tx
+    .select({ id: schema.performances.id })
+    .from(schema.performances)
+    .where(eq(schema.performances.id, id))
+    .for('no key update');
+  if (!performance) {
+    throw new NotFoundError({ resourceName: 'Performance', data: { id } });
+  }
+}
+
+/** Fetches all members for a performance, in the order they were added */
+async function fetchMembers(
+  tx: Tx,
+  performanceId: string,
+): Promise<CastMemberRow[]> {
+  return tx.query.castMembers.findMany({
+    columns: { createdAt: false },
+    where: eq(schema.castMembers.performanceId, performanceId),
+    orderBy: (m) => [asc(m.position), asc(m.id)],
+  });
+}
+
+/** Fetches all credit ids for a performance */
+async function fetchCreditIds(
+  tx: Tx,
+  performanceId: string,
+): Promise<string[]> {
+  const credits = await tx
+    .select({ id: schema.castCredits.id })
+    .from(schema.castCredits)
+    .innerJoin(
+      schema.castMembers,
+      eq(schema.castMembers.id, schema.castCredits.castMemberId),
+    )
+    .where(eq(schema.castMembers.performanceId, performanceId));
+  return credits.map(({ id }) => id);
+}
+
+function createMemberRow(
+  member: Pick<CastMemberRow, 'performanceId' | 'nameAsBilled' | 'position'> &
+    Partial<Pick<CastMemberRow, 'personId' | 'headshotUrl' | 'bio'>>,
+): CastMemberRow {
+  return {
+    id: generateId(),
+    performanceId: member.performanceId,
+    personId: member.personId ?? generateId(),
+    nameAsBilled: member.nameAsBilled,
+    headshotUrl: member.headshotUrl ?? null,
+    bio: member.bio ?? null,
+    position: member.position,
+  };
+}
+
+/**
+ * Finds the member that each imported name refers to. Names that aren't in the cast are added as
+ * new members if the cast was empty or they're confirmed as new, and otherwise returned as unmatched.
+ *
+ * `matches` is only complete, with one member per name in the same order, if all names matched.
+ */
+function matchOrCreateMembers(
+  performanceId: string,
+  names: {
+    nameAsBilled: string;
+    castMemberId?: string;
+    isConfirmedNew?: boolean;
+  }[],
+  existing: CastMemberRow[],
+) {
+  const cast = [...existing];
+  const matches: CastMemberRow[] = [];
+  const unmatchedNames: string[] = [];
+  let nextPosition = Math.max(-1, ...existing.map((m) => m.position)) + 1;
+
+  for (const { nameAsBilled, castMemberId, isConfirmedNew } of names) {
+    let member = castMemberId
+      ? existing.find(({ id }) => id === castMemberId)
+      : findByName(nameAsBilled, cast);
+    if (castMemberId && !member) {
+      throw new NotFoundError({
+        message: 'Cast member not found for performance',
+        data: { castMemberId, performanceId },
+      });
+    }
+    if (!member && (existing.length === 0 || isConfirmedNew)) {
+      member = createMemberRow({
+        performanceId,
+        nameAsBilled,
+        position: nextPosition++,
+      });
+      cast.push(member);
+    }
+
+    if (member) matches.push(member);
+    else if (!unmatchedNames.includes(nameAsBilled)) {
+      unmatchedNames.push(nameAsBilled);
+    }
+  }
+
+  return { matches, cast, unmatchedNames };
+}
+
+async function fetchExistingPersonIds(
+  tx: Tx,
+  ids: string[],
+): Promise<Set<string>> {
+  const existingPeople = await tx
+    .select({ id: schema.people.id })
+    .from(schema.people)
+    .where(inArray(schema.people.id, ids));
+  return new Set(existingPeople.map(({ id }) => id));
+}
+
+/** Adds or updates members, creating a person for each new member that isn't linked to one */
+async function writeMembers(
+  tx: Tx,
+  members: CastMemberRow[],
+  existing: CastMemberRow[],
+): Promise<void> {
+  if (!members.length) return;
+  const existingById = keyBy(existing, 'id');
+
+  const personIds = members.map(({ personId }) => personId);
+  const existingPersonIds = await fetchExistingPersonIds(tx, personIds);
+  const newPeople = members
+    .filter(({ personId }) => !existingPersonIds.has(personId))
+    .map(({ personId, nameAsBilled }) => ({
+      id: personId,
+      canonicalName: nameAsBilled,
+    }));
+  if (newPeople.length) await tx.insert(schema.people).values(newPeople);
+
+  // Postgres checks each row for duplicate names as it's written, so two members couldn't swap names
+  // without first moving them out of the way. An id is unique, and no one else sees it as a name.
+  const renamedIds = members
+    .filter(
+      ({ id, nameAsBilled }) =>
+        existingById[id] && existingById[id].nameAsBilled !== nameAsBilled,
+    )
+    .map(({ id }) => id);
+  if (renamedIds.length) {
+    await tx
+      .update(schema.castMembers)
+      .set({ nameAsBilled: sql`${schema.castMembers.id}` })
+      .where(inArray(schema.castMembers.id, renamedIds));
+  }
+
+  try {
+    await tx
+      .insert(schema.castMembers)
+      .values(members)
+      .onConflictDoUpdate({
+        target: schema.castMembers.id,
+        set: {
+          personId: sql`excluded.person_id`,
+          nameAsBilled: sql`excluded.name_as_billed`,
+          headshotUrl: sql`excluded.headshot_url`,
+          bio: sql`excluded.bio`,
+          position: sql`excluded.position`,
+        },
+        // Leaves unchanged rows alone
+        setWhere: sql`(${schema.castMembers.personId}, ${schema.castMembers.nameAsBilled}, ${schema.castMembers.headshotUrl}, ${schema.castMembers.bio}, ${schema.castMembers.position})
+          is distinct from (excluded.person_id, excluded.name_as_billed, excluded.headshot_url, excluded.bio, excluded.position)`,
+      });
+  } catch (error) {
+    throwIfMemberInvalid(error);
+    throw error;
+  }
+}
+
+/** Makes these the only credits in the performance that `existingIds` comes from */
+async function writeCredits(
+  tx: Tx,
+  credits: CastCreditRow[],
+  existingIds: string[],
+): Promise<void> {
+  const keptIds = new Set(credits.map(({ id }) => id));
+  const removedIds = existingIds.filter((id) => !keptIds.has(id));
+  if (removedIds.length) {
+    await tx
+      .delete(schema.castCredits)
+      .where(inArray(schema.castCredits.id, removedIds));
+  }
+  if (!credits.length) return;
+
+  await tx
+    .insert(schema.castCredits)
+    .values(credits)
+    .onConflictDoUpdate({
+      target: schema.castCredits.id,
+      set: {
+        castMemberId: sql`excluded.cast_member_id`,
+        role: sql`excluded.role`,
+        billingOrder: sql`excluded.billing_order`,
+        isUnderstudy: sql`excluded.is_understudy`,
+        performed: sql`excluded.performed`,
+      },
+      // Leaves unchanged rows alone
+      setWhere: sql`(${schema.castCredits.castMemberId}, ${schema.castCredits.role}, ${schema.castCredits.billingOrder}, ${schema.castCredits.isUnderstudy}, ${schema.castCredits.performed})
+        is distinct from (excluded.cast_member_id, excluded.role, excluded.billing_order, excluded.is_understudy, excluded.performed)`,
+    });
+}
+
+function throwIfMemberInvalid(err: unknown) {
   const classified = classifyDbError(err);
   if (
-    classified &&
-    classified.kind === 'foreign_key' &&
-    classified.constraint === 'cast_credits_person_id_people_id_fk'
+    classified?.kind === 'unique' &&
+    classified.constraint === 'cast_members_performance_person_unique'
   ) {
-    throw new NotFoundError({
-      message: 'One or more people in castList do not exist',
-      data: { ids: personIds },
-    });
+    throw new DuplicateResourceError(
+      'personId',
+      'The same person can only be in a cast once',
+    );
+  }
+  if (
+    classified?.kind === 'unique' &&
+    classified.constraint === 'cast_members_performance_name_lower_unique'
+  ) {
+    throw new DuplicateResourceError(
+      'nameAsBilled',
+      'Two people in a cast can’t have the same name',
+    );
   }
 }
 

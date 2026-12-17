@@ -2,33 +2,38 @@
 
 import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { type CastCreditErrors, setCastList } from '@/actions/cast';
+import {
+  type CastMemberErrors,
+  type CastRoleErrors,
+  saveCast,
+} from '@/actions/cast';
 import Button from '@/components/ui/Button/button';
 import { useToast } from '@/components/ui/Toast/toast';
-import type { PerformanceCastCredit } from '@/types/performance';
-import { CastFormRow } from './cast-form-row';
+import { findByName, parseNames } from '@/lib/match-names';
+import type {
+  PerformanceCastCredit,
+  PerformanceCastMember,
+} from '@/types/performance';
+import { AddNames } from './add-names';
 import {
-  type CastRow,
-  createBlankRow,
-  creditFromRow,
-  isUnusedRow,
+  createMemberRow,
+  createRoleRow,
+  isUnusedRole,
+  type MemberRow as MemberRowState,
+  memberFromRow,
+  roleFromRow,
+  type RoleRow as RoleRowState,
   rowFromCredit,
-} from './cast-row';
+  rowFromMember,
+} from './cast-rows';
+import { MemberRow } from './member-row';
+import { RoleRow } from './role-row';
 import styles from './cast-form.module.css';
-
-const EMPTY_CAST_ROW_COUNT = 10;
-
-function getInitialRows(castList: PerformanceCastCredit[]): CastRow[] {
-  return castList.length > 0
-    ? castList.map(rowFromCredit)
-    : Array.from({ length: EMPTY_CAST_ROW_COUNT }, (_, i) =>
-        createBlankRow(`blank-${i}`),
-      );
-}
 
 interface CastFormProps {
   performanceId: string;
   performanceName: string;
+  castMembers: PerformanceCastMember[];
   /** Credits in billing order */
   castList: PerformanceCastCredit[];
 }
@@ -36,15 +41,22 @@ interface CastFormProps {
 export function CastForm({
   performanceId,
   performanceName,
+  castMembers,
   castList,
 }: CastFormProps) {
   const router = useRouter();
   const { toast } = useToast();
   const [isPending, startTransition] = useTransition();
-  const [rows, setRows] = useState(() => getInitialRows(castList));
-  const [errorsByRow, setErrorsByRow] = useState<
-    Record<string, CastCreditErrors>
+  const [members, setMembers] = useState(() => castMembers.map(rowFromMember));
+  const [roles, setRoles] = useState(() => castList.map(rowFromCredit));
+  const [newNames, setNewNames] = useState('');
+  const [unexpectedNames, setUnexpectedNames] = useState<string[]>([]);
+  const [memberErrors, setMemberErrors] = useState<
+    Record<string, CastMemberErrors>
   >({});
+  const [roleErrors, setRoleErrors] = useState<Record<string, CastRoleErrors>>(
+    {},
+  );
   const addedRowCount = useRef(0);
 
   // Next keeps this form's state when the user navigates away, so start over
@@ -52,18 +64,65 @@ export function CastForm({
   const [prevCastList, setPrevCastList] = useState(castList);
   if (castList !== prevCastList) {
     setPrevCastList(castList);
-    setRows(getInitialRows(castList));
-    setErrorsByRow({});
+    setMembers(castMembers.map(rowFromMember));
+    setRoles(castList.map(rowFromCredit));
+    setNewNames('');
+    setUnexpectedNames([]);
+    setMemberErrors({});
+    setRoleErrors({});
   }
 
-  const updateRow = (key: string, changes: Partial<CastRow>) => {
-    setRows((prev) =>
+  const createKey = () => {
+    addedRowCount.current += 1;
+    return `added-${addedRowCount.current}`;
+  };
+
+  const addMembers = (names: string[]) => {
+    const rows = names.map((name) => createMemberRow(createKey(), name));
+    setMembers((prev) => [...prev, ...rows]);
+  };
+
+  const handleAddNames = () => {
+    const names = parseNames(newNames);
+    const missingNames = names.filter((name) => !findByName(name, members));
+
+    // Once a cast has been saved, a new name is more likely to be a mistake
+    if (castMembers.length > 0) setUnexpectedNames(missingNames);
+    else addMembers(missingNames);
+    setNewNames('');
+
+    const matchCount = names.length - missingNames.length;
+    if (matchCount > 0) {
+      toast({
+        title: `${matchCount} of ${names.length} ${names.length === 1 ? 'name is' : 'names are'} already in the cast`,
+        type: 'info',
+      });
+    }
+  };
+
+  const skipUnexpectedNames = (names: string[]) => {
+    setUnexpectedNames((prev) => prev.filter((name) => !names.includes(name)));
+  };
+
+  const updateMember = (key: string, changes: Partial<MemberRowState>) => {
+    setMembers((prev) =>
       prev.map((row) => (row.key === key ? { ...row, ...changes } : row)),
     );
   };
 
-  const moveRow = (index: number, offset: -1 | 1) => {
-    setRows((prev) => {
+  const deleteMember = (key: string) => {
+    setMembers((prev) => prev.filter((row) => row.key !== key));
+    setRoles((prev) => prev.filter((row) => row.memberKey !== key));
+  };
+
+  const updateRole = (key: string, changes: Partial<RoleRowState>) => {
+    setRoles((prev) =>
+      prev.map((row) => (row.key === key ? { ...row, ...changes } : row)),
+    );
+  };
+
+  const moveRole = (index: number, offset: -1 | 1) => {
+    setRoles((prev) => {
       const next = [...prev];
       const [row] = next.splice(index, 1);
       next.splice(index + offset, 0, row);
@@ -71,35 +130,57 @@ export function CastForm({
     });
   };
 
-  const deleteRow = (key: string) => {
-    setRows((prev) => prev.filter((row) => row.key !== key));
+  const deleteRole = (key: string) => {
+    setRoles((prev) => prev.filter((row) => row.key !== key));
   };
 
-  const addRow = () => {
-    addedRowCount.current += 1;
-    const key = `added-${addedRowCount.current}`;
-    setRows((prev) => [...prev, createBlankRow(key)]);
+  const addRoles = (memberKeys: string[]) => {
+    const rows = memberKeys.map((key) => createRoleRow(createKey(), key));
+    setRoles((prev) => [...prev, ...rows]);
   };
+
+  const memberKeysWithRoles = new Set(roles.map((row) => row.memberKey));
+  const membersWithoutRoles = members.filter(
+    ({ key }) => !memberKeysWithRoles.has(key),
+  );
 
   // Uses onSubmit rather than a form action because React resets the form after
   // an action, which visually resets controlled checkboxes and selects on a failed save
   const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const submittedRows = rows.filter((row) => !isUnusedRow(row));
+    // Saving leaves the page, which would silently drop these names
+    if (newNames.trim() || unexpectedNames.length > 0) {
+      toast({
+        title: 'Some names haven’t been added',
+        description: 'Add or clear the new names, then save again.',
+        type: 'error',
+      });
+      return;
+    }
+    const submittedRoles = roles.filter((row) => !isUnusedRole(row));
 
     startTransition(async () => {
-      const { message, creditErrors } = await setCastList({
+      const failure = await saveCast({
         performanceId,
-        castList: submittedRows.map(creditFromRow),
+        members: members.map(memberFromRow),
+        roles: submittedRoles.map((row) => roleFromRow(row, members)),
       });
-      setErrorsByRow(
+      setMemberErrors(
         Object.fromEntries(
-          creditErrors.map((errors, i) => [submittedRows[i].key, errors]),
+          failure.memberErrors.map((errors, i) => [members[i].key, errors]),
+        ),
+      );
+      setRoleErrors(
+        Object.fromEntries(
+          failure.roleErrors.map((errors, i) => [
+            submittedRoles[i].key,
+            errors,
+          ]),
         ),
       );
       toast({
         title: 'Could not save cast',
-        description: message,
+        description: failure.message,
         type: 'error',
       });
     });
@@ -112,24 +193,79 @@ export function CastForm({
         <p className={styles.subtitle}>{performanceName}</p>
       </header>
 
-      <ol className={styles.rows}>
-        {rows.map((row, index) => (
-          <CastFormRow
-            key={row.key}
-            row={row}
-            errors={errorsByRow[row.key]}
-            isFirst={index === 0}
-            isLast={index === rows.length - 1}
-            onChange={(changes) => updateRow(row.key, changes)}
-            onMove={(offset) => moveRow(index, offset)}
-            onDelete={() => deleteRow(row.key)}
-          />
-        ))}
-      </ol>
+      <section className={styles.section}>
+        <h2 className={styles.heading}>Cast members</h2>
+        {members.length > 0 && (
+          <ul className={styles.rows}>
+            {members.map((row) => (
+              <MemberRow
+                key={row.key}
+                row={row}
+                errors={memberErrors[row.key]}
+                hasRole={memberKeysWithRoles.has(row.key)}
+                onChange={(changes) => updateMember(row.key, changes)}
+                onDelete={() => deleteMember(row.key)}
+              />
+            ))}
+          </ul>
+        )}
+        <AddNames
+          value={newNames}
+          onChange={setNewNames}
+          onSubmit={handleAddNames}
+          unexpectedNames={unexpectedNames}
+          onAdd={(names) => {
+            addMembers(names);
+            skipUnexpectedNames(names);
+          }}
+          onSkip={skipUnexpectedNames}
+        />
+      </section>
 
-      <Button type="button" variant="secondary" onClick={addRow}>
-        Add cast member
-      </Button>
+      <section className={styles.section}>
+        <h2 className={styles.heading}>Roles, in billing order</h2>
+        {members.length === 0 ? (
+          <p className={styles.empty}>Add cast members to give them roles.</p>
+        ) : (
+          <>
+            <ol className={styles.rows}>
+              {roles.map((row, index) => (
+                <RoleRow
+                  key={row.key}
+                  row={row}
+                  members={members}
+                  errors={roleErrors[row.key]}
+                  isFirst={index === 0}
+                  isLast={index === roles.length - 1}
+                  onChange={(changes) => updateRole(row.key, changes)}
+                  onMove={(offset) => moveRole(index, offset)}
+                  onDelete={() => deleteRole(row.key)}
+                />
+              ))}
+            </ol>
+            <div className={styles.addRoles}>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => addRoles([''])}
+              >
+                Add role
+              </Button>
+              {membersWithoutRoles.length > 0 && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() =>
+                    addRoles(membersWithoutRoles.map(({ key }) => key))
+                  }
+                >
+                  {`Add a role for everyone without one (${membersWithoutRoles.length})`}
+                </Button>
+              )}
+            </div>
+          </>
+        )}
+      </section>
 
       <div className={styles.formActions}>
         <Button

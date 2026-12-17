@@ -767,7 +767,7 @@ describe('Performance Service', () => {
       expect(seenByAfter).toHaveLength(0);
     });
 
-    it('should delete cast credits, and only the people left without any', async () => {
+    it('should delete the cast, and only the people left without a cast', async () => {
       const performanceData = {
         name: 'Hamlet',
         city: 'New York',
@@ -776,29 +776,30 @@ describe('Performance Service', () => {
         datePerformed: '2024-01-15',
         seenBy: [],
       };
-      const newCredit = { role: 'Role', isUnderstudy: false, performed: null };
       const toDelete =
         await PerformanceService.createPerformance(performanceData);
       const toKeep =
         await PerformanceService.createPerformance(performanceData);
 
-      const { castList } = await CastService.setCastList({
-        performanceId: toDelete.id,
-        castList: [
-          { ...newCredit, nameAsBilled: 'In Both Shows' },
-          { ...newCredit, nameAsBilled: 'In Deleted Show' },
-        ],
+      const toRole = (nameAsBilled: string) => ({
+        nameAsBilled,
+        role: 'Role',
+        isUnderstudy: false,
+        performed: null,
       });
-      const sharedPersonId = castList[0].personId;
-      const kept = await CastService.setCastList({
-        performanceId: toKeep.id,
-        castList: [
-          {
-            ...newCredit,
-            nameAsBilled: 'In Both Shows',
-            personId: sharedPersonId,
-          },
+      const { castMembers } = await CastService.saveCast({
+        performanceId: toDelete.id,
+        members: [
+          { nameAsBilled: 'In Both Shows' },
+          { nameAsBilled: 'In Deleted Show' },
         ],
+        roles: [toRole('In Both Shows'), toRole('In Deleted Show')],
+      });
+      const sharedPersonId = castMembers[0].personId;
+      const kept = await CastService.saveCast({
+        performanceId: toKeep.id,
+        members: [{ nameAsBilled: 'In Both Shows', personId: sharedPersonId }],
+        roles: [toRole('In Both Shows')],
       });
 
       await PerformanceService.deletePerformance(toDelete.id);
@@ -807,6 +808,11 @@ describe('Performance Service', () => {
         .select({ id: schema.castCredits.id })
         .from(schema.castCredits);
       expect(credits).toEqual([{ id: kept.castList[0].id }]);
+
+      const members = await testDb
+        .select({ id: schema.castMembers.id })
+        .from(schema.castMembers);
+      expect(members).toEqual([{ id: kept.castMembers[0].id }]);
 
       const people = await testDb
         .select({ id: schema.people.id })

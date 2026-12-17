@@ -1,6 +1,12 @@
+import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
-import { ZDbCastCredit, ZDbPerformer } from './cast';
+import { people } from '@/server/db/schema';
+import { ZDbCastCredit, ZDbCastMember } from './cast';
 import { ZDbPerformance } from './performance';
+
+/** The database schema for the people table: one per person, across every performance they're in */
+export const ZDbPerson = createSelectSchema(people);
+export type DbPerson = z.infer<typeof ZDbPerson>;
 
 /** One of the roles a performer is credited with in a single performance */
 export const ZPerformerRole = ZDbCastCredit.pick({
@@ -21,17 +27,17 @@ export const ZPerformerPerformance = ZDbPerformance.pick({
   datePerformed: true,
   timePerformed: true,
 }).extend({
-  nameAsBilled: ZDbCastCredit.shape.nameAsBilled,
-  headshotUrl: ZDbCastCredit.shape.headshotUrl,
-  bio: ZDbCastCredit.shape.bio,
+  nameAsBilled: ZDbCastMember.shape.nameAsBilled,
+  headshotUrl: ZDbCastMember.shape.headshotUrl,
+  bio: ZDbCastMember.shape.bio,
   roles: z.array(ZPerformerRole),
 });
 export type PerformerPerformance = z.infer<typeof ZPerformerPerformance>;
 
 /** A person and every performance they're credited in */
-export const ZPerformer = ZDbPerformer.omit({ createdAt: true }).extend({
+export const ZPerformer = ZDbPerson.omit({ createdAt: true }).extend({
   /** The headshot from the first listed performance that has one */
-  headshotUrl: ZDbCastCredit.shape.headshotUrl,
+  headshotUrl: ZDbCastMember.shape.headshotUrl,
   performances: z.array(ZPerformerPerformance),
 });
 export type Performer = z.infer<typeof ZPerformer>;

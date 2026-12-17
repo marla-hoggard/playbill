@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import type { Performer, PerformerPerformance } from '@/types/performer';
+import type { Performer, PerformerPerformance } from '@/types/people';
 import Headshot from '@/components/ui/Headshot/headshot';
 import Disclosure from '@/components/ui/Disclosure/disclosure';
 import { CreditBadges } from '@/components/performances/credit-badges/credit-badges';
@@ -61,14 +61,16 @@ function PerformanceItem({
             Billed as {performance.nameAsBilled}
           </span>
         </div>
-        <ul className={styles.roles}>
-          {performance.roles.map((role) => (
-            <li key={role.id} className={styles.role}>
-              <span className={styles.roleName}>{formatRole(role)}</span>
-              <CreditBadges credit={role} />
-            </li>
-          ))}
-        </ul>
+        {performance.roles.length > 0 && (
+          <ul className={styles.roles}>
+            {performance.roles.map((role) => (
+              <li key={role.id} className={styles.role}>
+                <span className={styles.roleName}>{formatRole(role)}</span>
+                <CreditBadges credit={role} />
+              </li>
+            ))}
+          </ul>
+        )}
         {performance.bio && (
           <Disclosure label="Bio" open>
             <p className={styles.bio}>{performance.bio}</p>

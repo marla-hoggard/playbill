@@ -34,7 +34,7 @@ const publicPerformanceColumns = {
   timePerformed: schema.performances.timePerformed,
   imageUrl: schema.performances.imageUrl,
 } satisfies Record<
-  keyof Omit<CompletePerformance, 'seenBy' | 'castList'>,
+  keyof Omit<CompletePerformance, 'seenBy' | 'castMembers' | 'castList'>,
   AnyPgColumn
 >;
 
@@ -84,6 +84,7 @@ function createPerformanceService(db: Db) {
         return {
           ...performance,
           seenBy: [],
+          castMembers: [],
           castList: [],
         };
       } catch (error) {
@@ -230,14 +231,16 @@ function createPerformanceService(db: Db) {
               rating: s.rating,
             }),
           ),
-          castList: [], // TODO: Decide whether this endpoint needs the cast list
+          // TODO: Decide whether this endpoint needs the cast
+          castMembers: [],
+          castList: [],
         };
       });
     },
 
     async deletePerformance(id: string): Promise<void> {
       await db.transaction(async (tx) => {
-        // Cascades automatically to seenBy and castCredits, but not to people,
+        // Cascades automatically to seenBy, castMembers and castCredits, but not to people,
         // so we need to clean those up manually after deleting the performance
         await tx
           .delete(schema.performances)

@@ -17,7 +17,7 @@ interface PerformanceViewProps {
 }
 
 export function PerformanceView({ performance }: PerformanceViewProps) {
-  const { seenBy, castList } = performance;
+  const { seenBy, castMembers, castList } = performance;
 
   return (
     <article className={styles.card}>
@@ -81,7 +81,11 @@ export function PerformanceView({ performance }: PerformanceViewProps) {
           </dl>
         </div>
       </div>
-      <CastList performanceId={performance.id} castList={castList} />
+      <CastList
+        performanceId={performance.id}
+        castMembers={castMembers}
+        castList={castList}
+      />
       <section className={styles.seenBy}>
         <h2>Seen by</h2>
         {seenBy.length === 0 ? (

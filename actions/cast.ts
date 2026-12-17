@@ -3,42 +3,52 @@
 import { z } from 'zod';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
-import { type SetCastListPayload, ZSetCastListPayload } from '@/types/cast';
+import { type SaveCastPayload, ZSaveCastPayload } from '@/types/cast';
 import castService from '@/server/services/cast.service';
 
-export type CastCreditErrors = { nameAsBilled?: string; role?: string };
+export type CastMemberErrors = { nameAsBilled?: string };
+export type CastRoleErrors = { nameAsBilled?: string; role?: string };
 
-export type SetCastListFailure = {
+export type SaveCastFailure = {
   message: string;
-  /** Field errors by position in the submitted cast list */
-  creditErrors: CastCreditErrors[];
+  /** Field errors by position in the submitted members */
+  memberErrors: CastMemberErrors[];
+  /** Field errors by position in the submitted roles */
+  roleErrors: CastRoleErrors[];
 };
 
-/** Saves the full cast list, then redirects to the performance. Only returns on failure. */
-export async function setCastList(
-  data: SetCastListPayload,
-): Promise<SetCastListFailure> {
-  const result = ZSetCastListPayload.safeParse(data);
+/** Saves the entire cast, then redirects to the performance. Only returns on failure. */
+export async function saveCast(
+  data: SaveCastPayload,
+): Promise<SaveCastFailure> {
+  const result = ZSaveCastPayload.safeParse(data);
 
   if (!result.success) {
-    const castListErrors = z.treeifyError(result.error).properties?.castList;
+    const { members, roles } = z.treeifyError(result.error).properties ?? {};
     return {
-      message: castListErrors?.errors[0] ?? 'Please fix the highlighted fields',
-      // `items` is sparse: Array.from fills the gaps left by valid credits
-      creditErrors: Array.from(castListErrors?.items ?? [], (credit) => ({
-        nameAsBilled: credit?.properties?.nameAsBilled?.errors[0],
-        role: credit?.properties?.role?.errors[0],
+      message:
+        members?.errors[0] ??
+        roles?.errors[0] ??
+        'Please fix the highlighted fields',
+      // `items` is sparse: Array.from fills the gaps left by valid rows
+      memberErrors: Array.from(members?.items ?? [], (member) => ({
+        nameAsBilled: member?.properties?.nameAsBilled?.errors[0],
+      })),
+      roleErrors: Array.from(roles?.items ?? [], (role) => ({
+        nameAsBilled: role?.properties?.nameAsBilled?.errors[0],
+        role: role?.properties?.role?.errors[0],
       })),
     };
   }
 
   const { performanceId } = result.data;
   try {
-    await castService.setCastList(result.data);
+    await castService.saveCast(result.data);
   } catch (error) {
     return {
       message: error instanceof Error ? error.message : 'Could not save cast',
-      creditErrors: [],
+      memberErrors: [],
+      roleErrors: [],
     };
   }
   revalidatePath(`/performances/${performanceId}`);

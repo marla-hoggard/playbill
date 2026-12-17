@@ -1,1321 +1,710 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { getTestDb } from '@/tests/utils/db';
-import { createUserService } from '@/server/services/user.service';
 import { createPerformanceService } from '@/server/services/performance.service';
 import { createCastService } from '@/server/services/cast.service';
 import * as schema from '@/server/db/schema';
-import { eq, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import assert from 'assert';
 import { ZodError } from 'zod';
-import { NotFoundError } from '../errors';
-import { User } from '@/types/user';
+import { DuplicateResourceError, NotFoundError } from '../errors';
 import { CompletePerformance } from '@/types/performance';
 import {
+  type ImportCastMembersPayload,
+  type ImportCastRolesPayload,
+  ZSaveCastPayload,
+} from '@/types/cast';
+import {
   createTestCastCredit,
+  createTestCastMember,
   createTestPerformance,
   createTestPerson,
 } from '@/tests/utils/fixtures';
 
 const testDb = getTestDb();
-const UserService = createUserService(testDb);
 const PerformanceService = createPerformanceService(testDb);
 const CastService = createCastService(testDb);
 
-describe('Cast Service - setCastList', () => {
-  let user1: User;
-  let performance: CompletePerformance;
+const toRole = (nameAsBilled: string, role = 'Role') => ({
+  nameAsBilled,
+  role,
+  isUnderstudy: false,
+  performed: null,
+});
+
+/** A cast where everyone has one role */
+const toCast = (...names: string[]) => ({
+  members: names.map((nameAsBilled) => ({ nameAsBilled })),
+  roles: names.map((name) => toRole(name)),
+});
+
+/** The payload that saves a performance's cast exactly as it is */
+const toPayload = ({ id, castMembers, castList }: CompletePerformance) => ({
+  performanceId: id,
+  members: castMembers,
+  roles: castList,
+});
+
+const addShow = (name = 'Hamlet') =>
+  PerformanceService.createPerformance({
+    name,
+    city: 'New York',
+    state: 'NY',
+    country: 'USA',
+    datePerformed: '2024-01-15',
+    seenBy: [],
+  });
+
+async function getPersonIds() {
+  const people = await testDb
+    .select({ id: schema.people.id })
+    .from(schema.people);
+  return people.map((p) => p.id).sort();
+}
+
+const getNames = (rows: { nameAsBilled: string }[]) =>
+  rows.map((row) => row.nameAsBilled);
+
+describe('Cast Service - saveCast', () => {
+  let performanceId: string;
 
   beforeEach(async () => {
-    user1 = await UserService.createUser({
-      username: 'user1',
-      email: 'user1@example.com',
-      firstName: 'User',
-      lastName: 'One',
-      password: 'password123',
-    });
-
-    performance = await PerformanceService.createPerformance({
-      name: 'Hamlet',
-      venue: 'Globe Theatre',
-      city: 'London',
-      state: 'LN',
-      country: 'UK',
-      level: 'Broadway',
-      datePerformed: '2024-01-15',
-      timePerformed: '19:30',
-      seenBy: [],
-    });
+    performanceId = (await addShow()).id;
   });
 
-  describe('starting with no cast', () => {
-    it('should add new cast and return complete performance with castList', async () => {
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            nameAsBilled: 'Lead Actor',
-            role: 'Hamlet',
-            bio: 'Lead bio',
-            isUnderstudy: false,
-            performed: true,
-            headshotUrl: 'http://example.com/lead.jpg',
-          },
-          {
-            nameAsBilled: 'Supporting Actor',
-            role: 'Claudius',
-            bio: 'Supporting bio',
-            isUnderstudy: false,
-            performed: true,
-            headshotUrl: 'http://example.com/supporting.jpg',
-          },
+  describe('new cast', () => {
+    it('should save members and roles, and return the complete performance', async () => {
+      const result = await CastService.saveCast({
+        performanceId,
+        members: [
+          { nameAsBilled: 'Jane Doe', headshotUrl: 'jane.jpg', bio: 'Jane bio' },
+          { nameAsBilled: 'Sam Smith' },
         ],
-      });
-
-      expect(result.castList).toHaveLength(2);
-      expect(result.castList.map((c) => c.nameAsBilled)).toEqual([
-        'Lead Actor',
-        'Supporting Actor',
-      ]);
-      expect(result.castList[0]).not.toHaveProperty('billingOrder');
-      expect(result.castList[0]).not.toHaveProperty('performanceId');
-    });
-  });
-
-  it('should create new people records with canonicalName from nameAsBilled', async () => {
-    await CastService.setCastList({
-      performanceId: performance.id,
-      castList: [
-        {
-          nameAsBilled: 'New Actor',
-          role: 'Role',
-          isUnderstudy: false,
-          performed: null,
-        },
-      ],
-    });
-
-    const people = await testDb.select().from(schema.people);
-    expect(people).toHaveLength(1);
-    expect(people[0].canonicalName).toBe('New Actor');
-  });
-
-  it('should handle minimal cast credit (only required fields)', async () => {
-    const result = await CastService.setCastList({
-      performanceId: performance.id,
-      castList: [
-        {
-          nameAsBilled: 'Minimal Actor',
-          role: 'Minimal Role',
-          isUnderstudy: false,
-          performed: null,
-        },
-      ],
-    });
-
-    expect(result.castList).toHaveLength(1);
-    const credit = result.castList[0];
-    expect(credit.nameAsBilled).toBe('Minimal Actor');
-    expect(credit.role).toBe('Minimal Role');
-    expect(credit.bio).toBeNull();
-    expect(credit.isUnderstudy).toBe(false);
-    expect(credit.performed).toBeNull();
-    expect(credit.headshotUrl).toBeNull();
-  });
-
-  it('should assign billingOrder based on array index', async () => {
-    await CastService.setCastList({
-      performanceId: performance.id,
-      castList: [
-        {
-          nameAsBilled: 'First',
-          role: 'Role 1',
-          isUnderstudy: false,
-          performed: null,
-        },
-        {
-          nameAsBilled: 'Second',
-          role: 'Role 2',
-          isUnderstudy: false,
-          performed: null,
-        },
-        {
-          nameAsBilled: 'Third',
-          role: 'Role 3',
-          isUnderstudy: false,
-          performed: null,
-        },
-      ],
-    });
-
-    const credits = await testDb
-      .select({
-        nameAsBilled: schema.castCredits.nameAsBilled,
-        billingOrder: schema.castCredits.billingOrder,
-      })
-      .from(schema.castCredits)
-      .where(eq(schema.castCredits.performanceId, performance.id))
-      .orderBy(schema.castCredits.billingOrder);
-
-    expect(credits.map((c) => c.billingOrder)).toEqual([0, 1, 2]);
-  });
-
-  describe('starting with cast, replacing with new cast', () => {
-    it('should remove old cast and add new cast', async () => {
-      // Set initial cast
-      await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
+        roles: [
           {
-            nameAsBilled: 'Old Actor 1',
-            role: 'Old Role 1',
-            isUnderstudy: false,
-            performed: null,
-          },
-          {
-            nameAsBilled: 'Old Actor 2',
-            role: 'Old Role 2',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-
-      // Replace with new cast
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            nameAsBilled: 'New Actor 1',
-            role: 'New Role 1',
-            isUnderstudy: false,
-            performed: null,
-          },
-          {
-            nameAsBilled: 'New Actor 2',
-            role: 'New Role 2',
-            isUnderstudy: false,
-            performed: null,
-          },
-          {
-            nameAsBilled: 'New Actor 3',
-            role: 'New Role 3',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-
-      expect(result.castList).toHaveLength(3);
-      expect(result.castList.map((c) => c.nameAsBilled)).toEqual([
-        'New Actor 1',
-        'New Actor 2',
-        'New Actor 3',
-      ]);
-
-      const credits = await testDb
-        .select()
-        .from(schema.castCredits)
-        .where(eq(schema.castCredits.performanceId, performance.id));
-      expect(credits).toHaveLength(3);
-    });
-
-    it('should create new people for new cast and delete the people it replaced', async () => {
-      await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            nameAsBilled: 'Minimal Actor',
-            role: 'Minimal Role',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-
-      const oldPeople = await testDb.select().from(schema.people);
-      expect(oldPeople).toHaveLength(1);
-
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            nameAsBilled: 'Minimal Actor',
-            role: 'Minimal Role',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-
-      const newPeople = await testDb.select().from(schema.people);
-      // The same name without a personId is a new person, not a match to the old one
-      expect(result.castList[0].personId).not.toBe(oldPeople[0].id);
-      expect(newPeople.map((p) => p.id)).toEqual([result.castList[0].personId]);
-    });
-  });
-
-  describe('starting with cast, updating existing cast credits', () => {
-    let initialCredits: CompletePerformance['castList'];
-
-    beforeEach(async () => {
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            nameAsBilled: 'Actor One',
-            role: 'Role A',
-            bio: 'Original bio',
-            isUnderstudy: false,
-            performed: true,
-            headshotUrl: 'http://example.com/1.jpg',
-          },
-          {
-            nameAsBilled: 'Actor Two',
-            role: 'Role B',
-            bio: 'Original bio 2',
+            nameAsBilled: 'Sam Smith',
+            role: 'Ghost',
             isUnderstudy: true,
             performed: false,
-            headshotUrl: 'http://example.com/2.jpg',
           },
-        ],
-      });
-      initialCredits = result.castList;
-    });
-
-    it('should update existing credit when id is provided', async () => {
-      const creditToUpdate = initialCredits[0];
-
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            id: creditToUpdate.id,
-            nameAsBilled: 'Actor One Updated',
-            role: 'Role A Updated',
-            bio: 'Updated bio',
-            isUnderstudy: true,
-            performed: false,
-            headshotUrl: 'http://example.com/updated.jpg',
-          },
-          {
-            nameAsBilled: 'Actor Three',
-            role: 'Role C',
-            isUnderstudy: false,
-            performed: null,
-          },
+          toRole('Jane Doe', 'Hamlet'),
+          toRole('Sam Smith', 'Gravedigger'),
         ],
       });
 
-      expect(result.castList.map((c) => c.nameAsBilled)).toEqual([
-        'Actor One Updated',
-        'Actor Three',
+      const [jane, sam] = result.castMembers;
+      expect(jane).toMatchObject({
+        nameAsBilled: 'Jane Doe',
+        headshotUrl: 'jane.jpg',
+        bio: 'Jane bio',
+      });
+      expect(sam).toMatchObject({
+        nameAsBilled: 'Sam Smith',
+        headshotUrl: null,
+        bio: null,
+      });
+      expect(
+        result.castList.map((c) => [c.castMemberId, c.role, c.isUnderstudy]),
+      ).toEqual([
+        [sam.id, 'Ghost', true],
+        [jane.id, 'Hamlet', false],
+        [sam.id, 'Gravedigger', false],
       ]);
-      // Actor Two was omitted from the new list, so their credit is removed
-      expect(result.castList.map((c) => c.id)).not.toContain(
-        initialCredits[1].id,
+      expect(await PerformanceService.getPerformanceById(performanceId)).toEqual(
+        result,
       );
-      const updated = result.castList.find((c) => c.id === creditToUpdate.id);
-      assert(updated);
-      expect(updated.nameAsBilled).toBe('Actor One Updated');
-      expect(updated.role).toBe('Role A Updated');
-      expect(updated.bio).toBe('Updated bio');
-      expect(updated.isUnderstudy).toBe(true);
-      expect(updated.performed).toBe(false);
-      expect(updated.headshotUrl).toBe('http://example.com/updated.jpg');
     });
 
-    it('should generate new personId when updating without providing personId', async () => {
-      const creditToUpdate = initialCredits[0];
-      const originalPersonId = creditToUpdate.personId;
-
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            id: creditToUpdate.id,
-            nameAsBilled: 'Actor One Updated',
-            role: 'Role A Updated',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
+    it('should create one person per member, named as they were billed', async () => {
+      await CastService.saveCast({
+        performanceId,
+        members: [{ nameAsBilled: 'Jane Doe' }],
+        roles: [toRole('Jane Doe', 'A'), toRole('Jane Doe', 'B')],
       });
-
-      const updated = result.castList.find((c) => c.id === creditToUpdate.id);
-      assert(updated);
-      // Implementation generates new personId when not provided
-      expect(updated.personId).not.toBe(originalPersonId);
-    });
-
-    it('should preserve personId when explicitly provided in update', async () => {
-      const creditToUpdate = initialCredits[0];
-      const originalPersonId = creditToUpdate.personId;
-
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            id: creditToUpdate.id,
-            nameAsBilled: 'Actor One Updated',
-            role: 'Role A Updated',
-            personId: originalPersonId,
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-
-      const updated = result.castList.find((c) => c.id === creditToUpdate.id);
-      assert(updated);
-      // personId is preserved when explicitly provided
-      expect(updated.personId).toBe(originalPersonId);
-    });
-
-    describe('nullable fields (bio, performed, headshotUrl) handling', () => {
-      it('should reset nullable fields to null when explicitly set to null', async () => {
-        const creditToUpdate = initialCredits[0];
-
-        const result = await CastService.setCastList({
-          performanceId: performance.id,
-          castList: [
-            {
-              id: creditToUpdate.id,
-              nameAsBilled: creditToUpdate.nameAsBilled,
-              role: creditToUpdate.role,
-              personId: creditToUpdate.personId,
-              bio: null,
-              performed: null,
-              headshotUrl: null,
-              isUnderstudy: false,
-            },
-          ],
-        });
-
-        const updated = result.castList.find((c) => c.id === creditToUpdate.id);
-        assert(updated);
-        expect(updated.bio).toBeNull();
-        expect(updated.performed).toBeNull();
-        expect(updated.headshotUrl).toBeNull();
-      });
-
-      it('should keep existing nullable field values when omitted entirely', async () => {
-        const creditToUpdate = initialCredits[0];
-
-        const result = await CastService.setCastList({
-          performanceId: performance.id,
-          castList: [
-            {
-              id: creditToUpdate.id,
-              nameAsBilled: creditToUpdate.nameAsBilled,
-              role: creditToUpdate.role,
-              personId: creditToUpdate.personId,
-              isUnderstudy: false,
-              performed: true,
-              // bio and headshotUrl are omitted entirely
-            },
-          ],
-        });
-
-        const updated = result.castList.find((c) => c.id === creditToUpdate.id);
-        assert(updated);
-        // Should preserve original values
-        expect(updated.bio).toBe('Original bio');
-        expect(updated.performed).toBe(true);
-        expect(updated.headshotUrl).toBe('http://example.com/1.jpg');
-      });
-
-      it('should handle partial explicit null (some null, some omitted)', async () => {
-        const creditToUpdate = initialCredits[0];
-
-        const result = await CastService.setCastList({
-          performanceId: performance.id,
-          castList: [
-            {
-              id: creditToUpdate.id,
-              nameAsBilled: creditToUpdate.nameAsBilled,
-              role: creditToUpdate.role,
-              personId: creditToUpdate.personId,
-              bio: null, // explicitly null
-              performed: true, // explicitly keep same value
-              // headshotUrl omitted
-              isUnderstudy: false,
-            },
-          ],
-        });
-
-        const updated = result.castList.find((c) => c.id === creditToUpdate.id);
-        assert(updated);
-        expect(updated.bio).toBeNull(); // reset to null
-        expect(updated.performed).toBe(true); // kept explicitly
-        expect(updated.headshotUrl).toBe('http://example.com/1.jpg'); // preserved (omitted)
-      });
-    });
-  });
-
-  describe('starting with cast, removing all cast (empty array)', () => {
-    it('should delete all cast credits and return empty castList', async () => {
-      await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            nameAsBilled: 'New Actor 1',
-            role: 'New Role 1',
-            isUnderstudy: false,
-            performed: null,
-          },
-          {
-            nameAsBilled: 'New Actor 2',
-            role: 'New Role 2',
-            isUnderstudy: false,
-            performed: null,
-          },
-          {
-            nameAsBilled: 'New Actor 3',
-            role: 'New Role 3',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [],
-      });
-
-      expect(result.castList).toEqual([]);
-
-      const credits = await testDb
-        .select()
-        .from(schema.castCredits)
-        .where(eq(schema.castCredits.performanceId, performance.id));
-      expect(credits).toHaveLength(0);
-    });
-
-    it('should delete people left without credits when removing all cast', async () => {
-      await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            nameAsBilled: 'Actor',
-            role: 'Role',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-
-      const peopleBefore = await testDb.select().from(schema.people);
-      expect(peopleBefore.length).toBeGreaterThan(0);
-
-      await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [],
-      });
-
-      const peopleAfter = await testDb.select().from(schema.people);
-      expect(peopleAfter).toHaveLength(0);
-    });
-  });
-
-  describe('starting with no cast, ending with no cast', () => {
-    it('should handle empty cast list on performance with no existing cast', async () => {
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [],
-      });
-
-      expect(result.castList).toEqual([]);
-
-      const credits = await testDb
-        .select()
-        .from(schema.castCredits)
-        .where(eq(schema.castCredits.performanceId, performance.id));
-      expect(credits).toHaveLength(0);
-    });
-  });
-
-  describe('reordering cast (billing order changes)', () => {
-    let initialCredits: CompletePerformance['castList'];
-
-    beforeEach(async () => {
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            nameAsBilled: 'First',
-            role: 'Role 1',
-            isUnderstudy: false,
-            performed: null,
-          },
-          {
-            nameAsBilled: 'Second',
-            role: 'Role 2',
-            isUnderstudy: false,
-            performed: null,
-          },
-          {
-            nameAsBilled: 'Third',
-            role: 'Role 3',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-      initialCredits = result.castList;
-    });
-
-    it('should reorder existing credits based on new array order', async () => {
-      // Reorder: Third, First, Second
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            id: initialCredits[2].id,
-            nameAsBilled: 'Third',
-            role: 'Role 3',
-            isUnderstudy: false,
-            performed: null,
-          },
-          {
-            id: initialCredits[0].id,
-            nameAsBilled: 'First',
-            role: 'Role 1',
-            isUnderstudy: false,
-            performed: null,
-          },
-          {
-            id: initialCredits[1].id,
-            nameAsBilled: 'Second',
-            role: 'Role 2',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-
-      expect(result.castList.map((c) => c.nameAsBilled)).toEqual([
-        'Third',
-        'First',
-        'Second',
-      ]);
-    });
-
-    it('should update billingOrder in database', async () => {
-      await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            id: initialCredits[2].id,
-            nameAsBilled: 'Third',
-            role: 'Role 3',
-            isUnderstudy: false,
-            performed: null,
-          },
-          {
-            id: initialCredits[0].id,
-            nameAsBilled: 'First',
-            role: 'Role 1',
-            isUnderstudy: false,
-            performed: null,
-          },
-          {
-            id: initialCredits[1].id,
-            nameAsBilled: 'Second',
-            role: 'Role 2',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-
-      const credits = await testDb
-        .select({
-          nameAsBilled: schema.castCredits.nameAsBilled,
-          billingOrder: schema.castCredits.billingOrder,
-        })
-        .from(schema.castCredits)
-        .where(eq(schema.castCredits.performanceId, performance.id))
-        .orderBy(schema.castCredits.billingOrder);
-
-      expect(credits.map((c) => c.nameAsBilled)).toEqual([
-        'Third',
-        'First',
-        'Second',
-      ]);
-      expect(credits.map((c) => c.billingOrder)).toEqual([0, 1, 2]);
-    });
-  });
-
-  describe('not editing unchanged rows (setWhere clause)', () => {
-    let initialCredits: CompletePerformance['castList'];
-
-    beforeEach(async () => {
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            nameAsBilled: 'Unchanged Actor',
-            role: 'Unchanged Role',
-            bio: 'Bio',
-            isUnderstudy: false,
-            performed: true,
-            headshotUrl: 'http://example.com/unchanged.jpg',
-          },
-          {
-            nameAsBilled: 'Changed Actor',
-            role: 'Changed Role',
-            bio: 'Bio',
-            isUnderstudy: false,
-            performed: true,
-            headshotUrl: 'http://example.com/changed.jpg',
-          },
-        ],
-      });
-      initialCredits = result.castList;
-    });
-
-    it('should not update unchanged row (xmin should not change)', async () => {
-      const unchangedCredit = initialCredits[0];
-      const changedCredit = initialCredits[1];
-
-      // Get initial xmin (transaction ID) - changes on UPDATE
-      const before = await testDb
-        .select({
-          id: schema.castCredits.id,
-          xmin: sql<number>`xmin`.as('xmin'),
-        })
-        .from(schema.castCredits)
-        .where(eq(schema.castCredits.performanceId, performance.id));
-
-      // Update only the second credit, keep first identical
-      await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            id: unchangedCredit.id,
-            nameAsBilled: unchangedCredit.nameAsBilled,
-            role: unchangedCredit.role,
-            personId: unchangedCredit.personId,
-            bio: unchangedCredit.bio,
-            isUnderstudy: unchangedCredit.isUnderstudy,
-            performed: unchangedCredit.performed,
-            headshotUrl: unchangedCredit.headshotUrl,
-          },
-          {
-            id: changedCredit.id,
-            nameAsBilled: 'Changed Actor Updated',
-            role: 'Changed Role Updated',
-            bio: 'Bio Updated',
-            isUnderstudy: true,
-            performed: false,
-            headshotUrl: 'http://example.com/changed-updated.jpg',
-          },
-        ],
-      });
-
-      const after = await testDb
-        .select({
-          id: schema.castCredits.id,
-          xmin: sql<number>`xmin`.as('xmin'),
-        })
-        .from(schema.castCredits)
-        .where(eq(schema.castCredits.performanceId, performance.id));
-
-      const unchangedAfter = after.find((c) => c.id === unchangedCredit.id);
-      const unchangedBefore = before.find((c) => c.id === unchangedCredit.id);
-      assert(unchangedAfter);
-      assert(unchangedBefore);
-      // xmin should be the same (no UPDATE happened for unchanged row due to setWhere clause)
-      expect(unchangedAfter.xmin).toBe(unchangedBefore.xmin);
-    });
-
-    it('should update changed row (xmin should change)', async () => {
-      const changedCredit = initialCredits[1];
-
-      const before = await testDb
-        .select({
-          id: schema.castCredits.id,
-          xmin: sql<number>`xmin`.as('xmin'),
-        })
-        .from(schema.castCredits)
-        .where(eq(schema.castCredits.performanceId, performance.id));
-
-      await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            id: initialCredits[0].id,
-            nameAsBilled: 'Unchanged Actor',
-            role: 'Unchanged Role',
-            bio: 'Bio',
-            isUnderstudy: false,
-            performed: true,
-            headshotUrl: 'http://example.com/unchanged.jpg',
-          },
-          {
-            id: changedCredit.id,
-            nameAsBilled: 'Changed Actor Updated',
-            role: 'Changed Role Updated',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-
-      const after = await testDb
-        .select({
-          id: schema.castCredits.id,
-          xmin: sql<number>`xmin`.as('xmin'),
-        })
-        .from(schema.castCredits)
-        .where(eq(schema.castCredits.performanceId, performance.id));
-
-      const changedAfter = after.find((c) => c.id === changedCredit.id);
-      const changedBefore = before.find((c) => c.id === changedCredit.id);
-      assert(changedAfter);
-      assert(changedBefore);
-      // xmin should be different (UPDATE happened for changed row)
-      expect(changedAfter.xmin).not.toBe(changedBefore.xmin);
-    });
-  });
-
-  describe('error cases', () => {
-    it('should throw NotFoundError for non-existent performance', async () => {
-      await expect(
-        CastService.setCastList({
-          performanceId: 'non-existent-id',
-          castList: [
-            {
-              nameAsBilled: 'Actor',
-              role: 'Role',
-              isUnderstudy: false,
-              performed: null,
-            },
-          ],
-        }),
-      ).rejects.toMatchObject({
-        name: 'NotFoundError',
-        message: 'Performance not found',
-        data: { id: 'non-existent-id' },
-      });
-    });
-
-    it('should throw NotFoundError for non-existent credit id', async () => {
-      await expect(
-        CastService.setCastList({
-          performanceId: performance.id,
-          castList: [
-            {
-              id: 'non-existent-id',
-              nameAsBilled: 'Actor',
-              role: 'Role',
-              isUnderstudy: false,
-              performed: null,
-            },
-          ],
-        }),
-      ).rejects.toBeInstanceOf(NotFoundError);
-    });
-
-    it('should throw NotFoundError for credit id from different performance', async () => {
-      const otherPerf = await PerformanceService.createPerformance({
-        name: 'Other Show',
-        city: 'NYC',
-        state: 'NY',
-        country: 'USA',
-        datePerformed: '2024-02-01',
-        seenBy: [],
-      });
-      const otherResult = await CastService.setCastList({
-        performanceId: otherPerf.id,
-        castList: [
-          {
-            nameAsBilled: 'Other Actor',
-            role: 'Role',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-      const otherCreditId = otherResult.castList[0].id;
-
-      await expect(
-        CastService.setCastList({
-          performanceId: performance.id,
-          castList: [
-            {
-              id: otherCreditId,
-              nameAsBilled: 'Fake',
-              role: 'Role',
-              isUnderstudy: false,
-              performed: null,
-            },
-          ],
-        }),
-      ).rejects.toBeInstanceOf(NotFoundError);
-    });
-  });
-
-  describe('linking credits to people', () => {
-    const newCredit = {
-      nameAsBilled: 'Actor',
-      role: 'Role',
-      isUnderstudy: false,
-      performed: null,
-    };
-
-    it('should link a new credit to an existing person without creating another', async () => {
-      const first = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [newCredit],
-      });
-      const personId = first.castList[0].personId;
-
-      const otherPerf = await PerformanceService.createPerformance({
-        name: 'Other Show',
-        city: 'NYC',
-        state: 'NY',
-        country: 'USA',
-        datePerformed: '2024-02-01',
-        seenBy: [],
-      });
-      const second = await CastService.setCastList({
-        performanceId: otherPerf.id,
-        castList: [{ ...newCredit, nameAsBilled: 'Actor Jr.', personId }],
-      });
-
-      expect(second.castList).toHaveLength(1);
-      expect(second.castList[0].personId).toBe(personId);
-      expect(second.castList[0].nameAsBilled).toBe('Actor Jr.');
 
       const people = await testDb.select().from(schema.people);
-      expect(people).toHaveLength(1);
-      // Being billed under a different name does not rename the person
-      expect(people[0].canonicalName).toBe('Actor');
+      expect(people.map((p) => p.canonicalName)).toEqual(['Jane Doe']);
     });
 
-    it('should throw NotFoundError for non-existent personId', async () => {
-      await expect(
-        CastService.setCastList({
-          performanceId: performance.id,
-          castList: [{ ...newCredit, personId: 'non-existent-id' }],
-        }),
-      ).rejects.toBeInstanceOf(NotFoundError);
+    it('should save members without roles', async () => {
+      const result = await CastService.saveCast({
+        performanceId,
+        members: [{ nameAsBilled: 'Jane Doe' }],
+        roles: [],
+      });
+
+      expect(getNames(result.castMembers)).toEqual(['Jane Doe']);
+      expect(result.castList).toEqual([]);
+      expect(await getPersonIds()).toEqual([result.castMembers[0].personId]);
+    });
+
+    it('should match roles to members ignoring case and extra spaces', async () => {
+      const result = await CastService.saveCast({
+        performanceId,
+        members: [{ nameAsBilled: 'Jane Doe' }],
+        roles: [toRole(' jane  DOE ')],
+      });
+
+      expect(getNames(result.castList)).toEqual(['Jane Doe']);
+    });
+
+    it('should accept an empty cast', async () => {
+      const result = await CastService.saveCast({
+        performanceId,
+        members: [],
+        roles: [],
+      });
+      expect(result.castMembers).toEqual([]);
+      expect(result.castList).toEqual([]);
     });
   });
 
-  describe('deleting people without credits', () => {
-    const newCredit = {
-      nameAsBilled: 'Actor',
-      role: 'Role',
-      isUnderstudy: false,
-      performed: null,
-    };
+  describe('editing an existing cast', () => {
+    let initial: CompletePerformance;
 
-    async function getPersonIds() {
-      const people = await testDb
-        .select({ id: schema.people.id })
-        .from(schema.people);
-      return people.map((p) => p.id);
-    }
-
-    it('should keep a person until their last credit in any performance is removed', async () => {
-      const first = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [newCredit],
+    beforeEach(async () => {
+      initial = await CastService.saveCast({
+        performanceId,
+        members: [
+          { nameAsBilled: 'Actor A', headshotUrl: 'a.jpg', bio: 'Bio A' },
+          { nameAsBilled: 'Actor B', headshotUrl: 'b.jpg', bio: 'Bio B' },
+        ],
+        roles: [
+          toRole('Actor A', 'Role 1'),
+          toRole('Actor B', 'Role 2'),
+          toRole('Actor A', 'Role 3'),
+        ],
       });
-      const personId = first.castList[0].personId;
+    });
 
-      const otherPerf = await PerformanceService.createPerformance({
-        name: 'Other Show',
-        city: 'NYC',
-        state: 'NY',
-        country: 'USA',
-        datePerformed: '2024-02-01',
-        seenBy: [],
-      });
-      await CastService.setCastList({
-        performanceId: otherPerf.id,
-        castList: [{ ...newCredit, personId }],
+    it('should keep ids and people when updating', async () => {
+      const [memberA, memberB] = initial.castMembers;
+      const result = await CastService.saveCast({
+        performanceId,
+        members: [{ id: memberA.id, nameAsBilled: 'Renamed' }, memberB],
+        roles: [
+          { ...toRole('Renamed', 'New role'), id: initial.castList[0].id },
+          ...initial.castList.slice(1, 2),
+        ],
       });
 
-      await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [],
+      expect(result.castMembers[0]).toEqual({
+        ...memberA,
+        nameAsBilled: 'Renamed',
       });
-      expect(await getPersonIds()).toEqual([personId]);
+      expect(result.castList.map((c) => [c.id, c.role])).toEqual([
+        [initial.castList[0].id, 'New role'],
+        [initial.castList[1].id, 'Role 2'],
+      ]);
+      expect(await getPersonIds()).toEqual(
+        [memberA.personId, memberB.personId].sort(),
+      );
+    });
 
-      await CastService.setCastList({
-        performanceId: otherPerf.id,
-        castList: [],
+    it('should keep an omitted headshot and bio, and remove null ones', async () => {
+      const [memberA, memberB] = initial.castMembers;
+      const result = await CastService.saveCast({
+        performanceId,
+        members: [
+          { id: memberA.id, nameAsBilled: 'Actor A', bio: null },
+          { id: memberB.id, nameAsBilled: 'Actor B', headshotUrl: null },
+        ],
+        roles: [],
       });
+
+      expect(
+        result.castMembers.map(({ headshotUrl, bio }) => [headshotUrl, bio]),
+      ).toEqual([
+        ['a.jpg', null],
+        [null, 'Bio B'],
+      ]);
+    });
+
+    it('should reorder members and roles', async () => {
+      const payload = toPayload(initial);
+      const result = await CastService.saveCast({
+        performanceId,
+        members: payload.members.toReversed(),
+        roles: payload.roles.toReversed(),
+      });
+
+      expect(result.castMembers).toEqual(initial.castMembers.toReversed());
+      expect(result.castList).toEqual(initial.castList.toReversed());
+    });
+
+    it('should let two members swap names', async () => {
+      const [memberA, memberB] = initial.castMembers;
+      const result = await CastService.saveCast({
+        performanceId,
+        members: [
+          { id: memberA.id, nameAsBilled: 'Actor B' },
+          { id: memberB.id, nameAsBilled: 'Actor A' },
+        ],
+        roles: [],
+      });
+
+      expect(result.castMembers).toEqual([
+        { ...memberA, nameAsBilled: 'Actor B' },
+        { ...memberB, nameAsBilled: 'Actor A' },
+      ]);
+    });
+
+    it('should remove a member with their roles and person', async () => {
+      const [memberA] = initial.castMembers;
+      const result = await CastService.saveCast({
+        performanceId,
+        members: [memberA],
+        roles: [initial.castList[0], initial.castList[2]],
+      });
+
+      expect(result.castMembers).toEqual([memberA]);
+      expect(result.castList.map((c) => c.role)).toEqual(['Role 1', 'Role 3']);
+      expect(await getPersonIds()).toEqual([memberA.personId]);
+    });
+
+    it('should move a role from a member removed in the same save', async () => {
+      const [memberA] = initial.castMembers;
+      const result = await CastService.saveCast({
+        performanceId,
+        members: [memberA],
+        roles: [{ ...initial.castList[1], nameAsBilled: 'Actor A' }],
+      });
+
+      expect(result.castList).toHaveLength(1);
+      expect(result.castList[0]).toMatchObject({
+        id: initial.castList[1].id,
+        castMemberId: memberA.id,
+        role: 'Role 2',
+      });
+    });
+
+    it('should let a new member take the name of a removed one', async () => {
+      const result = await CastService.saveCast({
+        performanceId,
+        members: [{ nameAsBilled: 'Actor A' }],
+        roles: [],
+      });
+
+      expect(getNames(result.castMembers)).toEqual(['Actor A']);
+      expect(result.castMembers[0].id).not.toBe(initial.castMembers[0].id);
+    });
+
+    it('should remove everything when given an empty cast', async () => {
+      const result = await CastService.saveCast({
+        performanceId,
+        members: [],
+        roles: [],
+      });
+
+      expect(result.castMembers).toEqual([]);
+      expect(result.castList).toEqual([]);
+      expect(await testDb.select().from(schema.castCredits)).toEqual([]);
       expect(await getPersonIds()).toEqual([]);
     });
 
-    it('should keep a person who still has another role in the same performance', async () => {
-      const first = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [{ ...newCredit, role: 'Role A' }],
-      });
-      const [creditA] = first.castList;
-      const both = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          creditA,
-          { ...newCredit, role: 'Role B', personId: creditA.personId },
-        ],
-      });
-      expect(both.castList).toHaveLength(2);
+    it('should only write rows that changed', async () => {
+      // Postgres sets a row's xmin whenever it's written
+      const getVersions = async () => {
+        const members = await testDb
+          .select({ id: schema.castMembers.id, xmin: sql<string>`xmin` })
+          .from(schema.castMembers);
+        const credits = await testDb
+          .select({ id: schema.castCredits.id, xmin: sql<string>`xmin` })
+          .from(schema.castCredits);
+        return {
+          members: new Map(members.map((m) => [m.id, m.xmin])),
+          credits: new Map(credits.map((c) => [c.id, c.xmin])),
+        };
+      };
+      const before = await getVersions();
+      const { members, roles } = toPayload(initial);
 
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [creditA],
-      });
-
-      expect(result.castList).toEqual([creditA]);
-      expect(await getPersonIds()).toEqual([creditA.personId]);
-    });
-
-    it('should delete a person when their last credit is reassigned to someone else', async () => {
-      const initial = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          { ...newCredit, nameAsBilled: 'Actor A' },
-          { ...newCredit, nameAsBilled: 'Actor B' },
-        ],
-      });
-      const [creditA, creditB] = initial.castList;
-
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [creditA, { ...creditB, personId: creditA.personId }],
+      await CastService.saveCast({
+        performanceId,
+        members: [members[0], { ...members[1], bio: 'New bio' }],
+        roles: [roles[0], { ...roles[1], performed: true }, roles[2]],
       });
 
-      // Both credits remain, so only the change of person can orphan Actor B
-      expect(result.castList.map((c) => c.id)).toEqual([
-        creditA.id,
-        creditB.id,
+      const after = await getVersions();
+      const isSame = (type: 'members' | 'credits', id: string) =>
+        before[type].get(id) === after[type].get(id);
+      expect(members.map((m) => isSame('members', m.id))).toEqual([true, false]);
+      expect(roles.map((r) => isSame('credits', r.id))).toEqual([
+        true,
+        false,
+        true,
       ]);
-      expect(await getPersonIds()).toEqual([creditA.personId]);
+    });
+
+    it('should change nothing when a write fails', async () => {
+      const [memberA, memberB] = initial.castMembers;
+      // The duplicate person is only caught by the database, partway through the save
+      await expect(
+        CastService.saveCast({
+          performanceId,
+          members: [
+            { ...memberA, nameAsBilled: 'Renamed' },
+            { ...memberB, personId: memberA.personId },
+          ],
+          roles: [],
+        }),
+      ).rejects.toBeInstanceOf(DuplicateResourceError);
+
+      expect(await PerformanceService.getPerformanceById(performanceId)).toEqual(
+        initial,
+      );
     });
   });
 
-  describe('isolation between performances', () => {
-    let otherPerformanceId: string;
-    let initialCredits: CompletePerformance['castList'];
-    let otherCredits: CompletePerformance['castList'];
-
-    beforeEach(async () => {
-      const castList = ['Actor One', 'Actor Two'].map((nameAsBilled) => ({
-        nameAsBilled,
-        role: 'Role',
-        isUnderstudy: false,
-        performed: null,
-      }));
-
-      const otherPerf = await PerformanceService.createPerformance({
-        name: 'Other Show',
-        city: 'NYC',
-        state: 'NY',
-        country: 'USA',
-        datePerformed: '2024-02-01',
-        seenBy: [],
+  describe('people in several performances', () => {
+    it('should link a new member to an existing person without renaming them', async () => {
+      const first = await CastService.saveCast({
+        performanceId,
+        ...toCast('Jane Doe'),
       });
-      otherPerformanceId = otherPerf.id;
+      const { personId } = first.castMembers[0];
+      const other = await addShow('Macbeth');
 
-      const initial = await CastService.setCastList({
-        performanceId: performance.id,
-        castList,
+      const second = await CastService.saveCast({
+        performanceId: other.id,
+        members: [{ nameAsBilled: 'Jane D. Smith', personId }],
+        roles: [],
       });
-      initialCredits = initial.castList;
 
-      const other = await CastService.setCastList({
-        performanceId: otherPerformanceId,
-        castList,
-      });
-      otherCredits = other.castList;
+      expect(second.castMembers[0].personId).toBe(personId);
+      const people = await testDb.select().from(schema.people);
+      expect(people.map((p) => p.canonicalName)).toEqual(['Jane Doe']);
     });
 
-    it('should not affect another performance when removing some credits', async () => {
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [initialCredits[0]],
+    it('should not link people just because their names match', async () => {
+      const other = await addShow('Macbeth');
+      await CastService.saveCast({ performanceId, ...toCast('Jane Doe') });
+      await CastService.saveCast({
+        performanceId: other.id,
+        ...toCast('Jane Doe'),
       });
-      expect(result.castList).toEqual([initialCredits[0]]);
 
-      const other =
-        await PerformanceService.getPerformanceById(otherPerformanceId);
-      expect(other.castList).toEqual(otherCredits);
+      expect(await getPersonIds()).toHaveLength(2);
     });
 
-    it('should not affect another performance when removing all credits', async () => {
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [],
+    it('should keep a person until they are removed from their last performance', async () => {
+      const first = await CastService.saveCast({
+        performanceId,
+        ...toCast('Jane Doe'),
       });
-      expect(result.castList).toEqual([]);
+      const { personId } = first.castMembers[0];
+      const other = await addShow('Macbeth');
+      await CastService.saveCast({
+        performanceId: other.id,
+        members: [{ nameAsBilled: 'Jane Doe', personId }],
+        roles: [],
+      });
 
-      const other =
-        await PerformanceService.getPerformanceById(otherPerformanceId);
-      expect(other.castList).toEqual(otherCredits);
+      const empty = { members: [], roles: [] };
+      await CastService.saveCast({ performanceId, ...empty });
+      expect(await getPersonIds()).toEqual([personId]);
+
+      await CastService.saveCast({ performanceId: other.id, ...empty });
+      expect(await getPersonIds()).toEqual([]);
+    });
+
+    it('should not affect the cast of another performance', async () => {
+      const other = await addShow('Macbeth');
+      const otherCast = await CastService.saveCast({
+        performanceId: other.id,
+        ...toCast('Actor A', 'Actor B'),
+      });
+      await CastService.saveCast({
+        performanceId,
+        ...toCast('Actor A', 'Actor B'),
+      });
+      await CastService.saveCast({ performanceId, members: [], roles: [] });
+
+      expect(await PerformanceService.getPerformanceById(other.id)).toEqual(
+        otherCast,
+      );
     });
   });
 
-  describe('payload validation', () => {
-    const validCredit = {
-      nameAsBilled: 'Actor',
-      role: 'Role',
-      isUnderstudy: false,
-      performed: null,
-    };
-
-    it.each(['nameAsBilled', 'role'])(
-      'should reject a credit with an empty %s',
-      async (field) => {
-        await expect(
-          CastService.setCastList({
-            performanceId: performance.id,
-            castList: [{ ...validCredit, [field]: '' }],
-          }),
-        ).rejects.toBeInstanceOf(ZodError);
-      },
-    );
-
-    it.each(['nameAsBilled', 'role'])(
-      'should reject a credit with a whitespace-only %s',
-      async (field) => {
-        await expect(
-          CastService.setCastList({
-            performanceId: performance.id,
-            castList: [{ ...validCredit, [field]: '   ' }],
-          }),
-        ).rejects.toBeInstanceOf(ZodError);
-      },
-    );
-
-    it('should reject a credit id that appears more than once', async () => {
-      const initial = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [validCredit],
+  describe('errors', () => {
+    it('should throw NotFoundError for a non-existent performance', async () => {
+      await expect(
+        CastService.saveCast({ performanceId: 'missing', ...toCast('A') }),
+      ).rejects.toMatchObject({
+        name: 'NotFoundError',
+        message: 'Performance not found',
+        data: { id: 'missing' },
       });
-      const credit = initial.castList[0];
+    });
+
+    it('should throw NotFoundError for a non-existent person', async () => {
+      await expect(
+        CastService.saveCast({
+          performanceId,
+          members: [{ nameAsBilled: 'A', personId: 'missing' }],
+          roles: [],
+        }),
+      ).rejects.toMatchObject({
+        name: 'NotFoundError',
+        data: { ids: ['missing'] },
+      });
+    });
+
+    it('should throw NotFoundError for ids from another performance', async () => {
+      const other = await addShow('Macbeth');
+      const { castMembers, castList } = await CastService.saveCast({
+        performanceId: other.id,
+        ...toCast('A'),
+      });
 
       await expect(
-        CastService.setCastList({
-          performanceId: performance.id,
-          castList: [credit, credit],
+        CastService.saveCast({ performanceId, members: castMembers, roles: [] }),
+      ).rejects.toMatchObject({ message: expect.stringMatching(/member/) });
+      await expect(
+        CastService.saveCast({
+          performanceId,
+          members: [{ nameAsBilled: 'A' }],
+          roles: castList,
+        }),
+      ).rejects.toMatchObject({ message: expect.stringMatching(/credit/) });
+    });
+
+    it('should point to the fields that are invalid', () => {
+      const result = ZSaveCastPayload.safeParse({
+        performanceId,
+        members: [
+          { nameAsBilled: 'Jane Doe' },
+          { nameAsBilled: ' ' },
+          { nameAsBilled: 'jane  doe' },
+        ],
+        roles: [toRole('Jane Doe', ' '), toRole('Nobody'), toRole('')],
+      });
+
+      assert(result.error);
+      expect(
+        result.error.issues.map((issue) => issue.path.join('.')).sort(),
+      ).toEqual([
+        'members.1.nameAsBilled',
+        'members.2.nameAsBilled',
+        'roles.0.role',
+        'roles.1.nameAsBilled',
+        'roles.2.nameAsBilled',
+      ]);
+    });
+
+    it('should reject an id that appears more than once', async () => {
+      const initial = await CastService.saveCast({
+        performanceId,
+        ...toCast('A'),
+      });
+      const { members, roles } = toPayload(initial);
+
+      await expect(
+        CastService.saveCast({
+          performanceId,
+          members: [...members, { ...members[0], nameAsBilled: 'B' }],
+          roles,
+        }),
+      ).rejects.toBeInstanceOf(ZodError);
+      await expect(
+        CastService.saveCast({
+          performanceId,
+          members,
+          roles: [...roles, ...roles],
         }),
       ).rejects.toBeInstanceOf(ZodError);
     });
   });
+});
 
-  describe('atomicity', () => {
-    it('should leave cast and people unchanged when a write fails', async () => {
-      const initial = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            nameAsBilled: 'Original Actor',
-            role: 'Role',
-            isUnderstudy: false,
-            performed: null,
-          },
+describe('Cast Service - imports', () => {
+  let performanceId: string;
+
+  beforeEach(async () => {
+    performanceId = (await addShow()).id;
+  });
+
+  const getShow = () => PerformanceService.getPerformanceById(performanceId);
+
+  async function importMembers(
+    members: ImportCastMembersPayload['members'],
+  ): Promise<CompletePerformance> {
+    const result = await CastService.importCastMembers({
+      performanceId,
+      members,
+    });
+    assert(result.saved);
+    return result.performance;
+  }
+
+  async function importRoles(
+    roles: ImportCastRolesPayload['roles'],
+  ): Promise<CompletePerformance> {
+    const result = await CastService.importCastRoles({ performanceId, roles });
+    assert(result.saved);
+    return result.performance;
+  }
+
+  it('should build the same cast no matter which page is imported first', async () => {
+    const names = [{ nameAsBilled: 'Jane Doe' }, { nameAsBilled: 'Sam Smith' }];
+    const headshots = names.map((name) => ({
+      ...name,
+      headshotUrl: `${name.nameAsBilled}.jpg`,
+    }));
+    const bios = names.map((name) => ({
+      ...name,
+      bio: `${name.nameAsBilled} bio`,
+    }));
+    const roles = [toRole('Sam Smith', 'Ghost'), toRole('Jane Doe', 'Hamlet')];
+    const steps = {
+      names: () => importMembers(names),
+      headshots: () => importMembers(headshots),
+      bios: () => importMembers(bios),
+      roles: () => importRoles(roles),
+    };
+
+    for (const order of [
+      ['names', 'headshots', 'roles', 'bios'],
+      ['headshots', 'roles', 'bios'],
+      ['roles', 'bios', 'headshots', 'names'],
+      ['bios', 'names', 'roles', 'headshots'],
+    ] as const) {
+      await CastService.saveCast({ performanceId, members: [], roles: [] });
+      for (const step of order) await steps[step]();
+
+      const { castMembers, castList } = await getShow();
+      expect(
+        castMembers
+          .map((m) => [m.nameAsBilled, m.headshotUrl, m.bio])
+          .sort(),
+      ).toEqual([
+        ['Jane Doe', 'Jane Doe.jpg', 'Jane Doe bio'],
+        ['Sam Smith', 'Sam Smith.jpg', 'Sam Smith bio'],
+      ]);
+      expect(castList.map((c) => [c.nameAsBilled, c.role])).toEqual([
+        ['Sam Smith', 'Ghost'],
+        ['Jane Doe', 'Hamlet'],
+      ]);
+    }
+  });
+
+  it('should add each person once when the first import repeats a name', async () => {
+    const result = await importRoles([
+      toRole('Jane Doe', 'Ghost'),
+      toRole('JANE DOE', 'Gravedigger'),
+    ]);
+
+    expect(getNames(result.castMembers)).toEqual(['Jane Doe']);
+    expect(result.castList.map((c) => c.role)).toEqual([
+      'Ghost',
+      'Gravedigger',
+    ]);
+  });
+
+  it('should match names printed differently, and keep the existing name', async () => {
+    const initial = await importMembers([{ nameAsBilled: 'Theo Ramírez' }]);
+    const result = await importMembers([
+      { nameAsBilled: 'THEO RAMIREZ*', bio: 'Theo bio' },
+    ]);
+
+    expect(result.castMembers).toEqual([
+      { ...initial.castMembers[0], bio: 'Theo bio' },
+    ]);
+  });
+
+  describe('names that are not in an existing cast', () => {
+    let initial: CompletePerformance;
+
+    beforeEach(async () => {
+      initial = await importMembers([{ nameAsBilled: 'Robert Roe' }]);
+      initial = await importRoles([toRole('Robert Roe', 'Ghost')]);
+    });
+
+    it('should return them without saving anything', async () => {
+      const members = await CastService.importCastMembers({
+        performanceId,
+        members: [
+          { nameAsBilled: 'Robert Roe', bio: 'Robert bio' },
+          { nameAsBilled: 'The Director', bio: 'Director bio' },
         ],
       });
-      const peopleBefore = await testDb.select().from(schema.people);
+      const roles = await CastService.importCastRoles({
+        performanceId,
+        roles: [toRole('Rob Roe', 'A'), toRole('Rob Roe', 'B')],
+      });
 
-      // The invalid personId is only caught by the foreign key when credits are
-      // inserted, after the new person is created and the old credit is deleted
+      expect(members).toEqual({
+        saved: false,
+        unmatchedNames: ['The Director'],
+      });
+      expect(roles).toEqual({ saved: false, unmatchedNames: ['Rob Roe'] });
+      expect(await getShow()).toEqual(initial);
+    });
+
+    it('should add them after the others once confirmed', async () => {
+      const result = await importMembers([
+        { nameAsBilled: 'New Person', isConfirmedNew: true },
+        { nameAsBilled: 'Robert Roe' },
+      ]);
+
+      expect(getNames(result.castMembers)).toEqual(['Robert Roe', 'New Person']);
+    });
+
+    it('should use the member they were matched to by hand', async () => {
+      const result = await importRoles([
+        {
+          ...toRole('Rob Roe', 'King'),
+          castMemberId: initial.castMembers[0].id,
+        },
+      ]);
+
+      expect(result.castMembers).toEqual(initial.castMembers);
+      expect(result.castList.map((c) => [c.nameAsBilled, c.role])).toEqual([
+        ['Robert Roe', 'King'],
+      ]);
+    });
+
+    it('should throw NotFoundError for a member of another performance', async () => {
+      const other = await addShow('Macbeth');
+      const { castMembers } = await CastService.saveCast({
+        performanceId: other.id,
+        ...toCast('Robert Roe'),
+      });
+
       await expect(
-        CastService.setCastList({
-          performanceId: performance.id,
-          castList: [
-            {
-              nameAsBilled: 'New Actor',
-              role: 'Role',
-              isUnderstudy: false,
-              performed: null,
-            },
-            {
-              nameAsBilled: 'Invalid Person',
-              role: 'Role',
-              personId: 'non-existent-id',
-              isUnderstudy: false,
-              performed: null,
-            },
+        CastService.importCastMembers({
+          performanceId,
+          members: [
+            { nameAsBilled: 'Robert Roe', castMemberId: castMembers[0].id },
           ],
         }),
-      ).rejects.toThrow();
-
-      const after = await PerformanceService.getPerformanceById(performance.id);
-      expect(after.castList).toEqual(initial.castList);
-      const peopleAfter = await testDb.select().from(schema.people);
-      expect(peopleAfter).toEqual(peopleBefore);
+      ).rejects.toBeInstanceOf(NotFoundError);
     });
   });
 
-  describe('complex scenarios', () => {
-    it('should handle mix of new and existing credits with personId references', async () => {
-      // Initial cast with two actors
-      const initial = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            nameAsBilled: 'Actor A',
-            role: 'Role A',
-            isUnderstudy: false,
-            performed: null,
-          },
-          {
-            nameAsBilled: 'Actor B',
-            role: 'Role B',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-      const personIdA = initial.castList[0].personId;
-      const personIdB = initial.castList[1].personId;
-
-      // Update: keep Actor A (with personId), remove Actor B, add new Actor C
-      const result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            id: initial.castList[0].id,
-            nameAsBilled: 'Actor A Updated',
-            role: 'Role A Updated',
-            personId: personIdA,
-            isUnderstudy: false,
-            performed: null,
-          },
-          {
-            nameAsBilled: 'Actor C',
-            role: 'Role C',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-
-      expect(result.castList).toHaveLength(2);
-      expect(result.castList.map((c) => c.nameAsBilled).sort()).toEqual([
-        'Actor A Updated',
-        'Actor C',
-      ]);
-      expect(
-        result.castList.find((c) => c.nameAsBilled === 'Actor A Updated')
-          ?.personId,
-      ).toBe(personIdA);
-
-      // Actor B has no credits left, so their person is deleted
-      const people = await testDb.select().from(schema.people);
-      const personIds = people.map((p) => p.id);
-      expect(personIds).toHaveLength(2);
-      expect(personIds).toContain(personIdA);
-      expect(personIds).not.toContain(personIdB);
+  it('should replace roles without changing members missing from the list', async () => {
+    const initial = await CastService.saveCast({
+      performanceId,
+      members: [
+        { nameAsBilled: 'Jane Doe', headshotUrl: 'jane.jpg', bio: 'Jane bio' },
+        { nameAsBilled: 'Sam Smith', headshotUrl: 'sam.jpg' },
+      ],
+      roles: [toRole('Jane Doe', 'Old 1'), toRole('Sam Smith', 'Old 2')],
     });
 
-    it('should handle multiple updates in sequence correctly', async () => {
-      // First set
-      let result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            nameAsBilled: 'A',
-            role: 'Role A',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-      expect(result.castList).toHaveLength(1);
+    const result = await importRoles([toRole('Sam Smith', 'New')]);
 
-      // Second set - update
-      result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            id: result.castList[0].id,
-            nameAsBilled: 'A Updated',
-            role: 'Role A Updated',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-      expect(result.castList).toHaveLength(1);
-      expect(result.castList[0].nameAsBilled).toBe('A Updated');
+    expect(result.castMembers).toEqual(initial.castMembers);
+    expect(result.castList.map((c) => c.role)).toEqual(['New']);
+  });
 
-      // Third set - add another
-      result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [
-          {
-            id: result.castList[0].id,
-            nameAsBilled: 'A Updated',
-            role: 'Role A Updated',
-            isUnderstudy: false,
-            performed: null,
-          },
-          {
-            nameAsBilled: 'B',
-            role: 'Role B',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-      expect(result.castList).toHaveLength(2);
-
-      // Fourth set - remove all
-      result = await CastService.setCastList({
-        performanceId: performance.id,
-        castList: [],
-      });
-      expect(result.castList).toEqual([]);
-    });
-
-    it('should return complete performance with seenBy and castList', async () => {
-      const perfWithSeen = await PerformanceService.createPerformance({
-        name: 'Show with Seen',
-        city: 'NYC',
-        state: 'NY',
-        country: 'USA',
-        datePerformed: '2024-03-01',
-        seenBy: [user1.id],
-      });
-
-      await CastService.setCastList({
-        performanceId: perfWithSeen.id,
-        castList: [
-          {
-            nameAsBilled: 'Actor',
-            role: 'Role',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-
-      const result = await CastService.setCastList({
-        performanceId: perfWithSeen.id,
-        castList: [
-          {
-            nameAsBilled: 'Actor',
-            role: 'Role',
-            isUnderstudy: false,
-            performed: null,
-          },
-        ],
-      });
-
-      expect(result.id).toBe(perfWithSeen.id);
-      expect(result.name).toBe('Show with Seen');
-      expect(result.seenBy).toHaveLength(1);
-      expect(result.castList).toHaveLength(1);
-    });
+  it('should throw NotFoundError for a non-existent performance', async () => {
+    const missing = { performanceId: 'missing' };
+    await expect(
+      CastService.importCastMembers({ ...missing, members: [] }),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    await expect(
+      CastService.importCastRoles({ ...missing, roles: [] }),
+    ).rejects.toBeInstanceOf(NotFoundError);
   });
 });
 
@@ -1324,19 +713,25 @@ describe('Cast Service - getPerformerById', () => {
 
   async function addPerformance(
     overrides: Parameters<typeof createTestPerformance>[0],
-    credits: Parameters<typeof createTestCastCredit>[2][],
+    credits: Parameters<typeof createTestCastCredit>[1][] = [{}],
+    memberOverrides: Parameters<typeof createTestCastMember>[2] = {},
     personId = person.id,
   ) {
     const performance = createTestPerformance(overrides);
     await testDb.insert(schema.performances).values(performance);
-    await testDb.insert(schema.castCredits).values(
-      credits.map((credit, billingOrder) =>
-        createTestCastCredit(performance.id, personId, {
-          billingOrder,
-          ...credit,
-        }),
-      ),
+    const member = createTestCastMember(
+      performance.id,
+      personId,
+      memberOverrides,
     );
+    await testDb.insert(schema.castMembers).values(member);
+    if (credits.length) {
+      await testDb.insert(schema.castCredits).values(
+        credits.map((credit, billingOrder) =>
+          createTestCastCredit(member.id, { billingOrder, ...credit }),
+        ),
+      );
+    }
     return performance;
   }
 
@@ -1357,14 +752,16 @@ describe('Cast Service - getPerformerById', () => {
       [
         {
           id: 'credit-1',
-          nameAsBilled: 'Jane Q. Doe',
           role: 'Ophelia',
-          bio: 'Jane bio',
           isUnderstudy: true,
           performed: false,
-          headshotUrl: 'http://example.com/jane.jpg',
         },
       ],
+      {
+        nameAsBilled: 'Jane Q. Doe',
+        bio: 'Jane bio',
+        headshotUrl: 'http://example.com/jane.jpg',
+      },
     );
 
     // toEqual on the whole result also guards against leaking extra columns
@@ -1403,7 +800,7 @@ describe('Cast Service - getPerformerById', () => {
     ).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  it('should return no performances for a person without credits', async () => {
+  it("should return no performances for a person who isn't in any", async () => {
     expect(await CastService.getPerformerById(person.id)).toEqual({
       id: person.id,
       canonicalName: 'Jane Doe',
@@ -1420,17 +817,18 @@ describe('Cast Service - getPerformerById', () => {
       { role: 'Jane role', billingOrder: 1 },
     ]);
     // Billed first and with a headshot and bio, so any leak would change the result
-    await testDb.insert(schema.castCredits).values(
-      createTestCastCredit(shared.id, otherPerson.id, {
-        role: 'Other role',
-        billingOrder: 0,
-        bio: 'Other bio',
-        headshotUrl: 'http://example.com/other.jpg',
-      }),
-    );
+    const otherMember = createTestCastMember(shared.id, otherPerson.id, {
+      bio: 'Other bio',
+      headshotUrl: 'http://example.com/other.jpg',
+    });
+    await testDb.insert(schema.castMembers).values(otherMember);
+    await testDb
+      .insert(schema.castCredits)
+      .values(createTestCastCredit(otherMember.id, { role: 'Other role' }));
     await addPerformance(
       { name: 'Without Jane' },
       [{ role: 'Other role' }],
+      {},
       otherPerson.id,
     );
 
@@ -1473,7 +871,7 @@ describe('Cast Service - getPerformerById', () => {
     expect(ids).toEqual(allPerformances.map((p) => p.id));
   });
 
-  describe('multiple roles in one performance', () => {
+  describe('roles in one performance', () => {
     it('should group the roles under the performance in billing order', async () => {
       await addPerformance({ name: 'Hamlet' }, [
         { role: 'Gravedigger', billingOrder: 2 },
@@ -1491,33 +889,22 @@ describe('Cast Service - getPerformerById', () => {
       ]);
     });
 
-    it('should use the first populated headshot and bio, even from different roles', async () => {
-      await addPerformance({}, [
-        { bio: null, headshotUrl: null },
-        { bio: 'First bio', headshotUrl: null },
-        { bio: 'Second bio', headshotUrl: 'http://example.com/first.jpg' },
-        { bio: null, headshotUrl: 'http://example.com/second.jpg' },
+    it('should include a performance where they have no roles yet', async () => {
+      await addPerformance({ name: 'Hamlet' }, []);
+
+      const result = await CastService.getPerformerById(person.id);
+
+      expect(result.performances.map((p) => [p.name, p.roles])).toEqual([
+        ['Hamlet', []],
       ]);
-
-      const [performance] = (await CastService.getPerformerById(person.id))
-        .performances;
-
-      expect(performance.bio).toBe('First bio');
-      expect(performance.headshotUrl).toBe('http://example.com/first.jpg');
     });
   });
 
   describe('main headshot', () => {
     it('should use the most recent performance that has one, regardless of insertion order', async () => {
-      await addPerformance({ datePerformed: '2023-01-01' }, [
-        { headshotUrl: 'http://example.com/middle.jpg' },
-      ]);
-      await addPerformance({ datePerformed: '2024-01-01' }, [
-        { headshotUrl: null },
-      ]);
-      await addPerformance({ datePerformed: '2022-01-01' }, [
-        { headshotUrl: 'http://example.com/oldest.jpg' },
-      ]);
+      await addPerformance({ datePerformed: '2023-01-01' }, undefined, { headshotUrl: 'http://example.com/middle.jpg' });
+      await addPerformance({ datePerformed: '2024-01-01' }, undefined, { headshotUrl: null });
+      await addPerformance({ datePerformed: '2022-01-01' }, undefined, { headshotUrl: 'http://example.com/oldest.jpg' });
 
       const result = await CastService.getPerformerById(person.id);
 
@@ -1553,12 +940,23 @@ describe('Cast Service - getPerformers', () => {
     return performance;
   }
 
-  async function addCredit(
-    ...args: Parameters<typeof createTestCastCredit>
+  async function addMember(
+    performanceId: string,
+    personId: string,
+    { headshotUrl, roles = ['Role'] }: {
+      headshotUrl?: string;
+      roles?: string[];
+    } = {},
   ): Promise<void> {
-    await testDb
-      .insert(schema.castCredits)
-      .values(createTestCastCredit(...args));
+    const member = createTestCastMember(performanceId, personId, {
+      headshotUrl,
+    });
+    await testDb.insert(schema.castMembers).values(member);
+    for (const role of roles) {
+      await testDb
+        .insert(schema.castCredits)
+        .values(createTestCastCredit(member.id, { role }));
+    }
   }
 
   async function getNames(args?: { limit?: number; offset?: number }) {
@@ -1582,11 +980,11 @@ describe('Cast Service - getPerformers', () => {
       name: 'Macbeth',
       datePerformed: '2023-01-15',
     });
-    await addCredit(hamlet.id, jane.id, {
+    await addMember(hamlet.id, jane.id, {
       headshotUrl: 'http://example.com/jane.jpg',
     });
-    await addCredit(hamlet.id, sam.id);
-    await addCredit(macbeth.id, sam.id);
+    await addMember(hamlet.id, sam.id);
+    await addMember(macbeth.id, sam.id);
 
     const hamletSummary = {
       id: hamlet.id,
@@ -1622,8 +1020,9 @@ describe('Cast Service - getPerformers', () => {
   it('should list a performance once for someone with multiple roles in it', async () => {
     const person = await addPerson('Jane Doe');
     const performance = await addPerformance({});
-    await addCredit(performance.id, person.id, { role: 'Ghost' });
-    await addCredit(performance.id, person.id, { role: 'Gravedigger' });
+    await addMember(performance.id, person.id, {
+      roles: ['Ghost', 'Gravedigger'],
+    });
 
     const [performer] = await CastService.getPerformers();
 
@@ -1641,21 +1040,14 @@ describe('Cast Service - getPerformers', () => {
     for (const performance of performances) {
       await addPerformance(performance);
     }
-    await addCredit('newest', person.id, { headshotUrl: null });
-    await addCredit('oldest', person.id, { headshotUrl: 'oldest.jpg' });
-    await addCredit('evening', person.id, { headshotUrl: 'evening.jpg' });
-    await addCredit('matinee', person.id, {
-      billingOrder: 2,
-      headshotUrl: 'matinee-second.jpg',
-    });
-    await addCredit('matinee', person.id, {
-      billingOrder: 1,
-      headshotUrl: 'matinee-first.jpg',
-    });
+    await addMember('newest', person.id);
+    await addMember('oldest', person.id, { headshotUrl: 'oldest.jpg' });
+    await addMember('evening', person.id, { headshotUrl: 'evening.jpg' });
+    await addMember('matinee', person.id, { headshotUrl: 'matinee.jpg' });
 
     const [performer] = await CastService.getPerformers();
 
-    expect(performer.headshotUrl).toBe('matinee-first.jpg');
+    expect(performer.headshotUrl).toBe('matinee.jpg');
     expect(performer.performances.map((p) => p.id)).toEqual([
       'newest',
       'matinee',
@@ -1753,10 +1145,10 @@ describe('Cast Service - getPerformers', () => {
   it('should respect limit and offset', async () => {
     for (const name of ['Al Evans', 'Al Adams', 'Al Carter', 'Al Baker']) {
       const person = await addPerson(name);
-      // Two credits each, so limiting credits instead of people would change the result
-      const performance = await addPerformance({});
-      await addCredit(performance.id, person.id);
-      await addCredit(performance.id, person.id);
+      // Two performances each, so limiting members instead of people would change the result
+      for (const { id } of [await addPerformance({}), await addPerformance({})]) {
+        await addMember(id, person.id);
+      }
     }
 
     expect(await getNames({ limit: 2 })).toEqual(['Al Adams', 'Al Baker']);

@@ -5,6 +5,7 @@ import type * as schema from '@/server/db/schema';
 type UserInsert = InferInsertModel<typeof schema.users>;
 type PerformanceInsert = InferInsertModel<typeof schema.performances>;
 type PersonInsert = InferInsertModel<typeof schema.people>;
+type CastMemberInsert = InferInsertModel<typeof schema.castMembers>;
 type CastCreditInsert = InferInsertModel<typeof schema.castCredits>;
 type SeenInsert = InferInsertModel<typeof schema.seen>;
 
@@ -53,22 +54,35 @@ export function createTestPerson(
   };
 }
 
-export function createTestCastCredit(
+export function createTestCastMember(
   performanceId: string,
   personId: string,
+  overrides: Partial<CastMemberInsert> = {},
+): CastMemberInsert {
+  return {
+    id: generateId(),
+    performanceId,
+    personId,
+    nameAsBilled: `Actor ${generateId(4)}`,
+    headshotUrl: null,
+    bio: null,
+    position: 0,
+    createdAt: new Date(),
+    ...overrides,
+  };
+}
+
+export function createTestCastCredit(
+  castMemberId: string,
   overrides: Partial<CastCreditInsert> = {},
 ): CastCreditInsert {
   return {
     id: generateId(),
-    performanceId,
-    nameAsBilled: `Actor ${generateId(4)}`,
+    castMemberId,
     role: 'Test Role',
-    personId,
-    billingOrder: 1,
-    bio: null,
+    billingOrder: 0,
     isUnderstudy: false,
     performed: true,
-    headshotUrl: null,
     createdAt: new Date(),
     ...overrides,
   };
