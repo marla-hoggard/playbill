@@ -34,6 +34,7 @@ async function EditCastDetail({ params }: { params: Promise<{ id: string }> }) {
       key={performance.id}
       performanceId={performance.id}
       performanceName={performance.name}
+      castMembers={performance.castMembers}
       castList={performance.castList}
     />
   );

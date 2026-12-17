@@ -231,7 +231,7 @@ export async function createTestDb(): Promise<TestDb> {
 - `app/(public)/actors/[personId]/page.tsx` - Person detail with all credits (Server Component)
 
 ### Task 6.3: Search functionality
-- Search across cast_credits.name_as_billed (pg_trgm) and performances
+- Search across cast_members.name_as_billed (pg_trgm) and performances
 
 ---
 

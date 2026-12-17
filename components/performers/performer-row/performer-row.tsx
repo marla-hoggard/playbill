@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import type { PerformerSummary } from '@/types/performer';
+import type { PerformerSummary } from '@/types/people';
 import Headshot from '@/components/ui/Headshot/headshot';
 import { formatDate } from '@/lib/format';
 import styles from './performer-row.module.css';

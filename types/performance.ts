@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { performances, seen } from '@/server/db/schema';
 import { ZUser } from './user';
 import { PERFORMANCE_LEVELS } from '@/types/constants';
-import { ZDbCastCredit } from './cast';
+import { ZDbCastCredit, ZDbCastMember } from './cast';
 
 /** The database schema for a performance */
 export const ZDbPerformance = createSelectSchema(performances);
@@ -24,11 +24,19 @@ export const ZSeenByUser = ZDbSeen.pick({
 });
 export type SeenByUser = z.infer<typeof ZSeenByUser>;
 
-export const ZPerformanceCastCredit = ZDbCastCredit.omit({
+/** Someone in a performance's cast, whether or not their roles have been added yet */
+export const ZPerformanceCastMember = ZDbCastMember.omit({
   performanceId: true,
-  billingOrder: true,
+  position: true,
   createdAt: true,
 });
+export type PerformanceCastMember = z.infer<typeof ZPerformanceCastMember>;
+
+/** One line of a performance's cast list: a role, and who played it */
+export const ZPerformanceCastCredit = ZDbCastCredit.omit({
+  billingOrder: true,
+  createdAt: true,
+}).extend(ZPerformanceCastMember.omit({ id: true }).shape);
 export type PerformanceCastCredit = z.infer<typeof ZPerformanceCastCredit>;
 
 /** The data for a performance, including details from the users who have seen it */
@@ -36,6 +44,9 @@ export const ZCompletePerformance = ZDbPerformance.omit({
   createdAt: true,
 }).extend({
   seenBy: z.array(ZSeenByUser),
+  /** Everyone in the cast, in the order they were listed */
+  castMembers: z.array(ZPerformanceCastMember),
+  /** Every role, in billing order */
   castList: z.array(ZPerformanceCastCredit),
 });
 export type CompletePerformance = z.infer<typeof ZCompletePerformance>;

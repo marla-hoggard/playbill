@@ -1,5 +1,8 @@
 import Link from 'next/link';
-import type { PerformanceCastCredit } from '@/types/performance';
+import type {
+  PerformanceCastCredit,
+  PerformanceCastMember,
+} from '@/types/performance';
 import Headshot from '@/components/ui/Headshot/headshot';
 import Disclosure from '@/components/ui/Disclosure/disclosure';
 import { CreditBadges } from '@/components/performances/credit-badges/credit-badges';
@@ -8,12 +11,21 @@ import styles from './cast-list.module.css';
 
 interface CastListProps {
   performanceId: string;
+  castMembers: PerformanceCastMember[];
   /** Credits in billing order */
   castList: PerformanceCastCredit[];
 }
 
-export function CastList({ performanceId, castList }: CastListProps) {
-  const hasCast = castList.length > 0;
+export function CastList({
+  performanceId,
+  castMembers,
+  castList,
+}: CastListProps) {
+  const hasCast = castMembers.length > 0;
+  const memberIdsWithRoles = new Set(castList.map((c) => c.castMemberId));
+  const membersWithoutRoles = castMembers.filter(
+    ({ id }) => !memberIdsWithRoles.has(id),
+  );
 
   return (
     <section className={styles.cast}>
@@ -29,7 +41,10 @@ export function CastList({ performanceId, castList }: CastListProps) {
       {hasCast ? (
         <ul className={styles.list}>
           {castList.map((credit) => (
-            <CastListItem key={credit.id} credit={credit} />
+            <CastListItem key={credit.id} member={credit} credit={credit} />
+          ))}
+          {membersWithoutRoles.map((member) => (
+            <CastListItem key={member.id} member={member} />
           ))}
         </ul>
       ) : (
@@ -39,30 +54,38 @@ export function CastList({ performanceId, castList }: CastListProps) {
   );
 }
 
-function CastListItem({ credit }: { credit: PerformanceCastCredit }) {
+interface CastListItemProps {
+  member: Omit<PerformanceCastMember, 'id'>;
+  /** Omitted for someone whose roles haven't been added yet */
+  credit?: PerformanceCastCredit;
+}
+
+function CastListItem({ member, credit }: CastListItemProps) {
   return (
     <li className={styles.item}>
       <Headshot
-        name={credit.nameAsBilled}
-        imageUrl={credit.headshotUrl}
+        name={member.nameAsBilled}
+        imageUrl={member.headshotUrl}
         alt=""
       />
       <div className={styles.content}>
         <div className={styles.topLine}>
           <div className={styles.credit}>
             <Link
-              href={`/performers/${credit.personId}`}
+              href={`/performers/${member.personId}`}
               className={styles.name}
             >
-              {credit.nameAsBilled}
+              {member.nameAsBilled}
             </Link>
-            <span className={styles.role}>{formatRole(credit)}</span>
+            {credit && (
+              <span className={styles.role}>{formatRole(credit)}</span>
+            )}
           </div>
-          <CreditBadges credit={credit} />
+          {credit && <CreditBadges credit={credit} />}
         </div>
-        {credit.bio && (
+        {member.bio && (
           <Disclosure label="Bio">
-            <p className={styles.bio}>{credit.bio}</p>
+            <p className={styles.bio}>{member.bio}</p>
           </Disclosure>
         )}
       </div>

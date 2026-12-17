@@ -3,6 +3,7 @@ import {
   users,
   performances,
   people,
+  castMembers,
   castCredits,
   seen,
 } from './schema';
@@ -13,7 +14,7 @@ export const usersRelations = relations(users, ({ many }) => ({
 
 export const performancesRelations = relations(performances, ({ many }) => ({
   seen: many(seen),
-  castCredits: many(castCredits),
+  castMembers: many(castMembers),
 }));
 
 export const seenRelations = relations(seen, ({ one }) => ({
@@ -28,16 +29,24 @@ export const seenRelations = relations(seen, ({ one }) => ({
 }));
 
 export const peopleRelations = relations(people, ({ many }) => ({
+  castMembers: many(castMembers),
+}));
+
+export const castMembersRelations = relations(castMembers, ({ one, many }) => ({
+  performance: one(performances, {
+    fields: [castMembers.performanceId],
+    references: [performances.id],
+  }),
+  person: one(people, {
+    fields: [castMembers.personId],
+    references: [people.id],
+  }),
   castCredits: many(castCredits),
 }));
 
 export const castCreditsRelations = relations(castCredits, ({ one }) => ({
-  performance: one(performances, {
-    fields: [castCredits.performanceId],
-    references: [performances.id],
-  }),
-  person: one(people, {
-    fields: [castCredits.personId],
-    references: [people.id],
+  castMember: one(castMembers, {
+    fields: [castCredits.castMemberId],
+    references: [castMembers.id],
   }),
 }));

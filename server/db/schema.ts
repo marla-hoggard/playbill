@@ -74,38 +74,62 @@ export const people = pgTable('people', {
     .notNull(),
 });
 
-export const castCredits = pgTable(
-  'cast_credits',
+/** A single record per person per performance, holding their name, headshot, and bio */
+export const castMembers = pgTable(
+  'cast_members',
   {
     id: text('id').primaryKey(),
     performanceId: text('performance_id')
       .notNull()
       .references(() => performances.id, { onDelete: 'cascade' }),
-    nameAsBilled: text('name_as_billed').notNull(),
-    role: text('role').notNull(),
     personId: text('person_id')
       .notNull()
       .references(() => people.id),
-    billingOrder: integer('billing_order').notNull().default(0),
-    bio: text('bio'),
-    isUnderstudy: boolean('is_understudy').notNull().default(false),
-    performed: boolean('performed'),
+    nameAsBilled: text('name_as_billed').notNull(),
     headshotUrl: text('headshot_url'),
+    bio: text('bio'),
+    // The order the members were listed in, which is all there is to go by until they have roles.
+    // The order of the cast list itself is each role's billingOrder
+    position: integer('position').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true })
       .defaultNow()
       .notNull(),
   },
   (t) => [
-    index('cast_credits_person_performance_idx').on(
-      t.personId,
+    uniqueIndex('cast_members_performance_person_unique').on(
       t.performanceId,
+      t.personId,
     ),
-    index('cast_credits_performance_idx').on(t.performanceId),
-    index('cast_credits_name_trgm_idx').using(
+    // Roles, headshots and bios are matched to members by name, so a name can't be ambiguous
+    uniqueIndex('cast_members_performance_name_lower_unique').on(
+      t.performanceId,
+      sql`lower(${t.nameAsBilled})`,
+    ),
+    index('cast_members_person_idx').on(t.personId),
+    index('cast_members_name_trgm_idx').using(
       'gin',
       t.nameAsBilled.op('gin_trgm_ops'),
     ),
   ],
+);
+
+/** One role in a performance's cast list. Someone with several roles has a credit for each. */
+export const castCredits = pgTable(
+  'cast_credits',
+  {
+    id: text('id').primaryKey(),
+    castMemberId: text('cast_member_id')
+      .notNull()
+      .references(() => castMembers.id, { onDelete: 'cascade' }),
+    role: text('role').notNull(),
+    billingOrder: integer('billing_order').notNull().default(0),
+    isUnderstudy: boolean('is_understudy').notNull().default(false),
+    performed: boolean('performed'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [index('cast_credits_cast_member_idx').on(t.castMemberId)],
 );
 
 export const seen = pgTable(
