@@ -56,8 +56,19 @@ export { createUserService };
 - **Case-insensitive unique**: `uniqueIndex('name_lower_idx').on(sql`lower(${t.column})`)`
 - **Enforce lowercase**: `check('name_lowercase', sql`${t.column} = lower(${t.column})`)`
 - Emails always stored lowercase (Zod `.toLowerCase()` + DB check constraint)
-- Usernames stored with original casing, looked up case-insensitively
+- Usernames stored lowercase in `username` (by Better Auth's username plugin + DB check constraint), with the original casing in `displayUsername` for display
 - IDs: 8-10 char random alphanumeric from `server/db/id.ts`
+
+## Auth
+
+Better Auth (`server/auth/auth.ts`), username/password, with sessions stored in the database. The auth tables (`users`, `sessions`, `accounts`, `verifications`) must keep the shape Better Auth expects; it checks the Drizzle schema on startup.
+
+- **Read the session only through `server/auth/session.ts`**: `getCurrentUser()` (user or null) and `requireUser()` (redirects to `/signin`). Use them in Server Components, Server Actions, and Route Handlers. Don't call `auth.api.getSession` elsewhere
+- Client Components use `useCurrentUser()` from `components/auth/user-provider.tsx`, inside a `<Suspense>` boundary
+- With Cache Components, anything reading the session must render inside `<Suspense>`
+- Creating users, passwords, and sessions go through `auth.api.*`, never direct inserts. `user.service.ts` only reads users and updates names
+- `users.name` is required by Better Auth and always derived from `firstName` + `lastName`
+- Tests: build an instance with `createAuth(testDb)`. Use `insertTestUser` from `tests/utils/fixtures.ts` when a test needs a user but not a password
 
 ## UI Conventions
 
@@ -134,7 +145,7 @@ Rules:
 
 - **Server Actions** = mutations (thin wrappers calling services)
 - **Server Components** = data fetching (direct service calls)
-- **Route Handlers** = only NextAuth, Cloudinary signed upload, Gemini AI
+- **Route Handlers** = only Better Auth (`app/api/auth/[...all]`), Cloudinary signed upload, Gemini AI
 - Never import `drizzle-orm`/`pg` in `'use client'` files
 - Keep components Server Components by default; add `'use client'` only for hooks, browser APIs, or interactive UI
 - Use Server Actions + `useActionState` for mutations, not API routes + `useEffect` fetches

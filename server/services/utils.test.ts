@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { getTestDb } from '@/tests/utils/db';
-import { createUserService } from '@/server/services/user.service';
+import { insertTestUser } from '@/tests/utils/fixtures';
 import { createPerformanceService } from '@/server/services/performance.service';
 import { createCastService } from '@/server/services/cast.service';
 import { fetchCompletePerformance } from '@/server/services/utils';
@@ -12,7 +12,6 @@ import { User } from '@/types/user';
 import { CompletePerformance } from '@/types/performance';
 
 const testDb = getTestDb();
-const UserService = createUserService(testDb);
 const PerformanceService = createPerformanceService(testDb);
 const CastService = createCastService(testDb);
 
@@ -22,19 +21,17 @@ describe('fetchCompletePerformance', () => {
   let performance: CompletePerformance;
 
   beforeEach(async () => {
-    user1 = await UserService.createUser({
+    user1 = await insertTestUser(testDb, {
       username: 'user1',
       email: 'user1@example.com',
       firstName: 'User',
       lastName: 'One',
-      password: 'password123',
     });
-    user2 = await UserService.createUser({
+    user2 = await insertTestUser(testDb, {
       username: 'user2',
       email: 'user2@example.com',
       firstName: 'User',
       lastName: 'Two',
-      password: 'password123',
     });
 
     performance = await PerformanceService.createPerformance({

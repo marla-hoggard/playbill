@@ -21,26 +21,114 @@ export const performanceRating = pgEnum(
   PERFORMANCE_RATINGS,
 );
 
+/*
+ * The auth tables (users, sessions, accounts, verifications) follow the shape Better Auth expects
+ * (see server/auth/auth.ts). Better Auth checks this schema against its config when it starts:
+ * the JS property names must match its field names. Passwords live in accounts, not users.
+ */
+
 export const users = pgTable(
   'users',
   {
     id: text('id').primaryKey(),
-    username: text('username').notNull(), // case insensitive unique, defined below
+    /** Stored lowercase by Better Auth's username plugin, so it is unique case-insensitively */
+    username: text('username').notNull().unique(),
+    /** The username as the user typed it, for display */
+    displayUsername: text('display_username').notNull(),
     email: text('email').notNull().unique(),
+    emailVerified: boolean('email_verified').default(false).notNull(),
     firstName: text('first_name').notNull(),
     lastName: text('last_name').notNull(),
-    passwordHash: text('password_hash').notNull(),
+    /** Full name, required by Better Auth. Derived from firstName + lastName, never set directly */
+    name: text('name').notNull(),
+    image: text('image'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .defaultNow()
       .notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .defaultNow()
+      .$onUpdate(() => new Date())
       .notNull(),
   },
   (t) => [
     check('users_email_lowercase', sql`${t.email} = lower(${t.email})`), // enforces that all emails are lowercased
-    uniqueIndex('users_username_lower_idx').on(sql`lower(${t.username})`), // enforces case-insensitive uniqueness
+    check('users_username_lowercase', sql`${t.username} = lower(${t.username})`), // enforces case-insensitive uniqueness
   ],
+);
+
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: text('id').primaryKey(),
+    /** The secret value in the session cookie */
+    token: text('token').notNull().unique(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    ipAddress: text('ip_address'),
+    userAgent: text('user_agent'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (t) => [index('sessions_user_idx').on(t.userId)],
+);
+
+/** One row per way a user can sign in: providerId 'credential' holds the password hash */
+export const accounts = pgTable(
+  'accounts',
+  {
+    id: text('id').primaryKey(),
+    /** The user's id at the provider. For 'credential' this is the user's own id */
+    accountId: text('account_id').notNull(),
+    providerId: text('provider_id').notNull(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    accessToken: text('access_token'),
+    refreshToken: text('refresh_token'),
+    idToken: text('id_token'),
+    accessTokenExpiresAt: timestamp('access_token_expires_at', {
+      withTimezone: true,
+    }),
+    refreshTokenExpiresAt: timestamp('refresh_token_expires_at', {
+      withTimezone: true,
+    }),
+    scope: text('scope'),
+    password: text('password'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (t) => [index('accounts_user_idx').on(t.userId)],
+);
+
+/** Short-lived tokens, such as for email verification and password reset */
+export const verifications = pgTable(
+  'verifications',
+  {
+    id: text('id').primaryKey(),
+    identifier: text('identifier').notNull(),
+    value: text('value').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (t) => [index('verifications_identifier_idx').on(t.identifier)],
 );
 
 export const performances = pgTable(

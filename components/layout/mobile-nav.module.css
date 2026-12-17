@@ -48,4 +48,34 @@
       box-shadow: inset 3px 0 0 var(--foreground);
     }
   }
+
+  .account {
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid
+      color-mix(in srgb, var(--foreground) 10%, transparent);
+
+    /* Sign out is a Button: undo its centered, rounded look to match the links */
+    & > button.link {
+      width: 100%;
+      justify-content: flex-start;
+      border-radius: 0;
+    }
+  }
+
+  .identity {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    padding: 0.625rem 1.5rem;
+
+    .name {
+      font-weight: 600;
+    }
+
+    .username {
+      font-size: 0.875rem;
+      color: color-mix(in srgb, var(--foreground) 60%, transparent);
+    }
+  }
 }

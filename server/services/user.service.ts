@@ -1,63 +1,30 @@
 import * as schema from '@/server/db/schema';
 import { eq, sql } from 'drizzle-orm';
-import { generateId } from '@/server/db/id';
-import bcrypt from 'bcryptjs';
 import {
-  type CreateUserData,
   type UpdateUserData,
   type User,
   ZUpdateUserData,
-  ZCreateUserData,
 } from '@/types/user';
 import { getDb, type Db } from '@/server/db/client';
-import { DuplicateResourceError } from '@/server/errors';
-import { classifyDbError } from '@/server/db/errors';
 import { users } from '@/server/db/schema';
 import { AnyPgColumn } from 'drizzle-orm/pg-core';
 
+/** Selects only the public fields. Keep in sync with ZUser */
 const publicUserColumns = {
   id: users.id,
   username: users.username,
-  email: users.email,
+  displayUsername: users.displayUsername,
   firstName: users.firstName,
   lastName: users.lastName,
-  createdAt: users.createdAt,
-  updatedAt: users.updatedAt,
+  name: users.name,
 } satisfies Record<keyof User, AnyPgColumn>;
 
+/**
+ * Reads and updates users. Creating users and anything involving passwords or sessions
+ * goes through Better Auth (server/auth/auth.ts) instead.
+ */
 function createUserService(db: Db) {
   const service = {
-    async createUser(data: CreateUserData): Promise<User> {
-      const id = generateId();
-      const normalizedData = ZCreateUserData.parse(data);
-      const passwordHash = await bcrypt.hash(normalizedData.password, 10);
-
-      try {
-        const [user] = await db
-          .insert(schema.users)
-          .values({
-            id,
-            username: normalizedData.username,
-            email: normalizedData.email,
-            firstName: normalizedData.firstName,
-            lastName: normalizedData.lastName,
-            passwordHash,
-          })
-          .returning(publicUserColumns);
-
-        return user;
-      } catch (error) {
-        const uniqueViolation = getUniqueViolation(error);
-        if (uniqueViolation) {
-          throw new DuplicateResourceError(
-            uniqueViolation.field,
-            uniqueViolation.message,
-          );
-        }
-        throw error;
-      }
-    },
-
     async getUserById(id: string): Promise<User | null> {
       const user = await db
         .select(publicUserColumns)
@@ -71,10 +38,8 @@ function createUserService(db: Db) {
       const user = await db
         .select(publicUserColumns)
         .from(schema.users)
-        .where(
-          // Performs a case-insensitive lookup - usernames are stored/displayed with original casing
-          eq(sql`lower(${schema.users.username})`, sql`lower(${username})`),
-        );
+        // Usernames are always stored in lowercase, the original casing is in displayUsername
+        .where(eq(schema.users.username, username.trim().toLowerCase()));
       return user[0] ?? null;
     },
 
@@ -83,8 +48,8 @@ function createUserService(db: Db) {
       const user = await db
         .select(publicUserColumns)
         .from(schema.users)
-        // Performs a case-insensitive lookup - unlike usernames, emails are always stored in lowercase
-        .where(eq(schema.users.email, email.toLowerCase()));
+        // Performs a case-insensitive lookup - emails are always stored in lowercase
+        .where(eq(schema.users.email, email.trim().toLowerCase()));
       return user[0] ?? null;
     },
 
@@ -94,10 +59,16 @@ function createUserService(db: Db) {
 
     async updateUser(id: string, data: UpdateUserData): Promise<User | null> {
       const normalizedData = ZUpdateUserData.parse(data);
+      const { firstName, lastName } = normalizedData;
 
       const [updatedUser] = await db
         .update(schema.users)
-        .set(normalizedData)
+        .set({
+          ...normalizedData,
+          // name is derived from first and last names. Postgres evaluates the columns in SET with
+          // their old values, so an omitted name part keeps its current value
+          name: sql`${firstName ?? schema.users.firstName} || ' ' || ${lastName ?? schema.users.lastName}`,
+        })
         .where(eq(schema.users.id, id))
         .returning(publicUserColumns);
 
@@ -105,7 +76,7 @@ function createUserService(db: Db) {
     },
 
     /**
-     * Deletes a user by their id
+     * Deletes a user by their id, along with their sessions and accounts
      * @returns True if the user was deleted, false otherwise
      * */
     async deleteUser(id: string): Promise<boolean> {
@@ -114,69 +85,9 @@ function createUserService(db: Db) {
         .where(eq(schema.users.id, id));
       return !!result.rowCount;
     },
-
-    /**
-     * @param userId The id of the user to verify
-     * @param password The plain text password to verify (from user input)
-     */
-    async verifyPassword(userId: string, password: string): Promise<boolean> {
-      const [user] = await db
-        .select({ passwordHash: schema.users.passwordHash })
-        .from(schema.users)
-        .where(eq(schema.users.id, userId));
-
-      if (!user?.passwordHash) return false;
-      return bcrypt.compare(password, user.passwordHash);
-    },
-
-    /**
-     * Updates a user's password if the old password is correct
-     * @param id
-     * @param oldPassword
-     * @param newPassword
-     * @returns boolean indicating success
-     */
-    async updatePassword(
-      id: string,
-      oldPassword: string,
-      newPassword: string,
-    ): Promise<boolean> {
-      const isCorrectOldPassword = await service.verifyPassword(
-        id,
-        oldPassword,
-      );
-      if (!isCorrectOldPassword) return false;
-
-      const passwordHash = await bcrypt.hash(newPassword, 10);
-      await db
-        .update(schema.users)
-        .set({ passwordHash })
-        .where(eq(schema.users.id, id));
-
-      return true;
-    },
   };
 
   return service;
-}
-
-type FieldMessage = { field: string; message: string };
-
-const UNIQUE_MESSAGES: Record<string, FieldMessage> = {
-  users_username_lower_idx: {
-    field: 'username',
-    message: 'This username is taken',
-  },
-  users_email_unique: {
-    field: 'email',
-    message: 'An account with this email already exists',
-  },
-};
-
-function getUniqueViolation(err: unknown): FieldMessage | null {
-  const e = classifyDbError(err);
-  if (e?.kind !== 'unique') return null;
-  return UNIQUE_MESSAGES[e.constraint] ?? null;
 }
 
 /**
