@@ -64,7 +64,7 @@ The app runs at [http://localhost:3000](http://localhost:3000).
 
 Merging into `main` deploys to production on Vercel, and runs any new migrations against the production database.
 
-Preview deployments are only built for branches with an open pull request, so pushing work in progress costs nothing. Vercel only builds when there's a push, so after opening a pull request, push again or redeploy the branch in Vercel to get its first preview. `ignoreCommand` in `vercel.json` skips the build otherwise.
+Preview deployments are only built for pull requests, so pushing work in progress costs nothing. `.github/workflows/preview.yml` deploys a preview to Vercel when a pull request is opened or reopened, and on every push to it, and comments the link on the pull request. Vercel's own Git deployments are turned off for every branch except `main` (`git.deploymentEnabled` in `vercel.json`). The workflow uses a `VERCEL_TOKEN` repository secret, limited to this Vercel project.
 
 Each preview gets its own copy of the production database: Neon's Vercel integration creates a database branch named `preview/<git branch>`, and the build runs migrations on it. `scripts/migrate.ts` refuses to run if a preview is connected to the production database. When the pull request is merged or closed, `.github/workflows/cleanup-preview-db.yml` deletes the database branch.
 

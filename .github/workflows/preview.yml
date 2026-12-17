@@ -1,0 +1,79 @@
+name: Preview deployment
+
+# Builds a preview on Vercel when a pull request is opened or reopened, and on every push to it.
+# Vercel's own Git deployments are turned off for every branch except `main` (`git.deploymentEnabled`
+# in vercel.json), because Vercel builds on pushes, not when a pull request is opened, so branches
+# without a pull request would get previews too.
+#
+# The build runs on Vercel, not here: Neon's Vercel integration gives each preview deployment its own
+# database branch, which only exists during a Vercel build.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  # To comment the preview link on the pull request
+  pull-requests: write
+
+# A new push to a pull request cancels the deployment for the previous one
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Not secret: they only identify the project. The token is what grants access.
+  VERCEL_ORG_ID: team_whOvB14OfffCb2fKMPl0md8q
+  VERCEL_PROJECT_ID: prj_45KJ3wC7zRp0sDQE1JbNJDgBsM3o
+
+jobs:
+  deploy:
+    # Pull requests from forks don't get the repo's secrets, and shouldn't deploy
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The branch itself rather than GitHub's merge commit, so the deployment is labeled with
+          # the branch and commit, which Neon uses to name the database branch
+          ref: ${{ github.head_ref }}
+      # Uses the pnpm version in package.json
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Deploy
+        id: deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        # Pinned, because it's handed the Vercel token. Waits for the build, and fails if it fails.
+        run: |
+          pnpm --reporter=silent dlx vercel@68.2.0 deploy --yes --token "$VERCEL_TOKEN" | tee deploy-output.txt
+          url=$(grep -oE 'https://[^[:space:]]+\.vercel\.app' deploy-output.txt | tail -1)
+          if [ -z "$url" ]; then
+            echo "::error::Could not find the deployment URL in Vercel's output"
+            exit 1
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Comment the preview link
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ steps.deploy.outputs.url }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        # Keeps one comment up to date, found by the marker on its first line
+        run: |
+          marker='<!-- preview-deployment -->'
+          body="$marker
+          **Preview:** $URL
+          Built from ${SHA:0:7}."
+          comment_id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -1)
+          if [ -n "$comment_id" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" -f body="$body"
+          else
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$body"
+          fi
