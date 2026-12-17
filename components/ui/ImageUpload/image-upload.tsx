@@ -11,6 +11,7 @@ import Button from '@/components/ui/Button/button';
 import ImageCropper from '@/components/ui/ImageCropper/image-cropper';
 import { type CropShape, cropImage, DEFAULT_CROP_SHAPE } from '@/lib/crop-image';
 import imageLoader from '@/lib/image-loader';
+import { copyToMemory } from '@/lib/read-file';
 import styles from './image-upload.module.css';
 
 /** A newly chosen file, the URL of a saved image, or null for no image */
@@ -57,6 +58,8 @@ export default function ImageUpload({
   const [cropSession, setCropSession] = useState<CropSession | null>(null);
   const [cropSource, setCropSource] = useState<CropSource | null>(null);
   const [isLoadingSaved, setIsLoadingSaved] = useState(false);
+  const [isReadingFile, setIsReadingFile] = useState(false);
+  const isDisabled = disabled || isLoadingSaved || isReadingFile;
 
   // The parent can change the value too, which leaves `cropSource` out of date
   const currentSource = cropSource?.result === value ? cropSource : null;
@@ -97,18 +100,30 @@ export default function ImageUpload({
     }
   };
 
-  const handleFile = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    // Otherwise choosing the same file again, after removing it, wouldn't fire a change event
-    event.target.value = '';
+  const handleFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      setFileError('Please choose an image');
-      return;
-    }
     setFileError(null);
-    openCropper(file);
+    setIsReadingFile(true);
+    try {
+      if (!file.type.startsWith('image/')) {
+        setFileError('Please choose an image');
+        return;
+      }
+      openCropper(await copyToMemory(file));
+    } catch (readError) {
+      console.error('Could not read the chosen photo:', readError);
+      setFileError(
+        'Your device didn’t let us read that photo. Please choose it again, or try another one.',
+      );
+    } finally {
+      // Otherwise choosing the same file again, after removing it, wouldn't fire a change event.
+      // Waits until the file is read, in case clearing the input ends the browser's access to it.
+      input.value = '';
+      setIsReadingFile(false);
+    }
   };
 
   const handleRemove = () => {
@@ -161,7 +176,7 @@ export default function ImageUpload({
           variant="secondary"
           size="sm"
           className={styles.cameraButton}
-          disabled={disabled}
+          disabled={isDisabled}
           onClick={() => cameraInputRef.current?.click()}
         >
           <CameraIcon size={16} aria-hidden /> Take photo
@@ -170,7 +185,8 @@ export default function ImageUpload({
           type="button"
           variant="secondary"
           size="sm"
-          disabled={disabled}
+          disabled={isDisabled}
+          loading={isReadingFile}
           onClick={() => fileInputRef.current?.click()}
         >
           <ImagePlusIcon size={16} aria-hidden />{' '}
@@ -181,7 +197,7 @@ export default function ImageUpload({
             type="button"
             variant="secondary"
             size="sm"
-            disabled={disabled}
+            disabled={isDisabled}
             loading={isLoadingSaved}
             onClick={() => handleCropSaved(value)}
           >
@@ -193,7 +209,7 @@ export default function ImageUpload({
             type="button"
             variant="secondary"
             size="sm"
-            disabled={disabled}
+            disabled={isDisabled}
             onClick={() =>
               openCropper(currentSource.original, currentSource.shape)
             }
@@ -206,7 +222,7 @@ export default function ImageUpload({
             type="button"
             variant="ghost"
             size="sm"
-            disabled={disabled}
+            disabled={isDisabled}
             onClick={handleRemove}
           >
             Remove photo
