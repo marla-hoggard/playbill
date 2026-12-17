@@ -1,4 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "pnpm build && if [ \"$VERCEL_ENV\" = production ]; then DATABASE_URL=\"$DATABASE_URL_UNPOOLED\" pnpm db:migrate; fi"
+  "buildCommand": "pnpm build && if [ \"$VERCEL_ENV\" = production ] || [ \"$VERCEL_ENV\" = preview ]; then DATABASE_URL=\"$DATABASE_URL_UNPOOLED\" pnpm db:migrate; fi"
 }
