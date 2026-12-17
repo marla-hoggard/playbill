@@ -9,6 +9,7 @@ import Button from '@/components/ui/Button/button';
 import type { FormActionState } from '@/actions/types';
 import { ZSignupData, type SignupData } from '@/types/auth';
 import styles from '@/components/auth/auth-form.module.css';
+import { useResetKeyOnHide } from '@/lib/use-reset-key-on-hide';
 
 const EMPTY: SignupData = {
   username: '',
@@ -26,6 +27,13 @@ const initialState: FormActionState<SignupData> = {
 };
 
 export default function SignupPage() {
+  // Clears typed values (including the password) and errors when the user leaves without
+  // submitting, since Next.js keeps visited pages alive in the background
+  const formKey = useResetKeyOnHide();
+  return <SignupForm key={formKey} />;
+}
+
+function SignupForm() {
   const [values, setValues] = useState<SignupData>(EMPTY);
   const [submitAttempted, setSubmitAttempted] = useState(false);
   // Client-side validation errors, refreshed on every change after the first submit

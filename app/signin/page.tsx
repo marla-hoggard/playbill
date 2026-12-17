@@ -8,6 +8,7 @@ import Button from '@/components/ui/Button/button';
 import type { FormActionState } from '@/actions/types';
 import type { SigninData } from '@/types/auth';
 import styles from '@/components/auth/auth-form.module.css';
+import { useResetKeyOnHide } from '@/lib/use-reset-key-on-hide';
 
 const initialState: FormActionState<SigninData> = {
   message: null,
@@ -16,6 +17,13 @@ const initialState: FormActionState<SigninData> = {
 };
 
 export default function SigninPage() {
+  // Clears typed values (including the password) and errors when the user leaves without
+  // submitting, since Next.js keeps visited pages alive in the background
+  const formKey = useResetKeyOnHide();
+  return <SigninForm key={formKey} />;
+}
+
+function SigninForm() {
   const [values, setValues] = useState<SigninData>({
     username: '',
     password: '',
