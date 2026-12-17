@@ -32,7 +32,29 @@ function getBaseURL(): BetterAuthOptions['baseURL'] {
   return { allowedHosts: vercelHosts, protocol: 'https' };
 }
 
-function createAuth(db: Db) {
+/** Error code Better Auth returns when sign up is refused for an email not on the allowlist */
+export const EMAIL_NOT_ALLOWED = 'EMAIL_NOT_ALLOWED';
+
+/** An allowlist entry that lets anyone sign up, ex: ALLOWED_SIGNUP_EMAILS=* for local dev */
+const ALLOW_ANY_EMAIL = '*';
+
+/** Parses a comma-separated email list, ex: "a@example.com, B@example.com" */
+function parseEmailList(list: string | undefined): string[] {
+  return (list ?? '')
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter((email) => email !== '');
+}
+
+interface CreateAuthOptions {
+  /**
+   * Who may create an account: emails, or '*' for anyone. Defaults to the ALLOWED_SIGNUP_EMAILS
+   * env var, read on each sign up so changing it needs no deploy. Tests pass their own list.
+   */
+  allowedSignupEmails?: string[];
+}
+
+function createAuth(db: Db, { allowedSignupEmails }: CreateAuthOptions = {}) {
   return betterAuth({
     appName: 'Playbill',
     baseURL: getBaseURL(),
@@ -51,6 +73,28 @@ function createAuth(db: Db) {
       additionalFields: {
         firstName: { type: 'string', required: true },
         lastName: { type: 'string', required: true },
+      },
+      /*
+       * Sign up is invite-only. Better Auth runs this before creating any user, whatever the sign
+       * in method (Google included, once added), so it's the one place to gate new accounts.
+       * '*' lets anyone sign up (for local dev). An empty or missing allowlist lets no one sign up,
+       * so forgetting to set it in production closes sign up rather than opening it.
+       * Existing users sign in as normal.
+       */
+      validateUserInfo({ user, source }) {
+        if (source.action !== 'create-user') return;
+
+        const allowed =
+          allowedSignupEmails?.map((email) => email.toLowerCase()) ??
+          parseEmailList(process.env.ALLOWED_SIGNUP_EMAILS);
+        if (allowed.includes(ALLOW_ANY_EMAIL)) return;
+        // Better Auth lowercases the email before this runs
+        if (user.email && allowed.includes(user.email)) return;
+
+        return {
+          error: EMAIL_NOT_ALLOWED,
+          errorDescription: 'Sign up is invite-only',
+        };
       },
     },
     databaseHooks: {

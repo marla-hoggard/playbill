@@ -12,7 +12,7 @@ import {
   type SignupData,
 } from '@/types/auth';
 import { type FormActionState } from '@/actions/types';
-import auth from '@/server/auth/auth';
+import auth, { EMAIL_NOT_ALLOWED } from '@/server/auth/auth';
 import { formatFullName } from '@/lib/format';
 
 /**
@@ -38,6 +38,11 @@ const SIGNUP_FIELD_ERRORS: Record<
   USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: {
     field: 'email',
     message: 'An account with this email already exists.',
+  },
+  // From the allowlist in server/auth/auth.ts
+  [EMAIL_NOT_ALLOWED]: {
+    field: 'email',
+    message: 'Playbill is invite-only, and this email is not on the list.',
   },
   // Only thrown by Better Auth's admin plugin (an admin creating a user), which isn't enabled.
   // Sign up never throws it

@@ -9,11 +9,13 @@ import type { Db } from '@/server/db/client';
  */
 export async function signUpTestUser(db: Db) {
   const username = `user_${generateId(6)}`;
-  const { headers } = await createAuth(db).api.signUpEmail({
+  const email = `${username}@example.com`;
+  const auth = createAuth(db, { allowedSignupEmails: [email] });
+  const { headers } = await auth.api.signUpEmail({
     body: {
       username,
       displayUsername: username,
-      email: `${username}@example.com`,
+      email,
       firstName: 'Test',
       lastName: 'User',
       name: 'Test User',

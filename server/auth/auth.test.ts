@@ -1,13 +1,15 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { APIError } from 'better-auth/api';
 import assert from 'assert';
 import { getTestDb } from '@/tests/utils/db';
-import { createAuth } from '@/server/auth/auth';
+import { createAuth, EMAIL_NOT_ALLOWED } from '@/server/auth/auth';
 import * as schema from '@/server/db/schema';
 
 const testDb = getTestDb();
-const auth = createAuth(testDb);
+const auth = createAuth(testDb, {
+  allowedSignupEmails: ['jane@example.com', 'other@example.com'],
+});
 
 const SIGNUP = {
   username: 'JaneDoe',
@@ -97,6 +99,76 @@ describe('auth', () => {
         }),
       );
       expect(code).toBe('USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL');
+    });
+  });
+
+  describe('sign up allowlist', () => {
+    it('lets an allowed email sign up in any casing', async () => {
+      const result = await auth.api.signUpEmail({
+        body: { ...SIGNUP, email: 'Jane@Example.com' },
+      });
+      expect(result.user.email).toBe('jane@example.com');
+    });
+
+    it('refuses an email that is not on the allowlist', async () => {
+      const code = await getErrorCode(
+        auth.api.signUpEmail({
+          body: { ...SIGNUP, email: 'stranger@example.com' },
+        }),
+      );
+      expect(code).toBe(EMAIL_NOT_ALLOWED);
+      expect(await testDb.select().from(schema.users)).toEqual([]);
+    });
+
+    it('matches allowlist entries regardless of their casing', async () => {
+      const caseyAuth = createAuth(testDb, {
+        allowedSignupEmails: ['Casey@Example.COM'],
+      });
+      const result = await caseyAuth.api.signUpEmail({
+        body: { ...SIGNUP, email: 'casey@example.com' },
+      });
+      expect(result.user.email).toBe('casey@example.com');
+    });
+
+    describe('from ALLOWED_SIGNUP_EMAILS', () => {
+      const envAuth = createAuth(testDb);
+
+      afterEach(() => {
+        vi.unstubAllEnvs();
+      });
+
+      it('allows the listed emails, ignoring spaces and casing', async () => {
+        vi.stubEnv('ALLOWED_SIGNUP_EMAILS', 'other@example.com, JANE@example.com ,');
+        const result = await envAuth.api.signUpEmail({ body: SIGNUP });
+        expect(result.user.email).toBe('jane@example.com');
+      });
+
+      it('lets anyone sign up when it is *', async () => {
+        vi.stubEnv('ALLOWED_SIGNUP_EMAILS', '*');
+        const result = await envAuth.api.signUpEmail({
+          body: { ...SIGNUP, email: 'anyone@example.com' },
+        });
+        expect(result.user.email).toBe('anyone@example.com');
+      });
+
+      it('lets no one sign up when it is empty', async () => {
+        vi.stubEnv('ALLOWED_SIGNUP_EMAILS', '');
+        const code = await getErrorCode(
+          envAuth.api.signUpEmail({ body: SIGNUP }),
+        );
+        expect(code).toBe(EMAIL_NOT_ALLOWED);
+      });
+    });
+
+    it('still lets an existing user sign in after they leave the allowlist', async () => {
+      await auth.api.signUpEmail({ body: SIGNUP });
+      const closedAuth = createAuth(testDb, { allowedSignupEmails: [] });
+
+      const result = await closedAuth.api.signInUsername({
+        body: { username: 'janedoe', password: SIGNUP.password },
+      });
+      assert(result);
+      expect(result.user.username).toBe('janedoe');
     });
   });
 

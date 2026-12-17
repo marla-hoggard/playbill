@@ -63,6 +63,7 @@ export { createUserService };
 
 Better Auth (`server/auth/auth.ts`), username/password, with sessions stored in the database. The auth tables (`users`, `sessions`, `accounts`, `verifications`) must keep the shape Better Auth expects; it checks the Drizzle schema on startup.
 
+- **Sign up is invite-only**: `ALLOWED_SIGNUP_EMAILS` (comma-separated, or `*` for anyone) is checked by Better Auth's `user.validateUserInfo` hook in `server/auth/auth.ts`, which covers every sign in method. Empty or missing means no one can sign up
 - **Signed out = read only.** Anyone can view everything; only signed-in users can change data:
   - Every Server Action that writes calls `await redirectIfNotAuthed()` first. Route Handlers that write check `getCurrentUser()` and return 401
   - Edit pages call `redirectIfNotAuthed(parentPath)` inside their `<Suspense>` boundary, so signed-out visitors land on the read-only page (ex: `/performances/[id]/edit` -> `/performances/[id]`)
