@@ -13,6 +13,8 @@ import {
 import { importHeadshots } from '@/actions/cast';
 import Button from '@/components/ui/Button/button';
 import { useToast } from '@/components/ui/Toast/toast';
+import { confirmLeaving, useWarnBeforeLeaving } from '@/components/layout/unsaved-changes';
+import EditTitle from '@/components/performances/edit-title/edit-title';
 import { createStraightShape, insetShape } from '@/lib/crop-image';
 import { getNameKey } from '@/lib/match-names';
 import { copyToMemory } from '@/lib/read-file';
@@ -90,6 +92,9 @@ export default function HeadshotImport({
   const [editing, setEditing] = useState<Editing | null>(null);
   const [showNameErrors, setShowNameErrors] = useState(false);
   const isBusy = ['reading', 'finding', 'saving'].includes(status.type);
+  // Headshots found on a page but not saved yet. Saved headshots are adjusted and saved one at a time.
+  const hasUnsavedChanges = status.type === 'review' || status.type === 'saving';
+  useWarnBeforeLeaving(hasUnsavedChanges);
   // Saving shows the crops it's uploading
   const step: Step | null =
     status.type === 'review' ? status.step : status.type === 'saving' ? 'crops' : null;
@@ -266,9 +271,16 @@ export default function HeadshotImport({
   return (
     <div className={styles.headshotImport}>
       <header>
-        <h1 className={styles.title}>Headshots</h1>
-        <p className={styles.subtitle}>{performanceName}</p>
-        <Link href={`/performances/${performanceId}/cast/edit`} className={styles.backLink}>
+        <EditTitle
+          title="Headshots"
+          performanceId={performanceId}
+          performanceName={performanceName}
+        />
+        <Link
+          href={`/performances/${performanceId}/cast/edit`}
+          className={styles.backLink}
+          onNavigate={confirmLeaving}
+        >
           Back to Edit Cast
         </Link>
       </header>
