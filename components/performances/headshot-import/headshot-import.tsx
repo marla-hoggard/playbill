@@ -213,14 +213,18 @@ export default function HeadshotImport({
       let uploaded = 0;
       const headshotUrls = await mapInParallel(headshots, PARALLEL_UPLOADS, async ({ name, image }) => {
         if (!image) throw new Error('A headshot has no image');
-        const url = await uploadImage(image, {
-          kind: 'headshot',
-          labels: { show: performanceName, originalFilename: name },
-        });
+        const upload = () =>
+          uploadImage(image, {
+            kind: 'headshot',
+            labels: { show: performanceName, originalFilename: name },
+          });
+        // Tried twice, so one dropped request on a phone doesn't fail a page of uploads.
+        // Uploads are named by their contents, so a retry never makes a duplicate.
+        const url = await upload().catch(upload);
         uploaded++;
         setStatus({
           type: 'saving',
-          progress: `Uploading headshots (${uploaded} of ${headshots.length})…`,
+          progress: `Uploading ${uploaded} of ${headshots.length}…`,
         });
         return url;
       });
@@ -395,10 +399,10 @@ export default function HeadshotImport({
                 type="button"
                 size="sm"
                 disabled={isBusy || headshots.length === 0}
-                loading={status.type === 'saving'}
                 onClick={save}
               >
-                Save {count}
+                {/* The progress itself rather than a spinner, since a large page takes a while */}
+                {status.type === 'saving' ? status.progress : `Save ${count}`}
               </Button>
             </div>
           </>
