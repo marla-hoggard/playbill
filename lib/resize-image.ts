@@ -75,7 +75,10 @@ export function canvasToJpeg(
  *
  * Small images are re-saved too, because that drops the photo's metadata, including where it was taken.
  */
-export async function resizeImage(file: File): Promise<Blob | null> {
-  const canvas = await drawToCanvas(file, MAX_EDGE_PX);
+export async function resizeImage(
+  file: File,
+  maxEdge = MAX_EDGE_PX,
+): Promise<Blob | null> {
+  const canvas = await drawToCanvas(file, maxEdge);
   return canvas && canvasToJpeg(canvas, JPEG_QUALITY);
 }

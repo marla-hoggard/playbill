@@ -72,3 +72,55 @@ describe('signUpload', () => {
     ).toThrow('Cloudinary environment variables are missing');
   });
 });
+
+describe('signUpload replacing a headshot', () => {
+  const headshotUrl = (path: string, cloud = config.cloudName) =>
+    `https://res.cloudinary.com/${cloud}/image/upload/v1734567890/${path}`;
+  const sign = (replacingUrl: string | null, kind: 'headshot' | 'cover' = 'headshot') =>
+    ImageService.signUpload({ kind, hash, labels: {} }, replacingUrl);
+
+  it('overwrites the headshot at its current name', () => {
+    const { fields } = sign(headshotUrl(`playbill-test/headshots/${'b'.repeat(64)}.jpg`));
+
+    expect(fields).toMatchObject({
+      public_id: `playbill-test/headshots/${'b'.repeat(64)}`,
+      overwrite: 'true',
+      invalidate: 'true',
+    });
+  });
+
+  it('signs the overwrite fields too', () => {
+    const { fields } = sign(headshotUrl(`playbill-test/headshots/${'b'.repeat(64)}.jpg`));
+    const { signature, api_key: _apiKey, ...signed } = fields;
+
+    expect(signature).toBe(cloudinary.utils.api_sign_request(signed, config.apiSecret));
+  });
+
+  it.each([
+    ['another environment’s folder', headshotUrl(`playbill/headshots/${'b'.repeat(64)}.jpg`)],
+    ['another folder', headshotUrl(`playbill-test/covers/${'b'.repeat(64)}.jpg`)],
+    ['another account', headshotUrl(`playbill-test/headshots/x.jpg`, 'other-cloud')],
+    ['another site', 'https://example.com/playbill-test/headshots/x.jpg'],
+  ])('adds a new image instead of overwriting one in %s', (_, url) => {
+    const { fields } = sign(url);
+
+    expect(fields).toMatchObject({
+      public_id: `playbill-test/headshots/${hash}`,
+      overwrite: 'false',
+    });
+    expect(fields).not.toHaveProperty('invalidate');
+  });
+
+  it('adds a new image when the member has no headshot', () => {
+    expect(sign(null).fields).toMatchObject({
+      public_id: `playbill-test/headshots/${hash}`,
+      overwrite: 'false',
+    });
+  });
+
+  it('only ever overwrites headshots', () => {
+    const { fields } = sign(headshotUrl(`playbill-test/headshots/${'b'.repeat(64)}.jpg`), 'cover');
+
+    expect(fields).toMatchObject({ public_id: `playbill-test/covers/${hash}`, overwrite: 'false' });
+  });
+});

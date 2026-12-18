@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Headshot labels</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px system-ui, sans-serif; display: grid; grid-template-columns: 320px 1fr; height: 100vh; color: #171717; }
+  aside { border-right: 1px solid #ddd; display: flex; flex-direction: column; min-height: 0; }
+  aside section { padding: 0.75rem; border-bottom: 1px solid #eee; }
+  aside .headshots { flex: 1; overflow: auto; }
+  h2 { margin: 0 0 0.5rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: #666; }
+  .photos button { display: block; width: 100%; text-align: left; padding: 0.35rem 0.5rem; border: 0; background: none; border-radius: 4px; cursor: pointer; font: inherit; }
+  .photos button.current { background: #e0e7ff; font-weight: 600; }
+  .status { font-size: 0.75rem; margin-left: 0.25rem; }
+  .status.reviewed { color: #15803d; }
+  .status.guess { color: #b45309; }
+  ol { margin: 0; padding: 0; list-style: none; }
+  ol li { display: flex; gap: 0.25rem; align-items: center; padding: 0.15rem 0.25rem; border-radius: 4px; }
+  ol li.selected { background: #fee2e2; }
+  ol li .num { width: 1.75rem; color: #666; font-variant-numeric: tabular-nums; cursor: pointer; }
+  ol li input { flex: 1; min-width: 0; font: inherit; padding: 0.15rem 0.3rem; border: 1px solid #ccc; border-radius: 3px; }
+  ol li button { border: 0; background: none; cursor: pointer; padding: 0 0.2rem; color: #666; }
+  .controls { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .controls button { font: inherit; padding: 0.3rem 0.6rem; border: 1px solid #ccc; background: white; border-radius: 4px; cursor: pointer; }
+  .controls button.primary { background: #2563eb; color: white; border-color: #2563eb; }
+  .controls button:disabled { opacity: 0.5; cursor: default; }
+  .dirty { color: #b45309; font-size: 0.8rem; }
+  .help { font-size: 0.75rem; color: #555; line-height: 1.5; }
+  kbd { font: 0.7rem ui-monospace, monospace; border: 1px solid #ccc; border-radius: 3px; padding: 0 0.25rem; background: #f8f8f8; }
+  main { position: relative; overflow: auto; background: #333; }
+  .stage { position: relative; margin: 1rem auto; }
+  .stage img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+  .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  polygon { fill: rgb(225 29 72 / 0.08); stroke: #e11d48; cursor: move; }
+  polygon.selected { fill: rgb(37 99 235 / 0.12); stroke: #2563eb; }
+  circle { fill: white; stroke: #e11d48; cursor: grab; }
+  circle.selected { fill: #2563eb; stroke: white; }
+  text { fill: white; paint-order: stroke; stroke: #e11d48; font-weight: 700; pointer-events: none; }
+  .zoom { position: sticky; top: 0.5rem; left: 0.5rem; z-index: 2; display: inline-flex; gap: 0.25rem; margin: 0.5rem; }
+  .zoom button { font: inherit; padding: 0.25rem 0.5rem; border: 0; border-radius: 4px; background: white; cursor: pointer; }
+  .zoom button.current { background: #2563eb; color: white; }
+  #loupe { position: fixed; right: 1rem; bottom: 1rem; width: 260px; height: 260px; border: 2px solid white; border-radius: 6px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.5); background: #111; z-index: 3; }
+  #loupe[hidden] { display: none; }
+</style>
+</head>
+<body>
+<aside>
+  <section class="photos"><h2>Photos</h2><div id="photoList"></div></section>
+  <section>
+    <div class="controls">
+      <button id="save" class="primary">Save</button>
+      <label><input type="checkbox" id="reviewed"> Reviewed</label>
+      <span id="dirty" class="dirty"></span>
+    </div>
+  </section>
+  <section class="headshots">
+    <h2>Headshots, in reading order</h2>
+    <ol id="headshotList"></ol>
+    <div class="controls" style="margin-top: 0.5rem"><button id="add">Add headshot</button></div>
+  </section>
+  <section class="help">
+    Drag a corner, or drag inside an outline to move it all.<br>
+    <kbd>]</kbd> / <kbd>[</kbd> next / previous corner, shown in the magnifier<br>
+    Arrows nudge the corner 1px (<kbd>Shift</kbd> 10px)<br>
+    <kbd>⌘S</kbd> save · <kbd>Delete</kbd> remove selected headshot
+  </section>
+</aside>
+<main id="main">
+  <div class="zoom" id="zoom"></div>
+  <div class="stage" id="stage">
+    <img id="photo" alt="">
+    <svg id="overlay"></svg>
+  </div>
+</main>
+<canvas id="loupe" width="520" height="520" hidden></canvas>
+
+<script>
+const ZOOMS = [['Fit', 'fit'], ['50%', 0.5], ['100%', 1]];
+/** Natural pixels around the point that the magnifier shows */
+const LOUPE_SPAN = 80;
+
+let photos = [];
+let current = null; // index into photos
+let labels = null; // { reviewed, seededBy?, headshots: [{ name, corners: [{x, y} x4] }] }
+let dirty = false;
+let zoom = 'fit';
+/** { h, c }: a headshot index and a corner index (c is null when the whole outline is selected) */
+let selected = null;
+let drag = null;
+
+const $ = (id) => document.getElementById(id);
+const img = $('photo');
+const svg = $('overlay');
+const loupe = $('loupe');
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function setDirty(value) {
+  dirty = value;
+  $('dirty').textContent = dirty ? 'Unsaved changes' : '';
+}
+
+async function load() {
+  photos = await (await fetch('/api/photos')).json();
+  renderPhotoList();
+  if (photos.length) openPhoto(0);
+}
+
+function renderPhotoList() {
+  const list = $('photoList');
+  list.replaceChildren(...photos.map(({ photo, labels: l }, i) => {
+    const button = document.createElement('button');
+    button.className = i === current ? 'current' : '';
+    button.textContent = photo;
+    const status = document.createElement('span');
+    status.className = `status ${l?.reviewed ? 'reviewed' : 'guess'}`;
+    status.textContent = l?.reviewed ? '✓ reviewed' : `${l?.headshots.length ?? 0} to check`;
+    button.append(status);
+    button.onclick = () => openPhoto(i);
+    return button;
+  }));
+}
+
+function openPhoto(i) {
+  if (dirty && !confirm('Discard unsaved changes?')) return;
+  current = i;
+  labels = structuredClone(photos[i].labels ?? { reviewed: false, headshots: [] });
+  selected = null;
+  setDirty(false);
+  $('reviewed').checked = labels.reviewed;
+  img.onload = () => { applyZoom(); render(); };
+  img.src = `/photos/${encodeURIComponent(photos[i].photo)}`;
+  renderPhotoList();
+}
+
+function applyZoom() {
+  const main = $('main');
+  const { naturalWidth: w, naturalHeight: h } = img;
+  const scale = zoom === 'fit'
+    ? Math.min((main.clientWidth - 32) / w, (main.clientHeight - 80) / h)
+    : zoom;
+  const stage = $('stage');
+  stage.style.width = `${w * scale}px`;
+  stage.style.height = `${h * scale}px`;
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  $('zoom').replaceChildren(...ZOOMS.map(([label, value]) => {
+    const button = document.createElement('button');
+    button.textContent = label;
+    button.className = value === zoom ? 'current' : '';
+    button.onclick = () => { zoom = value; applyZoom(); render(); };
+    return button;
+  }));
+}
+
+/** Natural pixels per screen pixel, so handles stay the same size on screen at any zoom */
+const unit = () => img.naturalWidth / $('stage').clientWidth;
+
+function render() {
+  if (!labels || !img.naturalWidth) return;
+  const { naturalWidth: w, naturalHeight: h } = img;
+  const u = unit();
+  const nodes = [];
+  labels.headshots.forEach(({ corners }, hi) => {
+    const isSelected = selected?.h === hi;
+    const polygon = document.createElementNS(SVG_NS, 'polygon');
+    polygon.setAttribute('points', corners.map((p) => `${p.x * w},${p.y * h}`).join(' '));
+    polygon.setAttribute('stroke-width', 1.5 * u);
+    polygon.classList.toggle('selected', isSelected);
+    polygon.addEventListener('pointerdown', (e) => startDrag(e, hi, null));
+    nodes.push(polygon);
+
+    const label = document.createElementNS(SVG_NS, 'text');
+    label.setAttribute('x', corners[0].x * w + 4 * u);
+    label.setAttribute('y', corners[0].y * h + 16 * u);
+    label.setAttribute('font-size', 14 * u);
+    label.setAttribute('stroke-width', 3 * u);
+    label.textContent = hi + 1;
+    nodes.push(label);
+
+    corners.forEach((p, ci) => {
+      const circle = document.createElementNS(SVG_NS, 'circle');
+      circle.setAttribute('cx', p.x * w);
+      circle.setAttribute('cy', p.y * h);
+      circle.setAttribute('r', 6 * u);
+      circle.setAttribute('stroke-width', 1.5 * u);
+      circle.classList.toggle('selected', isSelected && selected.c === ci);
+      circle.addEventListener('pointerdown', (e) => startDrag(e, hi, ci));
+      nodes.push(circle);
+    });
+  });
+  svg.replaceChildren(...nodes);
+  renderHeadshotList();
+  renderLoupe();
+}
+
+function renderHeadshotList() {
+  const list = $('headshotList');
+  // Rebuilding would steal focus from the name being typed
+  if (list.contains(document.activeElement) && list.children.length === labels.headshots.length) {
+    [...list.children].forEach((li, i) => li.classList.toggle('selected', selected?.h === i));
+    return;
+  }
+  list.replaceChildren(...labels.headshots.map((headshot, i) => {
+    const li = document.createElement('li');
+    li.classList.toggle('selected', selected?.h === i);
+    const num = document.createElement('span');
+    num.className = 'num';
+    num.textContent = `${i + 1}.`;
+    num.onclick = () => select({ h: i, c: 0 });
+    const input = document.createElement('input');
+    input.value = headshot.name;
+    input.oninput = () => { headshot.name = input.value; setDirty(true); };
+    input.onfocus = () => { selected = { h: i, c: selected?.h === i ? selected.c : 0 }; render(); };
+    const buttons = [['↑', -1, 'Move up'], ['↓', 1, 'Move down']].map(([text, step, title]) => {
+      const b = document.createElement('button');
+      b.textContent = text;
+      b.title = title;
+      b.onclick = () => move(i, step);
+      return b;
+    });
+    const remove = document.createElement('button');
+    remove.textContent = '✕';
+    remove.title = 'Remove';
+    remove.onclick = () => removeHeadshot(i);
+    li.append(num, input, ...buttons, remove);
+    return li;
+  }));
+}
+
+function select(next) {
+  selected = next;
+  render();
+  const c = selected && labels.headshots[selected.h]?.corners[selected.c ?? 0];
+  if (c) scrollIntoView(c);
+}
+
+/** Keeps the selected corner on screen when zoomed in */
+function scrollIntoView(p) {
+  const main = $('main');
+  const stage = $('stage');
+  const x = stage.offsetLeft + p.x * stage.clientWidth;
+  const y = stage.offsetTop + p.y * stage.clientHeight;
+  if (x < main.scrollLeft || x > main.scrollLeft + main.clientWidth || y < main.scrollTop || y > main.scrollTop + main.clientHeight) {
+    main.scrollTo({ left: x - main.clientWidth / 2, top: y - main.clientHeight / 2 });
+  }
+}
+
+function move(i, step) {
+  const j = i + step;
+  if (j < 0 || j >= labels.headshots.length) return;
+  const list = labels.headshots;
+  [list[i], list[j]] = [list[j], list[i]];
+  if (selected?.h === i) selected.h = j;
+  setDirty(true);
+  $('headshotList').replaceChildren();
+  render();
+}
+
+function removeHeadshot(i) {
+  labels.headshots.splice(i, 1);
+  selected = null;
+  setDirty(true);
+  $('headshotList').replaceChildren();
+  render();
+}
+
+function toImagePoint(e) {
+  const point = svg.createSVGPoint();
+  point.x = e.clientX;
+  point.y = e.clientY;
+  const { x, y } = point.matrixTransform(svg.getScreenCTM().inverse());
+  return { x: x / img.naturalWidth, y: y / img.naturalHeight };
+}
+
+const clamp01 = (n) => Math.min(Math.max(n, 0), 1);
+
+function startDrag(e, h, c) {
+  e.preventDefault();
+  e.stopPropagation();
+  svg.setPointerCapture(e.pointerId);
+  selected = { h, c };
+  drag = { h, c, start: toImagePoint(e), original: structuredClone(labels.headshots[h].corners) };
+  render();
+}
+
+svg.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const p = toImagePoint(e);
+  const corners = labels.headshots[drag.h].corners;
+  if (drag.c === null) {
+    const dx = p.x - drag.start.x;
+    const dy = p.y - drag.start.y;
+    drag.original.forEach((o, i) => { corners[i] = { x: clamp01(o.x + dx), y: clamp01(o.y + dy) }; });
+  } else {
+    corners[drag.c] = { x: clamp01(p.x), y: clamp01(p.y) };
+  }
+  setDirty(true);
+  render();
+});
+svg.addEventListener('pointerup', () => { drag = null; });
+svg.addEventListener('pointercancel', () => { drag = null; });
+
+/** Shows the selected corner at 3x its natural size, so it can be placed to the pixel */
+function renderLoupe() {
+  const corner = selected && selected.c !== null && labels.headshots[selected.h]?.corners[selected.c];
+  loupe.hidden = !corner;
+  if (!corner) return;
+  const ctx = loupe.getContext('2d');
+  const { naturalWidth: w, naturalHeight: h } = img;
+  const cx = corner.x * w;
+  const cy = corner.y * h;
+  const scale = loupe.width / (LOUPE_SPAN * 2);
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = '#111';
+  ctx.fillRect(0, 0, loupe.width, loupe.height);
+  ctx.drawImage(img, cx - LOUPE_SPAN, cy - LOUPE_SPAN, LOUPE_SPAN * 2, LOUPE_SPAN * 2, 0, 0, loupe.width, loupe.height);
+  const toLoupe = (p) => [(p.x * w - cx + LOUPE_SPAN) * scale, (p.y * h - cy + LOUPE_SPAN) * scale];
+  ctx.strokeStyle = '#2563eb';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  labels.headshots[selected.h].corners.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](...toLoupe(p)));
+  ctx.closePath();
+  ctx.stroke();
+  ctx.strokeStyle = 'rgb(255 255 255 / 0.8)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(loupe.width / 2, 0); ctx.lineTo(loupe.width / 2, loupe.height);
+  ctx.moveTo(0, loupe.height / 2); ctx.lineTo(loupe.width, loupe.height / 2);
+  ctx.stroke();
+}
+
+function stepCorner(step) {
+  const total = labels.headshots.length * 4;
+  if (!total) return;
+  const index = selected ? selected.h * 4 + (selected.c ?? 0) : step > 0 ? -1 : 0;
+  const next = (index + step + total) % total;
+  select({ h: Math.floor(next / 4), c: next % 4 });
+}
+
+function nudge(dx, dy) {
+  const corner = labels.headshots[selected.h].corners[selected.c];
+  corner.x = clamp01(corner.x + dx / img.naturalWidth);
+  corner.y = clamp01(corner.y + dy / img.naturalHeight);
+  setDirty(true);
+  render();
+}
+
+async function save() {
+  labels.reviewed = $('reviewed').checked;
+  const response = await fetch(`/labels/${encodeURIComponent(photos[current].photo)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(labels),
+  });
+  if (!response.ok) {
+    alert(`Save failed: ${await response.text()}`);
+    return;
+  }
+  photos[current].labels = structuredClone(labels);
+  setDirty(false);
+  renderPhotoList();
+}
+
+$('save').onclick = save;
+$('reviewed').onchange = () => setDirty(true);
+$('add').onclick = () => {
+  // A small square in the middle of what's on screen, to drag into place
+  const main = $('main');
+  const stage = $('stage');
+  const cx = clamp01((main.scrollLeft + main.clientWidth / 2 - stage.offsetLeft) / stage.clientWidth);
+  const cy = clamp01((main.scrollTop + main.clientHeight / 2 - stage.offsetTop) / stage.clientHeight);
+  const r = 0.05;
+  labels.headshots.push({
+    name: '',
+    corners: [
+      { x: cx - r, y: cy - r }, { x: cx + r, y: cy - r },
+      { x: cx + r, y: cy + r }, { x: cx - r, y: cy + r },
+    ].map(({ x, y }) => ({ x: clamp01(x), y: clamp01(y) })),
+  });
+  selected = { h: labels.headshots.length - 1, c: 0 };
+  setDirty(true);
+  $('headshotList').replaceChildren();
+  render();
+};
+
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+    e.preventDefault();
+    save();
+    return;
+  }
+  if (e.target instanceof HTMLInputElement) return;
+  if (e.key === ']') stepCorner(1);
+  else if (e.key === '[') stepCorner(-1);
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && selected) removeHeadshot(selected.h);
+  else if (selected && selected.c !== null && e.key.startsWith('Arrow')) {
+    e.preventDefault();
+    const step = e.shiftKey ? 10 : 1;
+    const [dx, dy] = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    nudge(dx, dy);
+  }
+});
+window.addEventListener('resize', () => { if (zoom === 'fit') { applyZoom(); render(); } });
+window.addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
+
+load();
+</script>
+</body>
+</html>

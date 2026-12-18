@@ -66,11 +66,12 @@ interface ImageCropperProps {
   imageUrl: string;
   initialShape: CropShape;
   onCrop: (shape: CropShape) => Promise<void>;
-  /** Keep the whole photo */
-  onSkip: () => void;
+  /** Keep the whole photo. Without it, there's no button to */
+  onSkip?: () => void;
   onCancel: () => void;
   /** The browser can't display this image, so it can't be cropped here */
   onUnreadable: () => void;
+  title?: string;
 }
 
 /**
@@ -88,6 +89,7 @@ export default function ImageCropper({
   onSkip,
   onCancel,
   onUnreadable,
+  title = 'Crop photo',
 }: ImageCropperProps) {
   const titleId = useId();
   const imageRef = useRef<HTMLImageElement>(null);
@@ -169,7 +171,7 @@ export default function ImageCropper({
       <div className={styles.cropper} role="group" aria-labelledby={titleId}>
         <header className={styles.header}>
           <h2 id={titleId} className={styles.title}>
-            Crop photo
+            {title}
           </h2>
           <div className={styles.views}>
             <Button
@@ -316,15 +318,17 @@ export default function ImageCropper({
           >
             Cancel
           </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            disabled={isCropping}
-            onClick={onSkip}
-          >
-            Use full photo
-          </Button>
+          {onSkip && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={isCropping}
+              onClick={onSkip}
+            >
+              Use full photo
+            </Button>
+          )}
           <Button
             type="button"
             size="sm"

@@ -62,3 +62,17 @@ export function parseNames(text: string): string[] {
   }
   return [...names.values()];
 }
+
+/**
+ * Tidies a name read from a photo: one line, single spaces, and no spaces just inside quotes,
+ * which AI reading sometimes adds around a nickname: `Takia “ Tiki” Hopson` becomes
+ * `Takia “Tiki” Hopson`. The quote marks themselves are kept as printed.
+ */
+export function tidyName(name: string): string {
+  return name
+    .replace(/\s+/g, ' ')
+    .replace(/([“‘])\s+/g, '$1')
+    .replace(/\s+([”’])/g, '$1')
+    .replace(/"\s*([^"]*?)\s*"/g, '"$1"')
+    .trim();
+}

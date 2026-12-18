@@ -36,4 +36,19 @@ describe('POST /api/images', () => {
 
     expect(response.status).toBe(400);
   });
+
+  it('returns 404 when replacing the headshot of an unknown member', async () => {
+    vi.mocked(headers).mockResolvedValue(await signUpTestUser(testDb));
+
+    const response = await POST(
+      uploadRequest({
+        kind: 'headshot',
+        hash: 'a'.repeat(64),
+        labels: {},
+        replaceHeadshotOf: 'missing',
+      }),
+    );
+
+    expect(response.status).toBe(404);
+  });
 });

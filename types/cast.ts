@@ -2,9 +2,13 @@ import { castCredits, castMembers } from '@/server/db/schema';
 import { getNameKey } from '@/lib/match-names';
 import { createSelectSchema } from 'drizzle-zod';
 import { z } from 'zod';
+import { ZHeadshotSource } from '@/types/image';
 
 /** The database schema for a cast member: one per person per performance */
-export const ZDbCastMember = createSelectSchema(castMembers);
+export const ZDbCastMember = createSelectSchema(castMembers, {
+  // A JSON column, which would otherwise accept any JSON
+  headshotSource: ZHeadshotSource.nullable(),
+});
 export type DbCastMember = z.infer<typeof ZDbCastMember>;
 
 /**
@@ -106,7 +110,12 @@ export const ZImportCastMembersPayload = z.object({
     ZImportedName.extend({
       // An import only ever adds or replaces these, so there's no null to remove them
       headshotUrl: z.string().min(1).optional(),
+      /** Where `headshotUrl` was cropped from. Only with `headshotUrl`, which replaces any old one */
+      headshotSource: ZHeadshotSource.optional(),
       bio: z.string().trim().min(1).optional(),
+    }).refine(({ headshotUrl, headshotSource }) => !headshotSource || headshotUrl, {
+      message: 'A headshot source needs its headshot',
+      path: ['headshotSource'],
     }),
   ),
 });

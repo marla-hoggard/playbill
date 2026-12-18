@@ -13,11 +13,14 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed-cast": "tsx --conditions=react-server scripts/seed-cast-list.ts",
+    "ai:eval": "tsx scripts/ai-eval/index.ts",
+    "ai:label": "tsx scripts/label-headshots/server.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@google/genai": "^3.11.1",
     "better-auth": "^1.7.30",
     "cloudinary": "^2.12.0",
     "clsx": "^2.1.1",
@@ -47,6 +50,7 @@
     "eslint-config-next": "16.5.1",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-unused-imports": "^4.4.1",
+    "sharp": "^0.35.6",
     "testcontainers": "^12.2.2",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",

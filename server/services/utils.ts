@@ -43,6 +43,7 @@ export const castMemberSelectColumns = {
   personId: true,
   nameAsBilled: true,
   headshotUrl: true,
+  headshotSource: true,
   bio: true,
 } as const satisfies ColumnSelection<DbCastMember>;
 

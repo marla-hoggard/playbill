@@ -19,6 +19,8 @@ import {
   createTestPerformance,
   createTestPerson,
 } from '@/tests/utils/fixtures';
+import { createStraightShape } from '@/lib/crop-image';
+import type { HeadshotSource } from '@/types/image';
 
 const testDb = getTestDb();
 const PerformanceService = createPerformanceService(testDb);
@@ -611,6 +613,99 @@ describe('Cast Service - imports', () => {
     ]);
   });
 
+  describe('headshot sources', () => {
+    const source = (pageUrl: string): HeadshotSource => ({
+      version: 1,
+      pageUrl,
+      shape: createStraightShape([
+        { x: 0.1, y: 0.1 },
+        { x: 0.3, y: 0.1 },
+        { x: 0.3, y: 0.4 },
+        { x: 0.1, y: 0.4 },
+      ]),
+    });
+
+    it('should save where each headshot was cropped from, which may be different pages', async () => {
+      const result = await importMembers([
+        {
+          nameAsBilled: 'Jane Doe',
+          headshotUrl: 'jane.jpg',
+          headshotSource: source('https://example.com/page-1.jpg'),
+        },
+        {
+          nameAsBilled: 'Sam Smith',
+          headshotUrl: 'sam.jpg',
+          headshotSource: source('https://example.com/insert.jpg'),
+        },
+      ]);
+
+      expect(result.castMembers.map((m) => m.headshotSource?.pageUrl)).toEqual([
+        'https://example.com/page-1.jpg',
+        'https://example.com/insert.jpg',
+      ]);
+    });
+
+    it('should keep the source when a bio is imported or the cast is saved unchanged', async () => {
+      const initial = await importMembers([
+        {
+          nameAsBilled: 'Jane Doe',
+          headshotUrl: 'jane.jpg',
+          headshotSource: source('https://example.com/page.jpg'),
+        },
+      ]);
+
+      await importMembers([{ nameAsBilled: 'Jane Doe', bio: 'Jane bio' }]);
+      const saved = await CastService.saveCast(toPayload(await getShow()));
+
+      expect(saved.castMembers[0].headshotSource).toEqual(
+        initial.castMembers[0].headshotSource,
+      );
+    });
+
+    it('should clear the source when the headshot is replaced without one', async () => {
+      await importMembers([
+        {
+          nameAsBilled: 'Jane Doe',
+          headshotUrl: 'jane.jpg',
+          headshotSource: source('https://example.com/page.jpg'),
+        },
+      ]);
+
+      const imported = await importMembers([
+        { nameAsBilled: 'Jane Doe', headshotUrl: 'jane-2.jpg' },
+      ]);
+      expect(imported.castMembers[0].headshotSource).toBeNull();
+
+      await importMembers([
+        {
+          nameAsBilled: 'Jane Doe',
+          headshotUrl: 'jane-3.jpg',
+          headshotSource: source('https://example.com/page.jpg'),
+        },
+      ]);
+      const show = await getShow();
+      const saved = await CastService.saveCast({
+        ...toPayload(show),
+        members: [{ ...show.castMembers[0], headshotUrl: 'uploaded.jpg' }],
+      });
+      expect(saved.castMembers[0].headshotSource).toBeNull();
+    });
+
+    it('should reject a source without a headshot', async () => {
+      await expect(
+        CastService.importCastMembers({
+          performanceId,
+          members: [
+            {
+              nameAsBilled: 'Jane Doe',
+              headshotSource: source('https://example.com/page.jpg'),
+            },
+          ],
+        }),
+      ).rejects.toThrow(ZodError);
+    });
+  });
+
   describe('names that are not in an existing cast', () => {
     let initial: CompletePerformance;
 
@@ -705,6 +800,29 @@ describe('Cast Service - imports', () => {
     await expect(
       CastService.importCastRoles({ ...missing, roles: [] }),
     ).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+describe('Cast Service - getHeadshotUrl', () => {
+  it('returns the member’s headshot, or null without one', async () => {
+    const performance = createTestPerformance();
+    await testDb.insert(schema.performances).values(performance);
+    const [person, other] = [createTestPerson(), createTestPerson()];
+    await testDb.insert(schema.people).values([person, other]);
+    const withHeadshot = createTestCastMember(performance.id, person.id, {
+      headshotUrl: 'https://res.cloudinary.com/c/image/upload/v1/a.jpg',
+    });
+    const without = createTestCastMember(performance.id, other.id);
+    await testDb.insert(schema.castMembers).values([withHeadshot, without]);
+
+    expect(await CastService.getHeadshotUrl(withHeadshot.id)).toBe(
+      'https://res.cloudinary.com/c/image/upload/v1/a.jpg',
+    );
+    expect(await CastService.getHeadshotUrl(without.id)).toBeNull();
+  });
+
+  it('throws NotFoundError for an unknown member', async () => {
+    await expect(CastService.getHeadshotUrl('missing')).rejects.toThrow(NotFoundError);
   });
 });
 

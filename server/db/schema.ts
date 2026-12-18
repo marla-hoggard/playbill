@@ -12,7 +12,9 @@ import {
   uniqueIndex,
   check,
   pgEnum,
+  jsonb,
 } from 'drizzle-orm/pg-core';
+import type { HeadshotSource } from '@/types/image';
 
 export const performanceLevel = pgEnum('performance_level', PERFORMANCE_LEVELS);
 
@@ -175,6 +177,9 @@ export const castMembers = pgTable(
       .references(() => people.id),
     nameAsBilled: text('name_as_billed').notNull(),
     headshotUrl: text('headshot_url'),
+    // Where the headshot was cropped from, so it can be cropped again. Null when it wasn't
+    // cropped from a page here, and cleared whenever the headshot is replaced some other way
+    headshotSource: jsonb('headshot_source').$type<HeadshotSource>(),
     bio: text('bio'),
     // The order the members were listed in, which is all there is to go by until they have roles.
     // The order of the cast list itself is each role's billingOrder

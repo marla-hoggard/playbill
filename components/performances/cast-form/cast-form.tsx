@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, useTransition } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   type CastMemberErrors,
@@ -9,6 +10,8 @@ import {
 } from '@/actions/cast';
 import Button from '@/components/ui/Button/button';
 import { useToast } from '@/components/ui/Toast/toast';
+import { confirmLeaving, useWarnBeforeLeaving } from '@/components/layout/unsaved-changes';
+import EditTitle from '@/components/performances/edit-title/edit-title';
 import { findByName, parseNames } from '@/lib/match-names';
 import type {
   PerformanceCastCredit,
@@ -71,6 +74,13 @@ export function CastForm({
     setMemberErrors({});
     setRoleErrors({});
   }
+
+  // Compared by value, so changes that are undone don't count
+  const hasUnsavedChanges =
+    newNames.trim() !== '' ||
+    JSON.stringify(members) !== JSON.stringify(castMembers.map(rowFromMember)) ||
+    JSON.stringify(roles) !== JSON.stringify(castList.map(rowFromCredit));
+  useWarnBeforeLeaving(hasUnsavedChanges);
 
   const createKey = () => {
     addedRowCount.current += 1;
@@ -189,8 +199,18 @@ export function CastForm({
   return (
     <form onSubmit={handleSubmit} className={styles.form} noValidate>
       <header>
-        <h1 className={styles.title}>Edit Cast</h1>
-        <p className={styles.subtitle}>{performanceName}</p>
+        <EditTitle
+          title="Edit Cast"
+          performanceId={performanceId}
+          performanceName={performanceName}
+        />
+        <Link
+          href={`/performances/${performanceId}/cast/headshots`}
+          className={styles.headerLink}
+          onNavigate={confirmLeaving}
+        >
+          Import or adjust headshots
+        </Link>
       </header>
 
       <section className={styles.section}>

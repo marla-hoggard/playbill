@@ -5,12 +5,10 @@ import {
   getContext,
   MAX_EDGE_PX,
 } from '@/lib/resize-image';
+import type { CropShape, CurvePoint, Point } from '@/types/image';
 
-/** A position in an image, or a distance, as a fraction of its width and height */
-export interface Point {
-  x: number;
-  y: number;
-}
+// Defined with the other image types, so saved shapes can be checked
+export type { CropShape, CurvePoint, Point };
 
 interface Size {
   width: number;
@@ -18,28 +16,6 @@ interface Size {
 }
 
 type FourPoints = readonly [Point, Point, Point, Point];
-
-/** A point that one side of the outline passes through, pulling it away from a straight line */
-export interface CurvePoint {
-  /** How far along the side it is, from 0 to 1 in the finished rectangle */
-  position: number;
-  /** The distance from the straight line between the corners */
-  offset: Point;
-}
-
-/** The outline of something in a photo, such as a page, that should become a rectangle */
-export interface CropShape {
-  /** Top left, top right, bottom right, bottom left */
-  corners: FourPoints;
-  /**
-   * Top, right, bottom, left. Each runs left to right or top to bottom, in order of position.
-   * The top and bottom need two points because a bound page curls sharply near its spine and is
-   * almost flat after that, which a single arc can't follow.
-   */
-  curves: readonly [CurvePoint[], CurvePoint[], CurvePoint[], CurvePoint[]];
-  /** Degrees to turn the flattened image clockwise */
-  rotation: number;
-}
 
 /** The point being moved, or the whole outline. Indexes match the order in CropShape. */
 export type CropTarget =
@@ -66,6 +42,108 @@ export const DEFAULT_CROP_SHAPE: CropShape = {
   ],
   rotation: 0,
 };
+
+/**
+ * An outline with straight sides through four corners, such as the AI finds for a headshot.
+ * Its curve points are in the same places as the default shape's, so they can be dragged to bend it.
+ */
+export function createStraightShape(corners: CropShape['corners']): CropShape {
+  return { corners, curves: DEFAULT_CROP_SHAPE.curves, rotation: 0 };
+}
+
+/**
+ * Moves each side of the outline inward by a fraction of the finished rectangle, following its
+ * perspective and curves. Trims a sliver of the page that an outline slightly too large would
+ * include, at the cost of the same sliver of the picture when it's exact. A negative fraction
+ * moves the sides outward instead, to show what's around the outline.
+ */
+export function insetShape(shape: CropShape, fraction: number): CropShape {
+  const toPhoto = createShapeMap(shape);
+  const near = fraction;
+  const far = 1 - fraction;
+  return {
+    corners: [
+      toPhoto({ x: near, y: near }),
+      toPhoto({ x: far, y: near }),
+      toPhoto({ x: far, y: far }),
+      toPhoto({ x: near, y: far }),
+    ],
+    // The new corners already account for the curves, which stay only to be adjusted by hand
+    curves: DEFAULT_CROP_SHAPE.curves,
+    rotation: shape.rotation,
+  };
+}
+
+/** A rectangle within a photo, as fractions of its width and height */
+export interface Region {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The part of the photo around the shape, with `padding` (a fraction of the shape's size) on every
+ * side, within the photo. Lets something small, like one headshot on a page, be adjusted close up.
+ */
+export function getRegionAround(shape: CropShape, padding: number): Region {
+  const outline = getOutline(shape);
+  const xs = outline.map(({ x }) => x);
+  const ys = outline.map(({ y }) => y);
+  const padX = (Math.max(...xs) - Math.min(...xs)) * padding;
+  const padY = (Math.max(...ys) - Math.min(...ys)) * padding;
+  const left = clamp(Math.min(...xs) - padX, 0, 1);
+  const top = clamp(Math.min(...ys) - padY, 0, 1);
+  return {
+    left,
+    top,
+    width: clamp(Math.max(...xs) + padX, 0, 1) - left,
+    height: clamp(Math.max(...ys) + padY, 0, 1) - top,
+  };
+}
+
+/** Moves a shape from the whole photo into a region of it, or back again with `toPhoto` */
+function convertShape(
+  { corners, curves, rotation }: CropShape,
+  convertPoint: (p: Point) => Point,
+  convertOffset: (p: Point) => Point,
+): CropShape {
+  const [a, b, c, d] = corners.map(convertPoint);
+  const convertCurve = (curve: CurvePoint[]) =>
+    curve.map(({ position, offset }) => ({ position, offset: convertOffset(offset) }));
+  const [top, right, bottom, left] = curves.map(convertCurve);
+  return { corners: [a, b, c, d], curves: [top, right, bottom, left], rotation };
+}
+
+export function shapeInRegion(shape: CropShape, region: Region): CropShape {
+  return convertShape(
+    shape,
+    ({ x, y }) => ({ x: (x - region.left) / region.width, y: (y - region.top) / region.height }),
+    ({ x, y }) => ({ x: x / region.width, y: y / region.height }),
+  );
+}
+
+export function shapeInPhoto(shape: CropShape, region: Region): CropShape {
+  return convertShape(
+    shape,
+    ({ x, y }) => ({ x: region.left + x * region.width, y: region.top + y * region.height }),
+    ({ x, y }) => ({ x: x * region.width, y: y * region.height }),
+  );
+}
+
+/**
+ * The outline grown by `margin` on every side, and where the original outline sits within the
+ * image cropped with it, as fractions. Shows a crop in the context of the page around it.
+ */
+export function getShapeWithMargin(shape: CropShape, margin: number) {
+  return { shape: insetShape(shape, -margin), frame: getMarginFrame(margin) };
+}
+
+/** Where an outline sits within the image cropped with `margin` around it, the same for any shape */
+export function getMarginFrame(margin: number) {
+  const size = 1 + 2 * margin;
+  return { left: margin / size, top: margin / size, width: 1 / size, height: 1 / size };
+}
 
 export const MAX_ROTATION = 10;
 
@@ -548,6 +626,53 @@ export async function cropImage(file: File, shape: CropShape): Promise<File> {
 
   const canvas = document.createElement('canvas');
   drawCropped(canvas, source, shape);
+  const blob = await canvasToJpeg(canvas, CROP_JPEG_QUALITY);
+  return new File([blob], file.name, { type: blob.type });
+}
+
+/**
+ * Cuts out many shapes from one photo, reading its pixels only once. Each result is shrunk to fit
+ * within `maxEdge`, and is null for a shape that can't be flattened.
+ */
+export async function cropImages(
+  file: File,
+  shapes: CropShape[],
+  maxEdge = MAX_EDGE_PX,
+): Promise<(File | null)[]> {
+  const source = await readPixels(file, SOURCE_MAX_EDGE_PX);
+  if (!source) throw new Error('This browser cannot read the image');
+
+  const canvas = document.createElement('canvas');
+  const results: (File | null)[] = [];
+  for (const [i, shape] of shapes.entries()) {
+    if (!isShapeValid(shape)) {
+      results.push(null);
+      continue;
+    }
+    drawCropped(canvas, source, shape, maxEdge);
+    const blob = await canvasToJpeg(canvas, CROP_JPEG_QUALITY);
+    results.push(new File([blob], `${i + 1}.jpg`, { type: blob.type }));
+  }
+  return results;
+}
+
+/** Copies a region of a photo into a new image, at the photo's full detail up to `maxEdge` */
+export async function cutRegion(
+  file: File,
+  region: Region,
+  maxEdge = SOURCE_MAX_EDGE_PX,
+): Promise<File> {
+  const source = await readPixels(file, maxEdge);
+  if (!source) throw new Error('This browser cannot read the image');
+
+  const left = Math.floor(region.left * source.width);
+  const top = Math.floor(region.top * source.height);
+  const width = Math.max(1, Math.round(region.width * source.width));
+  const height = Math.max(1, Math.round(region.height * source.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  getContext(canvas).putImageData(source, -left, -top, left, top, width, height);
   const blob = await canvasToJpeg(canvas, CROP_JPEG_QUALITY);
   return new File([blob], file.name, { type: blob.type });
 }

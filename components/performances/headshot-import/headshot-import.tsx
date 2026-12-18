@@ -1,0 +1,475 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  ArrowLeft as ArrowLeftIcon,
+  ArrowRight as ArrowRightIcon,
+  Camera as CameraIcon,
+  ImagePlus as ImagePlusIcon,
+  Plus as PlusIcon,
+} from 'lucide-react';
+import { importHeadshots } from '@/actions/cast';
+import Button from '@/components/ui/Button/button';
+import { useToast } from '@/components/ui/Toast/toast';
+import { confirmLeaving, useWarnBeforeLeaving } from '@/components/layout/unsaved-changes';
+import EditTitle from '@/components/performances/edit-title/edit-title';
+import { createStraightShape, insetShape } from '@/lib/crop-image';
+import { getNameKey } from '@/lib/match-names';
+import { copyToMemory } from '@/lib/read-file';
+import { resizeImage } from '@/lib/resize-image';
+import { uploadImage } from '@/lib/upload-image';
+import { ZFindHeadshotsResult } from '@/types/ai';
+import type { PerformanceCastMember } from '@/types/performance';
+import CropReview from './crop-review';
+import HeadshotCropper, { renderHeadshots } from './headshot-cropper';
+import PageOverview from './page-overview';
+import type { ReviewHeadshot } from './review-headshot';
+import SavedHeadshots from './saved-headshots';
+import styles from './headshot-import.module.css';
+
+/**
+ * How far each AI outline is moved inward, as a fraction of the headshot. The AI's corners are
+ * usually a little off, and trimming hides a sliver of page at the edge. Measured with
+ * `pnpm ai:eval`: about 90% of headshots are within this.
+ */
+const AI_TRIM = 0.03;
+/** Keeps the full detail of a phone photo, so headshots can be cropped from it again later */
+const PAGE_MAX_EDGE = 4096;
+const PARALLEL_UPLOADS = 4;
+/** Where a headshot the AI missed starts, for the user to drag into place */
+const NEW_HEADSHOT_SHAPE = createStraightShape([
+  { x: 0.4, y: 0.4 },
+  { x: 0.6, y: 0.4 },
+  { x: 0.6, y: 0.62 },
+  { x: 0.4, y: 0.62 },
+]);
+
+interface HeadshotImportProps {
+  performanceId: string;
+  performanceName: string;
+  castMembers: PerformanceCastMember[];
+}
+
+/** The two review steps: the whole page with names, then each crop */
+type Step = 'page' | 'crops';
+
+type Status =
+  | { type: 'idle' }
+  | { type: 'reading' }
+  | { type: 'finding' }
+  | { type: 'review'; step: Step }
+  | { type: 'saving'; progress: string };
+
+/** Which headshot is open in the cropper, or a new one the AI missed */
+type Editing = { key: string } | { type: 'new' };
+
+let nextKey = 0;
+const createKey = () => `headshot-${nextKey++}`;
+
+/**
+ * Finds the headshots on a photo of a playbill page with AI, then reviews them in two steps: the
+ * whole page with each outline numbered beside its name, then each headshot straightened and
+ * cropped. Saves them to the cast, each keeping its outline on the page so it can be cropped again
+ * later from the saved headshots below.
+ */
+export default function HeadshotImport({
+  performanceId,
+  performanceName,
+  castMembers,
+}: HeadshotImportProps) {
+  const router = useRouter();
+  const { toast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const [page, setPage] = useState<File | null>(null);
+  const [headshots, setHeadshots] = useState<ReviewHeadshot[]>([]);
+  const [status, setStatus] = useState<Status>({ type: 'idle' });
+  /** How long the AI took, to show with the results */
+  const [seconds, setSeconds] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [showNameErrors, setShowNameErrors] = useState(false);
+  const isBusy = ['reading', 'finding', 'saving'].includes(status.type);
+  // Headshots found on a page but not saved yet. Saved headshots are adjusted and saved one at a time.
+  const hasUnsavedChanges = status.type === 'review' || status.type === 'saving';
+  useWarnBeforeLeaving(hasUnsavedChanges);
+  // Saving shows the crops it's uploading
+  const step: Step | null =
+    status.type === 'review' ? status.step : status.type === 'saving' ? 'crops' : null;
+
+  const reset = () => {
+    setPage(null);
+    setHeadshots([]);
+    setStatus({ type: 'idle' });
+    setShowNameErrors(false);
+  };
+
+  const findHeadshots = async (original: File, image: Blob) => {
+    setStatus({ type: 'finding' });
+    const started = Date.now();
+    const body = new FormData();
+    body.append('image', image, original.name);
+    body.append('performanceId', performanceId);
+    const response = await fetch('/api/ai/headshots', { method: 'POST', body });
+    const json: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(
+        json && typeof json === 'object' && 'message' in json && typeof json.message === 'string'
+          ? json.message
+          : `Something went wrong (${response.status})`,
+      );
+    }
+    const result = ZFindHeadshotsResult.parse(json);
+
+    const shapes = result.headshots.map(({ corners }) =>
+      insetShape(createStraightShape(corners), AI_TRIM),
+    );
+    const rendered = await renderHeadshots(original, shapes);
+    setHeadshots(
+      result.headshots.map(({ name }, i) => ({
+        key: createKey(),
+        name,
+        shape: shapes[i],
+        ...rendered[i],
+      })),
+    );
+    setSeconds((Date.now() - started) / 1000);
+    setStatus({ type: 'review', step: 'page' });
+  };
+
+  const handleFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    setError(null);
+    reset();
+    setStatus({ type: 'reading' });
+    try {
+      if (!file.type.startsWith('image/')) throw new Error('Please choose an image');
+      const original = await copyToMemory(file);
+      // The AI reads a 2000px copy as well as the original, and it uploads much faster.
+      // Headshots are cropped in this browser, so it has to be able to read the photo.
+      const image = await resizeImage(original);
+      if (!image) {
+        throw new Error('This browser can’t read this photo. Please choose a JPEG or PNG.');
+      }
+      setPage(original);
+      await findHeadshots(original, image);
+    } catch (findError) {
+      console.error('Could not find headshots:', findError);
+      setError(
+        findError instanceof Error
+          ? findError.message
+          : 'Something went wrong. Please try again.',
+      );
+      setStatus({ type: 'idle' });
+    } finally {
+      // Otherwise choosing the same file again wouldn't fire a change event.
+      // Waits until the file is read, in case clearing the input ends the browser's access to it.
+      input.value = '';
+    }
+  };
+
+  const update = (key: string, changes: Partial<ReviewHeadshot>) =>
+    setHeadshots((current) => current.map((h) => (h.key === key ? { ...h, ...changes } : h)));
+  const remove = (key: string) =>
+    setHeadshots((current) => current.filter((h) => h.key !== key));
+
+  const nameErrors = getNameErrors(headshots);
+
+  /** Names can be edited on either step, so problems are shown on whichever one is open */
+  const checkNames = (): boolean => {
+    setShowNameErrors(true);
+    if (!Object.keys(nameErrors).length) return true;
+    setError('Please fix the highlighted names');
+    return false;
+  };
+
+  const goToCrops = () => {
+    if (!checkNames()) return;
+    setError(null);
+    setStatus({ type: 'review', step: 'crops' });
+  };
+
+  const save = async () => {
+    if (!page || !checkNames()) return;
+    if (headshots.some(({ image }) => !image)) {
+      setError('Please adjust the headshots that couldn’t be cropped, or remove them');
+      return;
+    }
+    setError(null);
+
+    try {
+      setStatus({ type: 'saving', progress: 'Uploading the page photo…' });
+      const pageUrl = await uploadImage(page, {
+        kind: 'rawHeadshots',
+        labels: { show: performanceName, originalFilename: page.name },
+        maxEdge: PAGE_MAX_EDGE,
+      });
+
+      let uploaded = 0;
+      const headshotUrls = await mapInParallel(headshots, PARALLEL_UPLOADS, async ({ name, image }) => {
+        if (!image) throw new Error('A headshot has no image');
+        const upload = () =>
+          uploadImage(image, {
+            kind: 'headshot',
+            labels: { show: performanceName, originalFilename: name },
+          });
+        // Tried twice, so one dropped request on a phone doesn't fail a page of uploads.
+        // Uploads are named by their contents, so a retry never makes a duplicate.
+        const url = await upload().catch(upload);
+        uploaded++;
+        setStatus({
+          type: 'saving',
+          progress: `Uploading ${uploaded} of ${headshots.length}…`,
+        });
+        return url;
+      });
+
+      setStatus({ type: 'saving', progress: 'Saving…' });
+      const result = await importHeadshots({
+        performanceId,
+        members: headshots.map(({ name, shape }, i) => ({
+          nameAsBilled: name.trim(),
+          // The user has reviewed every name, including the ones marked New
+          isConfirmedNew: true,
+          headshotUrl: headshotUrls[i],
+          headshotSource: { version: 1, pageUrl, shape },
+        })),
+      });
+      if (!result.saved) throw new Error(result.message);
+
+      toast({
+        type: 'success',
+        title: `Saved ${headshots.length} ${headshots.length === 1 ? 'headshot' : 'headshots'}`,
+      });
+      reset();
+      router.refresh();
+    } catch (saveError) {
+      console.error('Could not save headshots:', saveError);
+      setError(
+        saveError instanceof Error ? saveError.message : 'Could not save the headshots',
+      );
+      setStatus({ type: 'review', step: 'crops' });
+    }
+  };
+
+  const editingHeadshot =
+    editing && 'key' in editing ? headshots.find((h) => h.key === editing.key) : null;
+  const count = `${headshots.length} ${headshots.length === 1 ? 'headshot' : 'headshots'}`;
+  const addButton = (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      disabled={isBusy}
+      onClick={() => setEditing({ type: 'new' })}
+    >
+      <PlusIcon size={16} aria-hidden /> Add a headshot the AI missed
+    </Button>
+  );
+
+  return (
+    <div className={styles.headshotImport}>
+      <header>
+        <EditTitle
+          title="Headshots"
+          performanceId={performanceId}
+          performanceName={performanceName}
+        />
+        <Link
+          href={`/performances/${performanceId}/cast/edit`}
+          className={styles.backLink}
+          onNavigate={confirmLeaving}
+        >
+          Back to Edit Cast
+        </Link>
+      </header>
+
+      <section className={styles.section}>
+        <h2 className={styles.heading}>Import from a photo</h2>
+        <p className={styles.intro}>
+          Take or choose a photo of the page of headshots. The AI finds each headshot and the name
+          under it, then you can check them before saving.
+        </p>
+
+        {/* Unnamed, so the files aren't included if this is ever inside a form */}
+        <input ref={fileInputRef} type="file" accept="image/*" hidden onChange={handleFile} />
+        {/* `capture` opens the camera directly. It's a separate input because some Android
+            browsers offer only the photo library without it, and only the camera with it. */}
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+          onChange={handleFile}
+        />
+
+        <div className={styles.actions}>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className={styles.cameraButton}
+            disabled={isBusy}
+            onClick={() => cameraInputRef.current?.click()}
+          >
+            <CameraIcon size={16} aria-hidden /> Take photo
+          </Button>
+          <Button
+            type="button"
+            variant={page ? 'secondary' : 'primary'}
+            size="sm"
+            disabled={isBusy}
+            loading={status.type === 'reading'}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <ImagePlusIcon size={16} aria-hidden />{' '}
+            {page ? 'Choose another photo' : 'Choose photo'}
+          </Button>
+        </div>
+
+        <p className={styles.status} role="status">
+          {status.type === 'finding' && 'Finding headshots… This can take up to a minute.'}
+          {step === 'page' &&
+            `Found ${count} in ${seconds.toFixed(1)}s. Check that each one is outlined, in order, with the right name.`}
+          {status.type === 'review' &&
+            step === 'crops' &&
+            'Check each crop, and adjust any that need it.'}
+          {status.type === 'saving' && status.progress}
+        </p>
+        {error && (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        )}
+
+        {page && step === 'page' && (
+          <>
+            <PageOverview
+              page={page}
+              headshots={headshots}
+              castMembers={castMembers}
+              nameErrors={showNameErrors ? nameErrors : {}}
+              disabled={isBusy}
+              onRename={(key, name) => update(key, { name })}
+              onRemove={remove}
+            />
+            <div className={styles.actions}>
+              {addButton}
+              <Button
+                type="button"
+                size="sm"
+                disabled={isBusy || headshots.length === 0}
+                onClick={goToCrops}
+              >
+                Next: check crops <ArrowRightIcon size={16} aria-hidden />
+              </Button>
+            </div>
+          </>
+        )}
+
+        {step === 'crops' && (
+          <>
+            <CropReview
+              headshots={headshots}
+              castMembers={castMembers}
+              nameErrors={showNameErrors ? nameErrors : {}}
+              disabled={isBusy}
+              onRename={(key, name) => update(key, { name })}
+              onAdjust={(key) => setEditing({ key })}
+              onRemove={remove}
+            />
+            <div className={styles.actions}>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={isBusy}
+                onClick={() => setStatus({ type: 'review', step: 'page' })}
+              >
+                <ArrowLeftIcon size={16} aria-hidden /> Back to the page
+              </Button>
+              {addButton}
+              <Button
+                type="button"
+                size="sm"
+                disabled={isBusy || headshots.length === 0}
+                onClick={save}
+              >
+                {/* The progress itself rather than a spinner, since a large page takes a while */}
+                {status.type === 'saving' ? status.progress : `Save ${count}`}
+              </Button>
+            </div>
+          </>
+        )}
+      </section>
+
+      <SavedHeadshots
+        performanceId={performanceId}
+        performanceName={performanceName}
+        castMembers={castMembers}
+      />
+
+      {page && editing && (
+        <HeadshotCropper
+          page={page}
+          shape={editingHeadshot?.shape ?? NEW_HEADSHOT_SHAPE}
+          title={editingHeadshot ? `Adjust ${editingHeadshot.name || 'headshot'}` : 'Add a headshot'}
+          onCrop={async (shape, rendered) => {
+            if (editingHeadshot) {
+              update(editingHeadshot.key, { shape, ...rendered });
+            } else {
+              // Added last, and named on the page step, where a missing name sends the user back
+              setHeadshots((current) => [
+                ...current,
+                { key: createKey(), name: '', shape, ...rendered },
+              ]);
+            }
+            setEditing(null);
+          }}
+          onCancel={() => setEditing(null)}
+          onUnreadable={() => {
+            setEditing(null);
+            setError('This browser can’t show this photo to adjust it.');
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Each headshot needs a name that no other headshot on the page has */
+function getNameErrors(headshots: ReviewHeadshot[]): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const seen = new Set<string>();
+  for (const { key, name } of headshots) {
+    const nameKey = getNameKey(name);
+    if (!nameKey) errors[key] = 'Name is required';
+    else if (seen.has(nameKey)) errors[key] = 'Another headshot has this name';
+    seen.add(nameKey);
+  }
+  return errors;
+}
+
+/** Runs `task` on every item, at most `limit` at a time, keeping the results in order */
+async function mapInParallel<T, R>(
+  items: T[],
+  limit: number,
+  task: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await task(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}

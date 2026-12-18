@@ -1,0 +1,66 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mkdtemp, rm } from 'fs/promises';
+import { tmpdir } from 'os';
+import path from 'path';
+import { createCachingAiClient } from '@/server/services/ai-cache';
+
+const request = (text: string) => ({
+  model: 'test-model',
+  contents: [{ role: 'user', parts: [{ text }] }],
+});
+
+describe('createCachingAiClient', () => {
+  let dir: string;
+  const inner = { generateContent: vi.fn() };
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'ai-cache-'));
+    inner.generateContent.mockImplementation(async ({ contents }) => ({
+      text: `answer to ${contents[0].parts[0].text}`,
+    }));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true });
+  });
+
+  it('asks once for the same request, and reuses the saved answer', async () => {
+    const client = createCachingAiClient(inner, dir);
+
+    const first = await client.generateContent(request('a page'));
+    const second = await client.generateContent(request('a page'));
+
+    expect(first).toEqual({ text: 'answer to a page' });
+    expect(second).toEqual(first);
+    expect(inner.generateContent).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps saved answers for a new client using the same folder', async () => {
+    await createCachingAiClient(inner, dir).generateContent(request('a page'));
+
+    const answer = await createCachingAiClient(inner, dir).generateContent(request('a page'));
+
+    expect(answer).toEqual({ text: 'answer to a page' });
+    expect(inner.generateContent).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again when anything in the request changes', async () => {
+    const client = createCachingAiClient(inner, dir);
+
+    await client.generateContent(request('a page'));
+    await client.generateContent(request('another page'));
+    await client.generateContent({ ...request('a page'), model: 'other-model' });
+
+    expect(inner.generateContent).toHaveBeenCalledTimes(3);
+  });
+
+  it('saves nothing when the request fails, so the next try asks again', async () => {
+    inner.generateContent.mockRejectedValueOnce(new Error('Overloaded'));
+    const client = createCachingAiClient(inner, dir);
+
+    await expect(client.generateContent(request('a page'))).rejects.toThrow('Overloaded');
+    await client.generateContent(request('a page'));
+
+    expect(inner.generateContent).toHaveBeenCalledTimes(2);
+  });
+});

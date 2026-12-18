@@ -1,0 +1,246 @@
+'use client';
+
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Crop as CropIcon } from 'lucide-react';
+import { importHeadshots } from '@/actions/cast';
+import Button from '@/components/ui/Button/button';
+import Headshot from '@/components/ui/Headshot/headshot';
+import { useToast } from '@/components/ui/Toast/toast';
+import imageLoader from '@/lib/image-loader';
+import { uploadImage } from '@/lib/upload-image';
+import type { HeadshotSource } from '@/types/image';
+import type { PerformanceCastMember } from '@/types/performance';
+import { type CropView, CropViewToggle, EdgesPreview } from './crop-view';
+import HeadshotCropper, { renderContexts } from './headshot-cropper';
+import styles from './headshot-import.module.css';
+
+/** The largest a page photo is uploaded, so it's fetched at full detail */
+const PAGE_FETCH_WIDTH = 4096;
+
+interface SavedHeadshotsProps {
+  performanceId: string;
+  performanceName: string;
+  castMembers: PerformanceCastMember[];
+}
+
+type CroppableMember = PerformanceCastMember & {
+  headshotUrl: string;
+  headshotSource: HeadshotSource;
+};
+
+/** The member being adjusted, and the photo of the page their headshot was cropped from */
+interface Adjusting {
+  member: CroppableMember;
+  page: File;
+}
+
+/**
+ * The cast's headshots that were cropped from a page photo here, each of which can be cropped
+ * again from that photo: to fix one the AI didn't get quite right, after accepting the rest.
+ */
+export default function SavedHeadshots({
+  performanceId,
+  performanceName,
+  castMembers,
+}: SavedHeadshotsProps) {
+  const router = useRouter();
+  const { toast } = useToast();
+  const [adjusting, setAdjusting] = useState<Adjusting | null>(null);
+  const [loadingId, setLoadingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // Several headshots usually come from one page, so each is downloaded once
+  const pages = useRef(new Map<string, File>());
+  // As saved by default, since these were already checked once before saving
+  const [view, setView] = useState<CropView>('finished');
+  // By headshot URL, which changes with every re-crop, so an adjusted headshot is drawn again.
+  // Null if the outline can't be cropped.
+  const [contexts, setContexts] = useState(new Map<string, File | null>());
+
+  const croppable = castMembers.filter(
+    (member): member is CroppableMember => !!member.headshotUrl && !!member.headshotSource,
+  );
+
+  const loadPage = async (pageUrl: string): Promise<File> => {
+    const saved = pages.current.get(pageUrl);
+    if (saved) return saved;
+    // Through the loader so the browser gets a format it can read, whatever was uploaded
+    const response = await fetch(
+      imageLoader({ src: pageUrl, width: PAGE_FETCH_WIDTH, quality: 95 }),
+    );
+    if (!response.ok) throw new Error(`Could not load the page photo (${response.status})`);
+    const blob = await response.blob();
+    const page = new File([blob], 'page', { type: blob.type });
+    pages.current.set(pageUrl, page);
+    return page;
+  };
+
+  /** The headshots still to draw for the edges view, drawn, or null if there are none */
+  const drawMissingEdges = useEffectEvent(() => {
+    const missing = croppable.filter((member) => !contexts.has(member.headshotUrl));
+    return missing.length ? drawEdges(missing, loadPage) : null;
+  });
+  // Changes when a headshot is added or re-cropped, so those are drawn too
+  const headshotUrls = croppable.map((member) => member.headshotUrl).join(' ');
+  // Only drawn once the edges are asked for, since it means downloading each page photo
+  useEffect(() => {
+    if (view !== 'edges') return;
+    const drawing = drawMissingEdges();
+    if (!drawing) return;
+    let cancelled = false;
+    drawing.then(
+      (drawn) => {
+        if (!cancelled) setContexts((current) => new Map([...current, ...drawn]));
+      },
+      (loadError: unknown) => {
+        console.error('Could not show the crop edges:', loadError);
+        if (cancelled) return;
+        setError('Couldn’t load the page photo to show the crop edges. Try again later.');
+        setView('finished');
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [view, headshotUrls]);
+
+  if (!croppable.length) return null;
+  const isLoadingEdges =
+    view === 'edges' && croppable.some((member) => !contexts.has(member.headshotUrl));
+
+  const startAdjusting = async (member: CroppableMember) => {
+    setError(null);
+    setLoadingId(member.id);
+    try {
+      setAdjusting({ member, page: await loadPage(member.headshotSource.pageUrl) });
+    } catch (loadError) {
+      console.error('Could not load the page photo:', loadError);
+      setError('Couldn’t load the page photo. Check your connection and try again.');
+    } finally {
+      setLoadingId(null);
+    }
+  };
+
+  return (
+    <section className={styles.section}>
+      <h2 className={styles.heading}>Saved headshots</h2>
+      <p className={styles.intro}>
+        These were cropped from a photo of a page. Adjust any that need it.
+      </p>
+      {error && (
+        <p className={styles.error} role="alert">
+          {error}
+        </p>
+      )}
+      <CropViewToggle
+        name="saved-crop-view"
+        value={view}
+        onChange={(newView) => {
+          setError(null);
+          setView(newView);
+        }}
+        edgesHint={
+          isLoadingEdges
+            ? 'Loading the page photo…'
+            : 'The frame marks what was saved. Check that it sits just inside each photo’s edges.'
+        }
+      />
+      <ul className={styles.grid}>
+        {croppable.map((member) => (
+          <li key={member.id} className={styles.tile}>
+            {/* The headshot opens the cropper too, since adjusting is all there is to do with it */}
+            <Button
+              type="button"
+              variant="ghost"
+              className={styles.previewButton}
+              disabled={!!loadingId}
+              aria-label={`Adjust ${member.nameAsBilled}`}
+              onClick={() => startAdjusting(member)}
+            >
+              {view === 'finished' ? (
+                <Headshot name={member.nameAsBilled} alt="" imageUrl={member.headshotUrl} size="lg" />
+              ) : (
+                <SavedEdges context={contexts.get(member.headshotUrl)} />
+              )}
+            </Button>
+            <span className={styles.savedName}>{member.nameAsBilled}</span>
+            <div className={styles.tileActions}>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={!!loadingId}
+                loading={loadingId === member.id}
+                onClick={() => startAdjusting(member)}
+              >
+                <CropIcon size={16} aria-hidden /> Adjust
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      {adjusting && (
+        <HeadshotCropper
+          page={adjusting.page}
+          shape={adjusting.member.headshotSource.shape}
+          title={`Adjust ${adjusting.member.nameAsBilled}`}
+          onCrop={async (shape, { image }) => {
+            const { member } = adjusting;
+            const headshotUrl = await uploadImage(image, {
+              kind: 'headshot',
+              labels: { show: performanceName, originalFilename: member.nameAsBilled },
+              replaceHeadshotOf: member.id,
+            });
+            const result = await importHeadshots({
+              performanceId,
+              members: [
+                {
+                  nameAsBilled: member.nameAsBilled,
+                  castMemberId: member.id,
+                  headshotUrl,
+                  headshotSource: { ...member.headshotSource, shape },
+                },
+              ],
+            });
+            if (!result.saved) throw new Error(result.message);
+            setAdjusting(null);
+            toast({ type: 'success', title: `Updated ${member.nameAsBilled}’s headshot` });
+            router.refresh();
+          }}
+          onCancel={() => setAdjusting(null)}
+          onUnreadable={() => {
+            setAdjusting(null);
+            setError('This browser can’t show the page photo to adjust it.');
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function SavedEdges({ context }: { context: File | null | undefined }) {
+  if (context) return <EdgesPreview context={context} />;
+  return (
+    <span className={styles.noPreview}>
+      {context === null ? 'Can’t show this crop' : 'Loading…'}
+    </span>
+  );
+}
+
+/** Each headshot with some of its page around it, by headshot URL, downloading each page once */
+async function drawEdges(
+  members: CroppableMember[],
+  loadPage: (pageUrl: string) => Promise<File>,
+): Promise<Map<string, File | null>> {
+  const drawn = new Map<string, File | null>();
+  for (const pageUrl of new Set(members.map((member) => member.headshotSource.pageUrl))) {
+    const fromPage = members.filter((member) => member.headshotSource.pageUrl === pageUrl);
+    const images = await renderContexts(
+      await loadPage(pageUrl),
+      fromPage.map((member) => member.headshotSource.shape),
+    );
+    fromPage.forEach((member, i) => drawn.set(member.headshotUrl, images[i]));
+  }
+  return drawn;
+}
