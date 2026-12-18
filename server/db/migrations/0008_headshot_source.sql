@@ -1,0 +1,1 @@
+ALTER TABLE "cast_members" ADD COLUMN "headshot_source" jsonb;

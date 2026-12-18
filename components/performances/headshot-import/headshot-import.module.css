@@ -1,0 +1,274 @@
+.headshotImport {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+
+  .title {
+    margin: 0;
+    font-size: 1.75rem;
+    font-weight: 700;
+    color: var(--foreground);
+  }
+
+  .subtitle {
+    margin: 0.25rem 0 0.5rem;
+    color: #475569;
+
+    @media (prefers-color-scheme: dark) {
+      color: #94a3b8;
+    }
+  }
+
+  .backLink {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: #2563eb;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  .intro {
+    margin: 0;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+
+    svg {
+      vertical-align: text-bottom;
+    }
+  }
+
+  /* Browsers ignore `capture` on a computer, where this would just be a second file picker */
+  .cameraButton {
+    display: none;
+
+    @media (pointer: coarse) {
+      display: inline-flex;
+    }
+  }
+
+  .status {
+    margin: 0;
+    min-height: 1.25rem;
+    font-size: 0.875rem;
+    color: #475569;
+
+    @media (prefers-color-scheme: dark) {
+      color: #94a3b8;
+    }
+  }
+
+  .error {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: #dc2626;
+  }
+
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .heading {
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: var(--foreground);
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tile {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+
+    /* Tiles are narrow, so names get as much of the field as possible */
+    input {
+      padding-inline: 0.5rem;
+
+      /* Only with a mouse: iOS Safari zooms the page into any text field under 16px */
+      @media (hover: hover) and (pointer: fine) {
+        font-size: 0.875rem;
+      }
+    }
+  }
+
+  /* Filling the same 3:4 frame as saved headshots, so it looks as it will once saved */
+  .preview {
+    display: block;
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    object-fit: cover;
+    border-radius: 6px;
+    background: #e2e8f0;
+  }
+
+  /* The whole preview is a button that opens the cropper */
+  .previewButton {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border-radius: 6px;
+    overflow: hidden;
+
+    &:not(:disabled):hover {
+      opacity: 0.85;
+    }
+  }
+
+  /* The crop with some page around it, at its natural shape, so the edges can be checked */
+  .context {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    background: #e2e8f0;
+
+    .contextImage {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    /* Marks what will be saved, dimming the page outside it */
+    .frame {
+      position: absolute;
+      outline: 2px solid #22c55e;
+      box-shadow: 0 0 0 100vmax rgb(15 23 42 / 0.5);
+      pointer-events: none;
+    }
+  }
+
+  .overview {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.5rem;
+    align-items: flex-start;
+  }
+
+  .page {
+    position: relative;
+    flex: 1 1 24rem;
+    max-width: 40rem;
+  }
+
+  .pagePhoto {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 8px;
+  }
+
+  .outlines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+
+    polygon {
+      fill: rgb(225 29 72 / 0.08);
+      stroke: #e11d48;
+      stroke-width: 2;
+      vector-effect: non-scaling-stroke;
+
+      &.highlighted {
+        fill: rgb(37 99 235 / 0.2);
+        stroke: #2563eb;
+        stroke-width: 3;
+      }
+    }
+  }
+
+  .number {
+    position: absolute;
+    padding: 0 0.3rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #ffffff;
+    background: #e11d48;
+    pointer-events: none;
+
+    &.highlighted {
+      background: #2563eb;
+    }
+  }
+
+  .names {
+    display: flex;
+    flex: 1 1 16rem;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .nameRow {
+    display: flex;
+    gap: 0.25rem;
+    align-items: flex-start;
+  }
+
+  .nameField {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .noPreview {
+    display: grid;
+    place-items: center;
+    margin: 0;
+    aspect-ratio: 3 / 4;
+    border: 1px dashed #94a3b8;
+    border-radius: 6px;
+    font-size: 0.875rem;
+    color: #64748b;
+  }
+
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    min-height: 1.25rem;
+
+    /* Empty only when the cast was too, and then every name's row stays empty */
+    &:empty {
+      display: none;
+    }
+  }
+
+  .savedName {
+    font-size: 0.875rem;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  .tileActions {
+    display: flex;
+    gap: 0.25rem;
+
+    svg {
+      vertical-align: text-bottom;
+    }
+  }
+}

@@ -6,7 +6,8 @@ import { signUpTestUser } from '@/tests/utils/auth';
 import { getRedirectUrl } from '@/tests/utils/redirect';
 import * as schema from '@/server/db/schema';
 import { createPerformanceService } from '@/server/services/performance.service';
-import { saveCast } from '@/actions/cast';
+import { importHeadshots, saveCast } from '@/actions/cast';
+import { createStraightShape } from '@/lib/crop-image';
 import type { SaveCastPayload } from '@/types/cast';
 
 // Outside a real request, Next can't supply request headers or revalidate pages.
@@ -67,5 +68,77 @@ describe('saveCast', () => {
     expect(url).toBe(`/performances/${performanceId}`);
     const members = await findCastMembers();
     expect(members.map((m) => m.nameAsBilled)).toEqual(['Jane Doe']);
+  });
+});
+
+describe('importHeadshots', () => {
+  const source = {
+    version: 1 as const,
+    pageUrl: 'https://example.com/page.jpg',
+    shape: createStraightShape([
+      { x: 0.1, y: 0.1 },
+      { x: 0.3, y: 0.1 },
+      { x: 0.3, y: 0.4 },
+      { x: 0.1, y: 0.4 },
+    ]),
+  };
+
+  beforeEach(async () => {
+    vi.mocked(headers).mockResolvedValue(new Headers());
+    ({ id: performanceId } = await PerformanceService.createPerformance({
+      name: 'Hamlet',
+      city: 'Durham',
+      state: 'NC',
+      country: 'USA',
+      datePerformed: '2024-01-15',
+      seenBy: [],
+    }));
+  });
+
+  const headshot = (nameAsBilled: string) => ({
+    nameAsBilled,
+    isConfirmedNew: true,
+    headshotUrl: `https://example.com/${nameAsBilled}.jpg`,
+    headshotSource: source,
+  });
+
+  it('redirects to sign in without saving anything when signed out', async () => {
+    const url = await getRedirectUrl(
+      importHeadshots({ performanceId, members: [headshot('Jane Doe')] }),
+    );
+
+    expect(url).toBe('/signin');
+    expect(await findCastMembers()).toEqual([]);
+  });
+
+  it('saves each headshot with where it was cropped from when signed in', async () => {
+    vi.mocked(headers).mockResolvedValue(await signUpTestUser(testDb));
+
+    const result = await importHeadshots({
+      performanceId,
+      members: [headshot('Jane Doe'), headshot('Sam Smith')],
+    });
+
+    expect(result).toEqual({ saved: true });
+    const members = await findCastMembers();
+    expect(members.map((m) => [m.nameAsBilled, m.headshotSource])).toEqual([
+      ['Jane Doe', source],
+      ['Sam Smith', source],
+    ]);
+  });
+
+  it('explains what is wrong instead of saving an invalid import', async () => {
+    vi.mocked(headers).mockResolvedValue(await signUpTestUser(testDb));
+
+    const result = await importHeadshots({
+      performanceId,
+      members: [{ ...headshot('Jane Doe'), headshotUrl: undefined }],
+    });
+
+    expect(result).toEqual({
+      saved: false,
+      message: 'Some headshots are missing a name or image',
+    });
+    expect(await findCastMembers()).toEqual([]);
   });
 });

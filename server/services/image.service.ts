@@ -16,7 +16,12 @@ const ZCloudinaryConfig = z.object({
 });
 type CloudinaryConfig = z.infer<typeof ZCloudinaryConfig>;
 
-const FOLDERS: Record<ImageKind, string> = { cover: 'covers' };
+const FOLDERS: Record<ImageKind, string> = {
+  cover: 'covers',
+  headshot: 'headshots',
+  // Whole playbill pages that headshots are cropped from, kept so they can be re-cropped later
+  rawHeadshots: 'raw_headshots',
+};
 
 const ALLOWED_FORMATS = 'jpg,png,webp,avif,heic,heif';
 
@@ -29,8 +34,13 @@ function createImageService(config: Partial<CloudinaryConfig>) {
      * file again, even from another environment, returns the image that's already there.
      * Dev and prod share images this way, so don't delete one just because this database
      * has stopped using it.
+     *
+     * The exception is a re-cropped headshot: given the URL of the headshot it replaces, the upload
+     * overwrites that image, keeping its name (the hash of its first crop), so re-cropping never
+     * piles up copies. Only an image in this environment's own headshots folder is overwritten;
+     * any other, such as a prod image in a preview database copied from prod, gets a new image.
      */
-    signUpload(data: SignUploadData): SignedUpload {
+    signUpload(data: SignUploadData, replacingUrl?: string | null): SignedUpload {
       const { kind, hash, labels } = ZSignUploadData.parse(data);
       // Checked here rather than on import so the app can build and run without Cloudinary
       const parsedConfig = ZCloudinaryConfig.safeParse(config);
@@ -43,12 +53,18 @@ function createImageService(config: Partial<CloudinaryConfig>) {
         show: labels.show,
         original_filename: labels.originalFilename,
       });
+      const replacedId =
+        kind === 'headshot' && replacingUrl
+          ? getPublicId(replacingUrl, cloudName, `${uploadRoot}/${FOLDERS.headshot}/`)
+          : null;
       // Cloudinary rejects the upload if the browser adds to or changes any of these
       const params = {
         allowed_formats: ALLOWED_FORMATS,
         ...(context && { context }),
-        overwrite: 'false',
-        public_id: `${uploadRoot}/${FOLDERS[kind]}/${hash}`,
+        // Clears Cloudinary's cached copies of the image being replaced
+        ...(replacedId && { invalidate: 'true' }),
+        overwrite: replacedId ? 'true' : 'false',
+        public_id: replacedId ?? `${uploadRoot}/${FOLDERS[kind]}/${hash}`,
         tags: kind,
         timestamp: String(Math.floor(Date.now() / 1000)),
       };
@@ -65,6 +81,19 @@ function createImageService(config: Partial<CloudinaryConfig>) {
   };
 
   return service;
+}
+
+/**
+ * The Cloudinary name of an uploaded image from its URL, such as `playbill/headshots/abc` from
+ * `https://res.cloudinary.com/<cloud>/image/upload/v123/playbill/headshots/abc.jpg`.
+ * Null unless the image is in this account, under `folder`.
+ */
+function getPublicId(url: string, cloudName: string, folder: string): string | null {
+  const prefix = `https://res.cloudinary.com/${cloudName}/image/upload/`;
+  if (!url.startsWith(prefix)) return null;
+  const match = /^(?:v\d+\/)?([^.]+)\.[a-z0-9]+$/i.exec(url.slice(prefix.length));
+  const publicId = match?.[1];
+  return publicId?.startsWith(folder) ? publicId : null;
 }
 
 /** Formats labels as Cloudinary's `key=value|key=value`, escaping its two delimiters */

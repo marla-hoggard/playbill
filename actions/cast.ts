@@ -3,7 +3,12 @@
 import { z } from 'zod';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
-import { type SaveCastPayload, ZSaveCastPayload } from '@/types/cast';
+import {
+  type ImportCastMembersPayload,
+  type SaveCastPayload,
+  ZImportCastMembersPayload,
+  ZSaveCastPayload,
+} from '@/types/cast';
 import castService from '@/server/services/cast.service';
 import { redirectIfNotAuthed } from '@/server/auth/session';
 
@@ -57,4 +62,42 @@ export async function saveCast(
   revalidatePath(`/performances/${performanceId}`);
   revalidatePath(`/performances/${performanceId}/cast/edit`);
   redirect(`/performances/${performanceId}`);
+}
+
+export type ImportHeadshotsResult =
+  | { saved: true }
+  | { saved: false; message: string };
+
+/**
+ * Saves headshots cropped from a photo of a playbill page, already uploaded, adding anyone who
+ * isn't in the cast yet. The browser marks each new name as confirmed, after the user reviews them.
+ */
+export async function importHeadshots(
+  data: ImportCastMembersPayload,
+): Promise<ImportHeadshotsResult> {
+  await redirectIfNotAuthed();
+
+  const parsed = ZImportCastMembersPayload.safeParse(data);
+  if (!parsed.success) {
+    return { saved: false, message: 'Some headshots are missing a name or image' };
+  }
+  const { performanceId } = parsed.data;
+  try {
+    const result = await castService.importCastMembers(parsed.data);
+    if (!result.saved) {
+      return {
+        saved: false,
+        message: `Not in the cast yet: ${result.unmatchedNames.join(', ')}`,
+      };
+    }
+  } catch (error) {
+    return {
+      saved: false,
+      message: error instanceof Error ? error.message : 'Could not save headshots',
+    };
+  }
+  revalidatePath(`/performances/${performanceId}`);
+  revalidatePath(`/performances/${performanceId}/cast/edit`);
+  revalidatePath(`/performances/${performanceId}/cast/headshots`);
+  return { saved: true };
 }

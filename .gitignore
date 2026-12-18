@@ -40,3 +40,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# real playbill photos, used locally by scripts/ai-eval.ts
+/tests/fixtures/images/

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { findByName, parseNames } from './match-names';
+import { findByName, parseNames, tidyName } from './match-names';
 
 const toMembers = (...names: string[]) =>
   names.map((nameAsBilled) => ({ nameAsBilled }));
@@ -61,5 +61,19 @@ describe('parseNames', () => {
 
   it('should return nothing for blank text', () => {
     expect(parseNames(' \n ')).toEqual([]);
+  });
+});
+
+describe('tidyName', () => {
+  it.each([
+    ['  Kristen   Beth\nWilliams ', 'Kristen Beth Williams'],
+    ['Takia “ Tiki” Hopson', 'Takia “Tiki” Hopson'],
+    ['Takia “Tiki ” Hopson', 'Takia “Tiki” Hopson'],
+    ['Takia " Tiki " Hopson', 'Takia "Tiki" Hopson'],
+    ['Takia ‘ Tiki ’ Hopson', 'Takia ‘Tiki’ Hopson'],
+    ["Irving Aday O’Connor", "Irving Aday O’Connor"],
+    ["Calvin L'mont Cooper", "Calvin L'mont Cooper"],
+  ])('tidies %j to %j', (name, expected) => {
+    expect(tidyName(name)).toBe(expected);
   });
 });

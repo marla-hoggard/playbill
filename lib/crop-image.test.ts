@@ -3,12 +3,18 @@ import {
   adjustShape,
   createRotationMap,
   createShapeMap,
+  createStraightShape,
   type CropShape,
   DEFAULT_CROP_SHAPE,
+  getShapeWithMargin,
   getCroppedSize,
+  getRegionAround,
   getTargetPoint,
+  insetShape,
   isShapeValid,
   type Point,
+  shapeInPhoto,
+  shapeInRegion,
   straighten,
 } from './crop-image';
 
@@ -236,5 +242,133 @@ describe('straighten', () => {
         255, 0, 0, 255,
       ]);
     }
+  });
+});
+
+describe('createStraightShape', () => {
+  it('outlines the corners with straight sides and no rotation', () => {
+    const shape = createStraightShape(TILTED.corners);
+
+    expect(shape).toEqual(TILTED);
+    expect(isShapeValid(shape)).toBe(true);
+  });
+});
+
+describe('insetShape', () => {
+  it('moves each side of a rectangle inward by the fraction', () => {
+    const { corners } = insetShape(FULL, 0.1);
+
+    expectPoint(corners[0], { x: 0.1, y: 0.1 });
+    expectPoint(corners[1], { x: 0.9, y: 0.1 });
+    expectPoint(corners[2], { x: 0.9, y: 0.9 });
+    expectPoint(corners[3], { x: 0.1, y: 0.9 });
+  });
+
+  it('follows the perspective of a tilted outline', () => {
+    const inset = insetShape(TILTED, 0.05);
+    const toPhoto = createShapeMap(TILTED);
+
+    // The new corners are the old outline's points 5% in from each corner, not evenly shrunk
+    expectPoint(inset.corners[0], toPhoto({ x: 0.05, y: 0.05 }));
+    expectPoint(inset.corners[2], toPhoto({ x: 0.95, y: 0.95 }));
+    expect(isShapeValid(inset)).toBe(true);
+  });
+
+  it('keeps the rotation', () => {
+    expect(insetShape({ ...FULL, rotation: 3 }, 0.02).rotation).toBe(3);
+  });
+});
+
+describe('regions', () => {
+  const HEADSHOT = createStraightShape([
+    { x: 0.2, y: 0.3 },
+    { x: 0.4, y: 0.3 },
+    { x: 0.4, y: 0.6 },
+    { x: 0.2, y: 0.6 },
+  ]);
+
+  it('finds the part of the photo around a shape, with padding', () => {
+    const region = getRegionAround(HEADSHOT, 0.5);
+
+    expect(region.left).toBeCloseTo(0.1);
+    expect(region.top).toBeCloseTo(0.15);
+    expect(region.width).toBeCloseTo(0.4);
+    expect(region.height).toBeCloseTo(0.6);
+  });
+
+  it('stops the region at the edges of the photo', () => {
+    const region = getRegionAround(FULL, 0.5);
+
+    expect(region).toEqual({ left: 0, top: 0, width: 1, height: 1 });
+  });
+
+  it('moves a shape into a region and back without changing it', () => {
+    const bent = adjustShape(
+      { ...HEADSHOT, rotation: 2 },
+      { type: 'curve', side: 0, index: 0 },
+      { x: 0, y: -0.02 },
+      SQUARE_PHOTO,
+    );
+    const region = getRegionAround(bent, 0.5);
+
+    const inRegion = shapeInRegion(bent, region);
+    const back = shapeInPhoto(inRegion, region);
+
+    back.corners.forEach((p, i) => expectPoint(p, bent.corners[i]));
+    back.curves.forEach((curve, side) =>
+      curve.forEach((point, i) => {
+        expect(point.position).toBeCloseTo(bent.curves[side][i].position);
+        expectPoint(point.offset, bent.curves[side][i].offset);
+      }),
+    );
+    expect(back.rotation).toBe(2);
+  });
+
+  it('outlines the same part of the photo from within the region', () => {
+    const region = getRegionAround(HEADSHOT, 0.5);
+    const inRegion = shapeInRegion(HEADSHOT, region);
+
+    // The middle of the headshot, found through the region, is the same point in the photo
+    const middle = createShapeMap(inRegion)({ x: 0.5, y: 0.5 });
+    expectPoint(
+      { x: region.left + middle.x * region.width, y: region.top + middle.y * region.height },
+      createShapeMap(HEADSHOT)({ x: 0.5, y: 0.5 }),
+    );
+  });
+});
+
+describe('getShapeWithMargin', () => {
+  const MIDDLE: CropShape = createStraightShape([
+    { x: 0.3, y: 0.3 },
+    { x: 0.5, y: 0.3 },
+    { x: 0.5, y: 0.6 },
+    { x: 0.3, y: 0.6 },
+  ]);
+
+  it('grows the outline by the margin on every side', () => {
+    const { shape } = getShapeWithMargin(MIDDLE, 0.25);
+
+    expectPoint(shape.corners[0], { x: 0.25, y: 0.225 });
+    expectPoint(shape.corners[2], { x: 0.55, y: 0.675 });
+  });
+
+  it('places the original outline within the grown one', () => {
+    const { shape, frame } = getShapeWithMargin(MIDDLE, 0.25);
+    const toPhoto = createShapeMap(shape);
+
+    // The frame's corners in the grown crop are the original outline's corners in the photo
+    expectPoint(toPhoto({ x: frame.left, y: frame.top }), MIDDLE.corners[0]);
+    expectPoint(
+      toPhoto({ x: frame.left + frame.width, y: frame.top + frame.height }),
+      MIDDLE.corners[2],
+    );
+  });
+
+  it('places the frame exactly on a tilted outline too', () => {
+    const { shape, frame } = getShapeWithMargin(TILTED, 0.1);
+    const toPhoto = createShapeMap(shape);
+
+    expectPoint(toPhoto({ x: frame.left + frame.width, y: frame.top }), TILTED.corners[1]);
+    expectPoint(toPhoto({ x: frame.left, y: frame.top + frame.height }), TILTED.corners[3]);
   });
 });

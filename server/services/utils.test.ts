@@ -272,6 +272,7 @@ roles: [
         nameAsBilled: 'Amy',
         bio: 'Amy bio',
         headshotUrl: 'amy.jpg',
+        headshotSource: null,
       });
       expect(result.castList.map((c) => c.nameAsBilled)).toEqual(['Max']);
     });

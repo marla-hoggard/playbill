@@ -87,6 +87,12 @@ function createCastService(db: Db) {
               member.headshotUrl === undefined
                 ? existing.headshotUrl
                 : member.headshotUrl,
+            // Only describes the headshot it was saved with
+            headshotSource:
+              member.headshotUrl === undefined ||
+              member.headshotUrl === existing.headshotUrl
+                ? existing.headshotSource
+                : null,
             bio: member.bio === undefined ? existing.bio : member.bio,
             position,
           };
@@ -161,12 +167,16 @@ function createCastService(db: Db) {
 
         const details = new Map<
           string,
-          { headshotUrl?: string; bio?: string }
+          Partial<Pick<CastMemberRow, 'headshotUrl' | 'headshotSource' | 'bio'>>
         >();
-        members.forEach(({ headshotUrl, bio }, i) => {
+        members.forEach(({ headshotUrl, headshotSource, bio }, i) => {
           details.set(matches[i].id, {
             ...details.get(matches[i].id),
-            ...(headshotUrl && { headshotUrl }),
+            // A new headshot replaces the old one's source, even when it has none of its own
+            ...(headshotUrl && {
+              headshotUrl,
+              headshotSource: headshotSource ?? null,
+            }),
             ...(bio && { bio }),
           });
         });
@@ -221,6 +231,18 @@ function createCastService(db: Db) {
           performance: await fetchCompletePerformance(tx, performanceId),
         };
       });
+    },
+
+    /** A cast member's current headshot URL, or null if they have none */
+    async getHeadshotUrl(castMemberId: string): Promise<string | null> {
+      const member = await db.query.castMembers.findFirst({
+        where: eq(schema.castMembers.id, castMemberId),
+        columns: { headshotUrl: true },
+      });
+      if (!member) {
+        throw new NotFoundError({ resourceName: 'Cast member', data: { id: castMemberId } });
+      }
+      return member.headshotUrl;
     },
 
     /** Gets a person and every performance they're in, in the standard performance order */
@@ -392,7 +414,9 @@ async function fetchCreditIds(
 
 function createMemberRow(
   member: Pick<CastMemberRow, 'performanceId' | 'nameAsBilled' | 'position'> &
-    Partial<Pick<CastMemberRow, 'personId' | 'headshotUrl' | 'bio'>>,
+    Partial<
+      Pick<CastMemberRow, 'personId' | 'headshotUrl' | 'headshotSource' | 'bio'>
+    >,
 ): CastMemberRow {
   return {
     id: generateId(),
@@ -400,6 +424,7 @@ function createMemberRow(
     personId: member.personId ?? generateId(),
     nameAsBilled: member.nameAsBilled,
     headshotUrl: member.headshotUrl ?? null,
+    headshotSource: member.headshotSource ?? null,
     bio: member.bio ?? null,
     position: member.position,
   };
@@ -508,12 +533,13 @@ async function writeMembers(
           personId: sql`excluded.person_id`,
           nameAsBilled: sql`excluded.name_as_billed`,
           headshotUrl: sql`excluded.headshot_url`,
+          headshotSource: sql`excluded.headshot_source`,
           bio: sql`excluded.bio`,
           position: sql`excluded.position`,
         },
         // Leaves unchanged rows alone
-        setWhere: sql`(${schema.castMembers.personId}, ${schema.castMembers.nameAsBilled}, ${schema.castMembers.headshotUrl}, ${schema.castMembers.bio}, ${schema.castMembers.position})
-          is distinct from (excluded.person_id, excluded.name_as_billed, excluded.headshot_url, excluded.bio, excluded.position)`,
+        setWhere: sql`(${schema.castMembers.personId}, ${schema.castMembers.nameAsBilled}, ${schema.castMembers.headshotUrl}, ${schema.castMembers.headshotSource}, ${schema.castMembers.bio}, ${schema.castMembers.position})
+          is distinct from (excluded.person_id, excluded.name_as_billed, excluded.headshot_url, excluded.headshot_source, excluded.bio, excluded.position)`,
       });
   } catch (error) {
     throwIfMemberInvalid(error);

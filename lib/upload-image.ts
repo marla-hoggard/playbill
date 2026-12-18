@@ -16,20 +16,27 @@ export class ImageTooLargeError extends Error {
 const ZUploadResult = z.object({ secure_url: z.url() });
 
 /**
- * Shrinks an image, uploads it from the browser to Cloudinary, and returns its URL.
- * Uploading the same file twice returns the same image, so it's safe to retry.
+ * Shrinks an image to fit within `maxEdge`, uploads it from the browser to Cloudinary, and returns
+ * its URL. Uploading the same file twice returns the same image, so it's safe to retry.
+ * With `replaceHeadshotOf`, overwrites that cast member's headshot instead. Its URL keeps the
+ * same path, with a new version number so browsers don't show the old crop from their cache.
  */
 export async function uploadImage(
   file: File,
-  { kind, labels }: Pick<SignUploadData, 'kind' | 'labels'>,
+  {
+    kind,
+    labels,
+    replaceHeadshotOf,
+    maxEdge,
+  }: Pick<SignUploadData, 'kind' | 'labels' | 'replaceHeadshotOf'> & { maxEdge?: number },
 ): Promise<string> {
   // Cloudinary converts formats this browser can't read, so those can go up as they are
-  const image = (await resizeImage(file)) ?? file;
+  const image = (await resizeImage(file, maxEdge)) ?? file;
   if (image.size > MAX_UPLOAD_BYTES) throw new ImageTooLargeError();
 
   // Hashes the original because browsers compress differently, so the resized
   // bytes would give the same photo a different name on another device
-  const data: SignUploadData = { kind, hash: await hashFile(file), labels };
+  const data: SignUploadData = { kind, hash: await hashFile(file), labels, replaceHeadshotOf };
   const signResponse = await fetch('/api/images', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

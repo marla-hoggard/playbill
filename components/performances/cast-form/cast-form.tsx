@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, useTransition } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   type CastMemberErrors,
@@ -191,6 +192,12 @@ export function CastForm({
       <header>
         <h1 className={styles.title}>Edit Cast</h1>
         <p className={styles.subtitle}>{performanceName}</p>
+        <Link
+          href={`/performances/${performanceId}/cast/headshots`}
+          className={styles.headerLink}
+        >
+          Import or adjust headshots
+        </Link>
       </header>
 
       <section className={styles.section}>
