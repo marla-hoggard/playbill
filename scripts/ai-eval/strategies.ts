@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { createCachingAiClient } from '@/server/services/ai-cache';
 import { type AiClient, createAiService, createGeminiClient } from '@/server/services/ai.service';
 import type { AiImageType, FoundHeadshot } from '@/types/ai';
+import { snapCorners, toGrayImage } from '@/lib/snap-corners';
 import { HEADSHOT_PHOTOS_DIR } from '../label-headshots/labels';
 
 /**
@@ -14,9 +15,10 @@ import { HEADSHOT_PHOTOS_DIR } from '../label-headshots/labels';
  *
  * - corners: one request for the four corners of every headshot, following the tilt
  * - corners-high / corners-ultra: the same, with the photo sent at more detail
+ * - corners-border: the same, with the prompt describing the thin border printed around most pictures
  * - zoom: `corners` first, then asks again within a close-up of each headshot
  */
-export const STRATEGIES = ['corners', 'corners-high', 'corners-ultra', 'zoom'] as const;
+export const STRATEGIES = ['corners', 'corners-high', 'corners-ultra', 'corners-border', 'zoom'] as const;
 export type Strategy = (typeof STRATEGIES)[number];
 
 /** Saved answers, so running the same request again doesn't use up the free tier's daily limit */
@@ -31,10 +33,33 @@ const MIME_TYPES: Record<string, AiImageType> = {
 export const mimeTypeOf = (file: string): AiImageType | undefined =>
   MIME_TYPES[path.extname(file).toLowerCase()];
 
-/** A Gemini client that saves its answers, unless `cache` is false */
-export function createEvalClient(apiKey: string, cache = true): AiClient {
-  const client = createGeminiClient(apiKey);
-  return cache ? createCachingAiClient(client, AI_CACHE_DIR) : client;
+/**
+ * A Gemini client that saves its answers, unless `cache` is false. With `cachedOnly`, it only
+ * reuses saved answers and refuses anything else, so a run can't use up any requests.
+ */
+export function createEvalClient(apiKey: string, cache = true, cachedOnly = false): AiClient {
+  const client: AiClient = cachedOnly
+    ? {
+        async generateContent() {
+          throw new Error('Not saved yet, and --cached-only is set');
+        },
+      }
+    : createGeminiClient(apiKey);
+  return cache || cachedOnly ? createCachingAiClient(client, AI_CACHE_DIR) : client;
+}
+
+/** Moves each headshot's corners onto its printed edge, from the full-size photo, as the app does */
+async function snapToEdges(
+  photoPath: string,
+  found: FoundHeadshot[],
+  searchFraction?: number,
+): Promise<FoundHeadshot[]> {
+  const { data, info } = await sharp(photoPath).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const image = toGrayImage(data, info.width, info.height);
+  return found.map(({ name, corners }) => ({
+    name,
+    corners: snapCorners(image, corners, { searchFraction }).corners,
+  }));
 }
 
 const clamp01 = (n: number) => Math.min(Math.max(n, 0), 1);
@@ -44,7 +69,7 @@ const ZOOM_PADDING = 0.2;
 /** Longest side of each close-up sent to the AI */
 const ZOOM_MAX_EDGE = 768;
 /** Close-ups per request: fewer requests, but each answer covers more pictures */
-const ZOOM_BATCH = 8;
+const ZOOM_BATCH = 12;
 
 const ZOOM_PROMPT = (count: number) => `Each of the ${count} images above is a close-up from a photo of a playbill page, taken at an angle. Each close-up is centered on one printed headshot picture; parts of neighboring pictures or captions may show at its edges.
 For each image, in the same order, return the four corners of the central picture: top-left, top-right, bottom-right, bottom-left, each as [y, x] on a 0-1000 scale of that image. Place each corner exactly on the picture's actual corner, where the printed photo meets the page, following any tilt. Leave out the caption.`;
@@ -149,14 +174,42 @@ async function findZoomedCorners(
 
 export async function runStrategy(
   strategy: Strategy,
-  { client, model, photoPath }: { client: AiClient; model: string; photoPath: string },
+  {
+    client,
+    model,
+    zoomModel = model,
+    snap = false,
+    snapRange,
+    photoPath,
+  }: {
+    client: AiClient;
+    model: string;
+    zoomModel?: string;
+    snap?: boolean;
+    /** How far to search for each edge, as a fraction of the picture's size */
+    snapRange?: number;
+    photoPath: string;
+  },
+): Promise<FoundHeadshot[]> {
+  const found = await runAi(strategy, { client, model, zoomModel, photoPath });
+  return snap ? snapToEdges(photoPath, found, snapRange) : found;
+}
+
+async function runAi(
+  strategy: Strategy,
+  {
+    client,
+    model,
+    zoomModel,
+    photoPath,
+  }: { client: AiClient; model: string; zoomModel: string; photoPath: string },
 ): Promise<FoundHeadshot[]> {
   const mimeType = mimeTypeOf(photoPath);
   if (!mimeType) throw new Error(`Unsupported photo: ${photoPath}`);
   const service = createAiService({ client });
   const image = { data: await readFile(photoPath), mimeType };
-  const find = async (mediaResolution?: PartMediaResolutionLevel) =>
-    (await service.findHeadshots(image, { model, mediaResolution })).headshots;
+  const find = async (mediaResolution?: PartMediaResolutionLevel, borderHint?: boolean) =>
+    (await service.findHeadshots(image, { model, mediaResolution, borderHint })).headshots;
 
   switch (strategy) {
     case 'corners':
@@ -165,7 +218,9 @@ export async function runStrategy(
       return find(PartMediaResolutionLevel.MEDIA_RESOLUTION_HIGH);
     case 'corners-ultra':
       return find(PartMediaResolutionLevel.MEDIA_RESOLUTION_ULTRA_HIGH);
+    case 'corners-border':
+      return find(undefined, true);
     case 'zoom':
-      return findZoomedCorners(client, model, photoPath, await find());
+      return findZoomedCorners(client, zoomModel, photoPath, await find());
   }
 }

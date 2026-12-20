@@ -13,13 +13,40 @@ import type { AiImageType, FindHeadshotsResult, FoundHeadshot } from '@/types/ai
 import type { Point } from '@/types/image';
 
 /**
- * Used unless a call or the GEMINI_MODEL environment variable names another. Compare models on
- * real photos with `pnpm ai:eval --model a,b` before changing it.
+ * The models for each AI task, tried in order: the next only when one is overloaded, which happens
+ * often on the free tier, and never for a usage limit, which would be getting around it. Tasks
+ * start with different models where they can, so each uses its own free allowance. A task's
+ * `GEMINI_<TASK>_MODEL` environment variable, or a model chosen in the call, replaces its list.
+ * Compare models on real photos with `pnpm ai:eval` before changing one.
  */
-export const DEFAULT_AI_MODEL = 'gemini-4-helium';
+const TASK_MODELS = {
+  /**
+   * The corners are rough on their own, but the browser snaps them to each picture's printed edge
+   * (`lib/snap-corners.ts`), which makes them as accurate as the precise model's, on a free
+   * allowance of hundreds of requests a day rather than a few. See `pnpm ai:eval --snap`.
+   */
+  headshots: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
+} as const satisfies Record<string, readonly string[]>;
+
+export type AiTask = keyof typeof TASK_MODELS;
+
+export const HEADSHOTS_MODEL = TASK_MODELS.headshots[0];
+export const HEADSHOTS_FALLBACK_MODEL = TASK_MODELS.headshots[1];
+
+/**
+ * Places corners well even where there's no printed edge to snap to, but the free tier allows only
+ * 20 requests a day. Offered to the user to try again with, never used on its own.
+ */
+export const PRECISE_HEADSHOTS_MODEL = 'gemini-4-helium';
 
 /** Reading a page can take a while, especially with thinking models */
 export const REQUEST_TIMEOUT_MS = 100_000;
+
+/**
+ * For each try from a task's list of fast models, which answer in well under 15 seconds. An
+ * overloaded model can hang rather than refuse, and every try has to fit within a route's maxDuration.
+ */
+const FAST_REQUEST_TIMEOUT_MS = 45_000;
 
 export interface AiImage {
   data: Uint8Array;
@@ -27,22 +54,40 @@ export interface AiImage {
 }
 
 /** The one Gemini call the service makes, so a test or script can supply its own */
+/** Tokens one request used, as Gemini bills them. Thinking is billed as output. */
+export interface AiUsage {
+  input: number;
+  /** The answer and the thinking together */
+  output: number;
+  thinking: number;
+}
+
 export interface AiClient {
-  generateContent(params: GenerateContentParameters): Promise<{ text: string | undefined }>;
+  generateContent(
+    params: GenerateContentParameters,
+  ): Promise<{ text: string | undefined; usage?: AiUsage }>;
 }
 
 interface AiConfig {
   apiKey?: string;
-  model?: string;
+  /** A model for a task, tried instead of its usual list */
+  models?: Partial<Record<AiTask, string>>;
   /** Used instead of a Gemini client made from `apiKey` */
   client?: AiClient;
 }
 
 /** The AI can't be reached: there's no API key, or the request failed */
 export class AiUnavailableError extends AppError {
-  constructor(message = 'AI is not available right now') {
+  /** `overloaded`: the servers are busy, or didn't answer in time. `limited`: a usage limit was reached. */
+  readonly reason: 'overloaded' | 'limited';
+
+  constructor(
+    message = 'AI is not available right now',
+    { reason = 'overloaded' }: { reason?: 'overloaded' | 'limited' } = {},
+  ) {
     super({ message, statusCode: 503 });
     this.name = 'AiUnavailableError';
+    this.reason = reason;
   }
 }
 
@@ -93,7 +138,7 @@ const ZHeadshotsResponse = z.object({
  * is rarely straight on: scored against hand-placed corners, boxes were never close enough to use
  * without adjusting, while about half of the corners were. See `pnpm ai:eval`.
  */
-function getHeadshotsPrompt(knownNames: string[]): string {
+function getHeadshotsPrompt(knownNames: string[], { borderHint = false } = {}): string {
   const lines = [
     'This is a photo of a page from a theater playbill with headshots of the cast.',
     'Each headshot is a printed picture with the performer’s name under or beside it.',
@@ -106,6 +151,11 @@ function getHeadshotsPrompt(knownNames: string[]): string {
     'For each one:',
     '- corners: the four corners of the printed picture itself, in order top-left, top-right, bottom-right, bottom-left, each as [y, x] on a 0-1000 scale.',
     '  Place each corner exactly on the picture’s actual corner, where the printed photo meets the page, following the tilt. Leave out the name.',
+    ...(borderHint
+      ? [
+          '  Many playbills print a thin border line around each picture. Where a picture has one, place each corner on the outer edge of that border line.',
+        ]
+      : []),
     '- name: the performer’s name, joined onto one line.',
     '  Spell it exactly as printed, keeping accents, punctuation, quoted nicknames, and suffixes such as "Jr.".',
     '  Use the capitalization of a normal name, even if the playbill prints it in capitals:',
@@ -186,12 +236,15 @@ function createAiService(config: AiConfig) {
     schema,
     model,
     mediaResolution,
+    timeoutMs,
   }: {
     image: AiImage;
     prompt: string;
     schema: object;
     model: string;
     mediaResolution?: PartMediaResolutionLevel;
+    /** Instead of the client's own timeout */
+    timeoutMs?: number;
   }): Promise<string | undefined> {
     try {
       const response = await getClient().generateContent({
@@ -214,6 +267,7 @@ function createAiService(config: AiConfig) {
         config: {
           responseMimeType: 'application/json',
           responseJsonSchema: schema,
+          ...(timeoutMs && { httpOptions: { timeout: timeoutMs } }),
         },
       });
       return response.text;
@@ -226,9 +280,37 @@ function createAiService(config: AiConfig) {
           error.message.includes('PerDay')
             ? 'The AI’s daily limit has been reached. Please try again tomorrow.'
             : 'The AI is busy. Please wait a minute and try again.',
+          { reason: 'limited' },
         );
       }
       throw new AiUnavailableError();
+    }
+  }
+
+  /**
+   * Runs `request` with the task's models in turn, moving on only when one is overloaded. A model
+   * chosen in the call, or for the task in the config, is the only one tried, with the client's
+   * usual timeout. Otherwise each try gets a short one, so every model can be tried in time.
+   */
+  async function generateForTask(
+    task: AiTask,
+    chosen: string | undefined,
+    request: (model: string, timeoutMs: number | undefined) => Promise<string | undefined>,
+  ): Promise<{ text: string | undefined; model: string }> {
+    const only = chosen ?? config.models?.[task];
+    const [first, ...rest] = only ? [only] : TASK_MODELS[task];
+    let model: string = first;
+    for (let i = 0; ; i++) {
+      try {
+        return { text: await request(model, only ? undefined : FAST_REQUEST_TIMEOUT_MS), model };
+      } catch (error) {
+        const next = rest[i];
+        if (!next || !(error instanceof AiUnavailableError) || error.reason !== 'overloaded') {
+          throw error;
+        }
+        console.warn(`${model} is overloaded, trying ${next}`);
+        model = next;
+      }
     }
   }
 
@@ -236,7 +318,9 @@ function createAiService(config: AiConfig) {
     /**
      * Finds the corners of each headshot on a photo of a playbill's headshot page, with the name
      * under it. `knownNames` are the cast members already added, whose spelling the AI should reuse.
-     * `mediaResolution` sends the photo at more or less detail, for comparing in `pnpm ai:eval`.
+     * Unless a model is chosen, tries the fallback model if the first is overloaded.
+     * `mediaResolution` sends the photo at more or less detail, and `borderHint` describes printed
+     * borders in the prompt, for comparing in `pnpm ai:eval`.
      */
     async findHeadshots(
       image: AiImage,
@@ -244,16 +328,19 @@ function createAiService(config: AiConfig) {
         knownNames?: string[];
         model?: string;
         mediaResolution?: PartMediaResolutionLevel;
+        borderHint?: boolean;
       } = {},
     ): Promise<FindHeadshotsResult> {
-      const model = options.model ?? config.model ?? DEFAULT_AI_MODEL;
-      const text = await generateJson({
-        image,
-        prompt: getHeadshotsPrompt(options.knownNames ?? []),
-        schema: HEADSHOTS_RESPONSE_SCHEMA,
-        model,
-        mediaResolution: options.mediaResolution,
-      });
+      const { text, model } = await generateForTask('headshots', options.model, (model, timeoutMs) =>
+        generateJson({
+          image,
+          prompt: getHeadshotsPrompt(options.knownNames ?? [], { borderHint: options.borderHint }),
+          schema: HEADSHOTS_RESPONSE_SCHEMA,
+          model,
+          mediaResolution: options.mediaResolution,
+          timeoutMs,
+        }),
+      );
       return { headshots: parseHeadshotsResponse(text), model };
     },
   };
@@ -267,7 +354,18 @@ export function createGeminiClient(apiKey: string): AiClient {
   return {
     async generateContent(params) {
       const response = await gemini.models.generateContent(params);
-      return { text: response.text };
+      const usage = response.usageMetadata;
+      const thinking = usage?.thoughtsTokenCount ?? 0;
+      return {
+        text: response.text,
+        ...(usage && {
+          usage: {
+            input: usage.promptTokenCount ?? 0,
+            output: (usage.candidatesTokenCount ?? 0) + thinking,
+            thinking,
+          },
+        }),
+      };
     },
   };
 }
@@ -284,11 +382,11 @@ function getDefaultClient(): AiClient | undefined {
 
 /**
  * The primary export, the production singleton, used by Server Actions, API routes, etc.
- * Uses the GEMINI_API_KEY and optional GEMINI_MODEL and GEMINI_CACHE_DIR environment variables
+ * Uses the GEMINI_API_KEY and optional GEMINI_HEADSHOTS_MODEL and GEMINI_CACHE_DIR environment variables
  */
 export default createAiService({
   apiKey: process.env.GEMINI_API_KEY,
-  model: process.env.GEMINI_MODEL,
+  models: { headshots: process.env.GEMINI_HEADSHOTS_MODEL || undefined },
   client: getDefaultClient(),
 });
 

@@ -15,6 +15,9 @@ import {
   AiResponseError,
   AiUnavailableError,
   createAiService,
+  createGeminiClient,
+  HEADSHOTS_FALLBACK_MODEL,
+  HEADSHOTS_MODEL,
   parseHeadshotsResponse,
 } from '@/server/services/ai.service';
 
@@ -144,7 +147,7 @@ describe('AI Service', () => {
       generateContent.mockResolvedValue({
         text: reply([{ name: 'Ian Liberto', corners: upright(0, 0, 500, 500) }]),
       });
-      const service = createAiService({ apiKey: 'test', model: 'test-model' });
+      const service = createAiService({ apiKey: 'test', models: { headshots: 'test-model' } });
 
       const result = await service.findHeadshots(image);
 
@@ -178,7 +181,7 @@ describe('AI Service', () => {
       const service = createAiService({ apiKey: 'test' });
 
       await expect(service.findHeadshots(image)).rejects.toThrow(
-        new AiUnavailableError(expected),
+        new AiUnavailableError(expected, { reason: 'limited' }),
       );
     });
 
@@ -187,6 +190,58 @@ describe('AI Service', () => {
       const service = createAiService({ apiKey: 'test' });
 
       await expect(service.findHeadshots(image)).rejects.toThrow(AiUnavailableError);
+    });
+
+    describe('when the first model is overloaded', () => {
+      const overloaded = new ApiError({ message: 'Overloaded', status: 503 });
+      const models = () => generateContent.mock.calls.map(([params]) => params.model);
+
+      it('tries the fallback model, each with a short timeout', async () => {
+        generateContent.mockReset();
+        generateContent
+          .mockRejectedValueOnce(overloaded)
+          .mockResolvedValueOnce({ text: reply([]) });
+
+        const result = await createAiService({ apiKey: 'test' }).findHeadshots(image);
+
+        expect(result.model).toBe(HEADSHOTS_FALLBACK_MODEL);
+        expect(models()).toEqual([HEADSHOTS_MODEL, HEADSHOTS_FALLBACK_MODEL]);
+        for (const [params] of generateContent.mock.calls) {
+          expect(params.config.httpOptions.timeout).toBeLessThan(60_000);
+        }
+      });
+
+      it('doesn’t try another model for a usage limit', async () => {
+        generateContent.mockReset();
+        generateContent.mockRejectedValue(
+          new ApiError({ message: 'GenerateRequestsPerDayPerProjectPerModel', status: 429 }),
+        );
+
+        await expect(createAiService({ apiKey: 'test' }).findHeadshots(image)).rejects.toThrow(
+          AiUnavailableError,
+        );
+        expect(models()).toEqual([HEADSHOTS_MODEL]);
+      });
+
+      it('only tries the model set for the task', async () => {
+        generateContent.mockReset();
+        generateContent.mockRejectedValue(overloaded);
+        const service = createAiService({ apiKey: 'test', models: { headshots: 'set-model' } });
+
+        await expect(service.findHeadshots(image)).rejects.toThrow(AiUnavailableError);
+        expect(models()).toEqual(['set-model']);
+      });
+
+      it('only tries a model that was chosen', async () => {
+        generateContent.mockReset();
+        generateContent.mockRejectedValue(overloaded);
+
+        await expect(
+          createAiService({ apiKey: 'test' }).findHeadshots(image, { model: 'chosen-model' }),
+        ).rejects.toThrow(AiUnavailableError);
+        expect(models()).toEqual(['chosen-model']);
+        expect(generateContent.mock.calls[0][0].config.httpOptions).toBeUndefined();
+      });
     });
 
     it('uses a client it is given, such as a cache, instead of Gemini', async () => {
@@ -209,6 +264,30 @@ describe('AI Service', () => {
       await expect(
         service.findHeadshots({ data: new Uint8Array(), mimeType: 'image/jpeg' }),
       ).rejects.toThrow(AiUnavailableError);
+    });
+  });
+
+  describe('createGeminiClient', () => {
+    const params = { model: 'test-model', contents: 'hi' };
+
+    it('reports tokens as billed, counting thinking as output', async () => {
+      generateContent.mockResolvedValue({
+        text: '{}',
+        usageMetadata: { promptTokenCount: 1465, candidatesTokenCount: 900, thoughtsTokenCount: 2100 },
+      });
+
+      const response = await createGeminiClient('test').generateContent(params);
+
+      expect(response).toEqual({
+        text: '{}',
+        usage: { input: 1465, output: 3000, thinking: 2100 },
+      });
+    });
+
+    it('leaves out usage when Gemini sends none', async () => {
+      generateContent.mockResolvedValue({ text: '{}' });
+
+      expect(await createGeminiClient('test').generateContent(params)).toEqual({ text: '{}' });
     });
   });
 });
