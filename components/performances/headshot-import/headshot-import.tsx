@@ -15,10 +15,11 @@ import Button from '@/components/ui/Button/button';
 import { useToast } from '@/components/ui/Toast/toast';
 import { confirmLeaving, useWarnBeforeLeaving } from '@/components/layout/unsaved-changes';
 import EditTitle from '@/components/performances/edit-title/edit-title';
-import { createStraightShape, insetShape } from '@/lib/crop-image';
+import { createStraightShape, insetShape, readPixels } from '@/lib/crop-image';
 import { getNameKey } from '@/lib/match-names';
 import { copyToMemory } from '@/lib/read-file';
 import { resizeImage } from '@/lib/resize-image';
+import { snapCorners, toGrayImage } from '@/lib/snap-corners';
 import { uploadImage } from '@/lib/upload-image';
 import { ZFindHeadshotsResult } from '@/types/ai';
 import type { PerformanceCastMember } from '@/types/performance';
@@ -30,13 +31,20 @@ import SavedHeadshots from './saved-headshots';
 import styles from './headshot-import.module.css';
 
 /**
- * How far each AI outline is moved inward, as a fraction of the headshot. The AI's corners are
- * usually a little off, and trimming hides a sliver of page at the edge. Measured with
- * `pnpm ai:eval`: about 90% of headshots are within this.
+ * How far each outline is moved inward, as a fraction of the headshot. Snapped corners land on the
+ * outer edge of the printed border, so this trims off the border line and any sliver of page.
  */
-const AI_TRIM = 0.03;
-/** Keeps the full detail of a phone photo, so headshots can be cropped from it again later */
+const AI_TRIM = 0.015;
+/**
+ * Keeps the full detail of a phone photo, so headshots can be cropped from it again later.
+ * Also the detail the corners are snapped at.
+ */
 const PAGE_MAX_EDGE = 4096;
+/**
+ * Below this share of sides snapped to a printed edge, the crops are likely off, so trying again
+ * with the precise model is offered. Pictures without borders, on a page of the same shade, don't snap.
+ */
+const MIN_SNAPPED_SHARE = 0.75;
 const PARALLEL_UPLOADS = 4;
 /** Where a headshot the AI missed starts, for the user to drag into place */
 const NEW_HEADSHOT_SHAPE = createStraightShape([
@@ -88,6 +96,12 @@ export default function HeadshotImport({
   const [status, setStatus] = useState<Status>({ type: 'idle' });
   /** How long the AI took, to show with the results */
   const [seconds, setSeconds] = useState(0);
+  /** The copy of the page sent to the AI, kept to try again with */
+  const [aiImage, setAiImage] = useState<Blob | null>(null);
+  /** Whether the last try used the precise model, so there's no better model to offer */
+  const [usedPrecise, setUsedPrecise] = useState(false);
+  /** The last try failed, or found headshots whose edges mostly couldn't be snapped */
+  const [problem, setProblem] = useState<'failed' | 'edges' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [showNameErrors, setShowNameErrors] = useState(false);
@@ -101,17 +115,23 @@ export default function HeadshotImport({
 
   const reset = () => {
     setPage(null);
+    setAiImage(null);
+    setProblem(null);
+    setUsedPrecise(false);
     setHeadshots([]);
     setStatus({ type: 'idle' });
     setShowNameErrors(false);
   };
 
-  const findHeadshots = async (original: File, image: Blob) => {
+  const findHeadshots = async (original: File, image: Blob, precise: boolean) => {
     setStatus({ type: 'finding' });
+    setProblem(null);
+    setUsedPrecise(precise);
     const started = Date.now();
     const body = new FormData();
     body.append('image', image, original.name);
     body.append('performanceId', performanceId);
+    if (precise) body.append('precise', 'true');
     const response = await fetch('/api/ai/headshots', { method: 'POST', body });
     const json: unknown = await response.json().catch(() => null);
     if (!response.ok) {
@@ -123,9 +143,17 @@ export default function HeadshotImport({
     }
     const result = ZFindHeadshotsResult.parse(json);
 
-    const shapes = result.headshots.map(({ corners }) =>
-      insetShape(createStraightShape(corners), AI_TRIM),
+    // The AI's corners are rough, so each is moved onto the picture's printed edge in the photo
+    const pixels = await readPixels(original, PAGE_MAX_EDGE);
+    const gray = pixels && toGrayImage(pixels.data, pixels.width, pixels.height);
+    const snapped = result.headshots.map(({ corners }) =>
+      gray ? snapCorners(gray, corners) : { corners, snappedSides: 0 },
     );
+    const snappedSides = snapped.reduce((sum, { snappedSides: sides }) => sum + sides, 0);
+    const shapes = snapped.map(({ corners }) => insetShape(createStraightShape(corners), AI_TRIM));
+    if (!snapped.length || snappedSides / (snapped.length * 4) < MIN_SNAPPED_SHARE) {
+      setProblem('edges');
+    }
     const rendered = await renderHeadshots(original, shapes);
     setHeadshots(
       result.headshots.map(({ name }, i) => ({
@@ -137,6 +165,21 @@ export default function HeadshotImport({
     );
     setSeconds((Date.now() - started) / 1000);
     setStatus({ type: 'review', step: 'page' });
+  };
+
+  /** Asks the AI, showing what went wrong if it fails, and keeping any headshots already found */
+  const find = async (original: File, image: Blob, precise: boolean) => {
+    const hadHeadshots = headshots.length > 0;
+    try {
+      await findHeadshots(original, image, precise);
+    } catch (findError) {
+      console.error('Could not find headshots:', findError);
+      setError(
+        findError instanceof Error ? findError.message : 'Something went wrong. Please try again.',
+      );
+      setProblem('failed');
+      setStatus(hadHeadshots ? { type: 'review', step: 'page' } : { type: 'idle' });
+    }
   };
 
   const handleFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -157,13 +200,12 @@ export default function HeadshotImport({
         throw new Error('This browser can’t read this photo. Please choose a JPEG or PNG.');
       }
       setPage(original);
-      await findHeadshots(original, image);
-    } catch (findError) {
-      console.error('Could not find headshots:', findError);
+      setAiImage(image);
+      await find(original, image, false);
+    } catch (readError) {
+      console.error('Could not read the photo:', readError);
       setError(
-        findError instanceof Error
-          ? findError.message
-          : 'Something went wrong. Please try again.',
+        readError instanceof Error ? readError.message : 'Something went wrong. Please try again.',
       );
       setStatus({ type: 'idle' });
     } finally {
@@ -171,6 +213,12 @@ export default function HeadshotImport({
       // Waits until the file is read, in case clearing the input ends the browser's access to it.
       input.value = '';
     }
+  };
+
+  const tryAgain = (precise: boolean) => {
+    if (!page || !aiImage) return;
+    setError(null);
+    void find(page, aiImage, precise);
   };
 
   const update = (key: string, changes: Partial<ReviewHeadshot>) =>
@@ -346,6 +394,31 @@ export default function HeadshotImport({
           <p className={styles.error} role="alert">
             {error}
           </p>
+        )}
+        {problem && page && aiImage && !isBusy && (
+          <div className={styles.retry}>
+            {problem === 'edges' && (
+              <p className={styles.notice}>
+                {headshots.length
+                  ? 'The edges of many headshots couldn’t be found in the photo, so their crops may be off.'
+                  : 'No headshots were found.'}
+                {!usedPrecise &&
+                  ' The precise model may do better, but it allows only a few tries a day.'}
+              </p>
+            )}
+            <div className={styles.actions}>
+              {problem === 'failed' && (
+                <Button type="button" variant="secondary" size="sm" onClick={() => tryAgain(usedPrecise)}>
+                  Try again
+                </Button>
+              )}
+              {!usedPrecise && (
+                <Button type="button" variant="secondary" size="sm" onClick={() => tryAgain(true)}>
+                  Try the precise model
+                </Button>
+              )}
+            </div>
+          </div>
         )}
 
         {page && step === 'page' && (

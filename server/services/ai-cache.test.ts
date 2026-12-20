@@ -63,4 +63,15 @@ describe('createCachingAiClient', () => {
 
     expect(inner.generateContent).toHaveBeenCalledTimes(2);
   });
+
+  it('keeps each answer’s token usage', async () => {
+    const usage = { input: 1465, output: 3000, thinking: 2100 };
+    inner.generateContent.mockResolvedValue({ text: 'an answer', usage });
+
+    await createCachingAiClient(inner, dir).generateContent(request('a page'));
+    const reused = await createCachingAiClient(inner, dir).generateContent(request('a page'));
+
+    expect(reused).toEqual({ text: 'an answer', usage });
+    expect(inner.generateContent).toHaveBeenCalledTimes(1);
+  });
 });

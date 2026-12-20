@@ -1,4 +1,4 @@
-import aiService from '@/server/services/ai.service';
+import aiService, { PRECISE_HEADSHOTS_MODEL } from '@/server/services/ai.service';
 import performanceService from '@/server/services/performance.service';
 import { getCurrentUser } from '@/server/auth/session';
 import { AppError } from '@/server/errors';
@@ -13,7 +13,9 @@ const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
 /**
  * Finds the headshots on a photo of a playbill page, for a signed-in user.
- * Takes form data: `image` (the photo) and `performanceId` (whose cast names the AI should reuse).
+ * Takes form data: `image` (the photo), `performanceId` (whose cast names the AI should reuse),
+ * and optionally `precise=true`, to try again with the model that places corners well without
+ * snapping, when the browser couldn't find the printed edges.
  */
 export async function POST(request: Request) {
   if (!(await getCurrentUser())) {
@@ -38,7 +40,10 @@ export async function POST(request: Request) {
     const performance = await performanceService.getPerformanceById(performanceId);
     const result = await aiService.findHeadshots(
       { data: new Uint8Array(await image.arrayBuffer()), mimeType: mimeType.data },
-      { knownNames: performance.castMembers.map(({ nameAsBilled }) => nameAsBilled) },
+      {
+        knownNames: performance.castMembers.map(({ nameAsBilled }) => nameAsBilled),
+        ...(form?.get('precise') === 'true' && { model: PRECISE_HEADSHOTS_MODEL }),
+      },
     );
     return Response.json(result);
   } catch (error) {

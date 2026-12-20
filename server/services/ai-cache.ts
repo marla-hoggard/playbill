@@ -15,11 +15,18 @@ export function createCachingAiClient(client: AiClient, dir: string): AiClient {
       const file = path.join(dir, `${key}.json`);
 
       const saved = await readFile(file, 'utf8').catch(() => null);
-      if (saved !== null) return { text: JSON.parse(saved).text };
+      // Answers saved before usage was recorded have none
+      if (saved !== null) {
+        const { text, usage } = JSON.parse(saved);
+        return { text, ...(usage && { usage }) };
+      }
 
       const response = await client.generateContent(params);
       await mkdir(dir, { recursive: true });
-      await writeFile(file, JSON.stringify({ model: params.model, text: response.text }));
+      await writeFile(
+        file,
+        JSON.stringify({ model: params.model, text: response.text, usage: response.usage }),
+      );
       return response;
     },
   };
