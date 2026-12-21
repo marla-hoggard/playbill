@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -106,6 +106,10 @@ export default function HeadshotImport({
   const [hasSaved, setHasSaved] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [showNameErrors, setShowNameErrors] = useState(false);
+  const request = useRef<AbortController>(null);
+  // Next hides the page rather than unmounting it when the user leaves. This stops the server
+  // asking the AI for headshots they're no longer waiting for.
+  useEffect(() => () => request.current?.abort(), []);
   const isBusy = ['reading', 'finding', 'saving'].includes(status.type);
   // Headshots found on a page but not saved yet. Saved headshots are adjusted and saved one at a time.
   const hasUnsavedChanges = status.type === 'review' || status.type === 'saving';
@@ -124,7 +128,18 @@ export default function HeadshotImport({
     setShowNameErrors(false);
   };
 
-  const findHeadshots = async (original: File, image: Blob, precise: boolean) => {
+  const startRequest = (): AbortSignal => {
+    const controller = new AbortController();
+    request.current = controller;
+    return controller.signal;
+  };
+
+  const findHeadshots = async (
+    original: File,
+    image: Blob,
+    precise: boolean,
+    signal: AbortSignal,
+  ) => {
     setStatus({ type: 'finding' });
     setProblem(null);
     setUsedPrecise(precise);
@@ -133,7 +148,7 @@ export default function HeadshotImport({
     body.append('image', image, original.name);
     body.append('performanceId', performanceId);
     if (precise) body.append('precise', 'true');
-    const result = ZFindHeadshotsResult.parse(await postForm('/api/ai/headshots', body));
+    const result = ZFindHeadshotsResult.parse(await postForm('/api/ai/headshots', body, { signal }));
 
     // The AI's corners are rough, so each is moved onto the picture's printed edge in the photo
     const pixels = await readPixels(original, PAGE_MAX_EDGE);
@@ -160,11 +175,16 @@ export default function HeadshotImport({
   };
 
   /** Asks the AI, showing what went wrong if it fails, and keeping any headshots already found */
-  const find = async (original: File, image: Blob, precise: boolean) => {
+  const find = async (original: File, image: Blob, precise: boolean, signal: AbortSignal) => {
     const hadHeadshots = headshots.length > 0;
     try {
-      await findHeadshots(original, image, precise);
+      await findHeadshots(original, image, precise, signal);
     } catch (findError) {
+      if (signal.aborted) {
+        if (hadHeadshots) setStatus({ type: 'review', step: 'page' });
+        else reset();
+        return;
+      }
       console.error('Could not find headshots:', findError);
       setError(
         findError instanceof Error ? findError.message : 'Something went wrong. Please try again.',
@@ -179,6 +199,7 @@ export default function HeadshotImport({
     setHasSaved(false);
     reset();
     setStatus({ type: 'reading' });
+    const signal = startRequest();
     try {
       if (!file.type.startsWith('image/')) throw new Error('Please choose an image');
       const original = await copyToMemory(file);
@@ -190,7 +211,7 @@ export default function HeadshotImport({
       }
       setPage(original);
       setAiImage(image);
-      await find(original, image, false);
+      await find(original, image, false, signal);
     } catch (readError) {
       console.error('Could not read the photo:', readError);
       setError(
@@ -203,7 +224,7 @@ export default function HeadshotImport({
   const tryAgain = (precise: boolean) => {
     if (!page || !aiImage) return;
     setError(null);
-    void find(page, aiImage, precise);
+    void find(page, aiImage, precise, startRequest());
   };
 
   const update = (key: string, changes: Partial<ReviewHeadshot>) =>
@@ -350,7 +371,8 @@ export default function HeadshotImport({
         )}
 
         <p className={styles.status} role="status">
-          {status.type === 'finding' && 'Finding headshots… This can take up to a minute.'}
+          {status.type === 'finding' &&
+            'Finding headshots… This usually takes a few seconds, but can take up to two minutes when the AI is busy.'}
           {step === 'page' &&
             `Found ${count} in ${seconds.toFixed(1)}s. Check that each one is outlined, in order, with the right name.`}
           {status.type === 'review' &&

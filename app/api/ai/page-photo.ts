@@ -58,6 +58,8 @@ export async function respondToPagePhoto(
     });
     return Response.json(result);
   } catch (error) {
+    // The user left the page, so nobody gets this answer. 499 is the usual code for it in logs.
+    if (request.signal.aborted) return new Response(null, { status: 499 });
     if (error instanceof AppError) {
       return Response.json({ message: error.message }, { status: error.statusCode });
     }

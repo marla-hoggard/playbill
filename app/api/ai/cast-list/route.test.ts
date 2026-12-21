@@ -68,17 +68,19 @@ describe('POST /api/ai/cast-list', () => {
     expect(await response.json()).toEqual(result);
     expect(findCastList).toHaveBeenCalledWith(
       { data: new Uint8Array([1, 2, 3]), mimeType: 'image/jpeg' },
-      { knownNames: ['Chloë Cheers'] },
+      { knownNames: ['Chloë Cheers'], signal: expect.any(AbortSignal) },
     );
   });
 
   it('passes on the AI’s error message and status', async () => {
     const performance = await insertPerformance();
-    vi.spyOn(aiService, 'findCastList').mockRejectedValue(new AiUnavailableError());
+    vi.spyOn(aiService, 'findCastList').mockRejectedValue(new AiUnavailableError('overloaded'));
 
     const response = await POST(castListRequest(performance.id));
 
     expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ message: 'AI is not available right now' });
+    expect(await response.json()).toEqual({
+      message: 'The AI is overloaded right now. Please try again in a few minutes.',
+    });
   });
 });

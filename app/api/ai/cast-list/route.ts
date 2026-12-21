@@ -12,6 +12,7 @@ export const maxDuration = 120;
 export async function POST(request: Request) {
   return respondToPagePhoto(request, {
     signInMessage: 'Sign in to import a cast list',
-    readPage: ({ image, knownNames }) => aiService.findCastList(image, { knownNames }),
+    readPage: ({ image, knownNames }) =>
+      aiService.findCastList(image, { knownNames, signal: request.signal }),
   });
 }

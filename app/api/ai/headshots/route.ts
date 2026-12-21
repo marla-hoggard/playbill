@@ -17,6 +17,7 @@ export async function POST(request: Request) {
     readPage: ({ image, knownNames, form }) =>
       aiService.findHeadshots(image, {
         knownNames,
+        signal: request.signal,
         ...(form.get('precise') === 'true' && { model: PRECISE_HEADSHOTS_MODEL }),
       }),
   });

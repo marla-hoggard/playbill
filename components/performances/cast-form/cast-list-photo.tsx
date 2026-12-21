@@ -56,7 +56,7 @@ export function CastListPhoto({
   const request = useRef<AbortController>(null);
 
   // Next hides the page rather than unmounting it when the user leaves, and a late answer
-  // shouldn't change a form they've left
+  // shouldn't change a form they've left. This also stops the server asking the AI.
   useEffect(() => () => request.current?.abort(), []);
 
   const handlePick = async (picked: File) => {
@@ -124,7 +124,8 @@ export function CastListPhoto({
         onPick={handlePick}
       />
       <p className={styles.status} role="status">
-        {isReading && 'This can take up to a minute.'}
+        {isReading &&
+          'This usually takes a few seconds, but can take up to two minutes when the AI is busy.'}
         {!isReading &&
           latest &&
           `Read ${latest.result.roles.length} ${latest.result.roles.length === 1 ? 'role' : 'roles'}. Check them below, mark any understudies and who didn’t perform, then save.`}

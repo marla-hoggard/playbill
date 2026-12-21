@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'timers/promises';
 import {
   ApiError,
   type GenerateContentParameters,
@@ -19,10 +20,11 @@ import type {
 import type { Point } from '@/types/image';
 
 /**
- * The models for each AI task, tried in order: the next only when one is overloaded, which happens
- * often on the free tier, and never for a usage limit, which would be getting around it. Tasks
- * start with different models where they can, so each uses its own free allowance. A task's
- * `GEMINI_<TASK>_MODEL` environment variable, or a model chosen in the call, replaces its list.
+ * The models for each AI task, tried in order until one answers. Each has its own free allowance,
+ * so the next is tried whether one is overloaded, which happens often on the free tier, or at its
+ * usage limit. Overloaded ones are then tried again after a wait (`RETRY_DELAYS_MS`). Tasks start
+ * with different models where they can, to spread out their use. A task's `GEMINI_<TASK>_MODEL`
+ * environment variable, or a model chosen in the call, replaces its list.
  * Compare models on real photos with `pnpm ai:eval` before changing one.
  */
 const TASK_MODELS = {
@@ -58,6 +60,15 @@ export const REQUEST_TIMEOUT_MS = 100_000;
  */
 const FAST_REQUEST_TIMEOUT_MS = 45_000;
 
+/** The waits before trying a task's overloaded models again, which often answer moments later */
+const RETRY_DELAYS_MS = [2_000, 5_000];
+
+/** For every try of a task together, to answer before the route's maxDuration */
+const TASK_TIME_LIMIT_MS = 100_000;
+
+/** The least time worth starting a try with */
+const MIN_TRY_MS = 15_000;
+
 export interface AiImage {
   data: Uint8Array;
   mimeType: AiImageType;
@@ -84,16 +95,35 @@ interface AiConfig {
   models?: Partial<Record<AiTask, string>>;
   /** Used instead of a Gemini client made from `apiKey` */
   client?: AiClient;
+  /** Instead of the usual waits before trying again, so tests don't have to wait */
+  retryDelaysMs?: number[];
 }
 
-/** The AI can't be reached: there's no API key, or the request failed */
+/**
+ * - `overloaded`: the servers are busy, didn't answer in time, or couldn't be reached
+ * - `minuteLimit`: too many requests or tokens in a minute, which may mean the app is sending more
+ *   than it should
+ * - `dayLimit`: too many requests in a day
+ * - `failed`: anything else, such as a missing API key, which trying again won't fix
+ */
+type AiUnavailableReason = 'overloaded' | 'minuteLimit' | 'dayLimit' | 'failed';
+
+const UNAVAILABLE_MESSAGES: Record<AiUnavailableReason, string> = {
+  overloaded:
+    'The AI is overloaded right now. Please try again in a few minutes.',
+  minuteLimit:
+    'Too many AI requests in the last minute. Please wait a minute and try again.',
+  dayLimit: 'The AI’s daily limit has been reached. Please try again tomorrow.',
+  failed: 'Something went wrong with the AI. Please try again.',
+};
+
+/** The AI didn't answer, for the given `reason`. Its message is written to show to the user. */
 export class AiUnavailableError extends AppError {
-  /** `overloaded`: the servers are busy, or didn't answer in time. `limited`: a usage limit was reached. */
-  readonly reason: 'overloaded' | 'limited';
+  readonly reason: AiUnavailableReason;
 
   constructor(
-    message = 'AI is not available right now',
-    { reason = 'overloaded' }: { reason?: 'overloaded' | 'limited' } = {},
+    reason: AiUnavailableReason,
+    message = UNAVAILABLE_MESSAGES[reason],
   ) {
     super({ message, statusCode: 503 });
     this.name = 'AiUnavailableError';
@@ -305,6 +335,44 @@ export function parseCastListResponse(
   };
 }
 
+/**
+ * The usage limits that Gemini says were reached, by its own names for them, which tell apart
+ * requests and tokens: "GenerateContentInputTokensPerModelPerMinute-FreeTier"
+ */
+function getReachedLimits(error: unknown): string[] {
+  if (!(error instanceof ApiError) || error.status !== 429) return [];
+  // The library puts Gemini's whole JSON reply in the message
+  const matches = error.message.matchAll(/"quotaId":\s*"([^"]+)"/g);
+  return [...new Set(Array.from(matches, ([, quotaId]) => quotaId))];
+}
+
+/** Whether the same request could work in a moment */
+function isTemporary(error: unknown): boolean {
+  if (error instanceof ApiError)
+    return error.status === 408 || error.status >= 500;
+  if (!(error instanceof Error)) return false;
+  // The request timed out, or `fetch` couldn't connect or lost the connection
+  return (
+    ['AbortError', 'TimeoutError'].includes(error.name) ||
+    (error instanceof TypeError &&
+      /fetch failed|terminated/.test(error.message))
+  );
+}
+
+/** The error to show when models failed in different ways: whichever could work again soonest */
+function getSoonestFixed(errors: AiUnavailableError[]): AiUnavailableError {
+  const order: AiUnavailableReason[] = [
+    'overloaded',
+    'minuteLimit',
+    'dayLimit',
+    'failed',
+  ];
+  const [soonest] = errors.toSorted(
+    (a, b) => order.indexOf(a.reason) - order.indexOf(b.reason),
+  );
+  return soonest;
+}
+
 function createAiService(config: AiConfig) {
   let client: AiClient | undefined = config.client;
 
@@ -313,6 +381,7 @@ function createAiService(config: AiConfig) {
     if (client) return client;
     if (!config.apiKey) {
       throw new AiUnavailableError(
+        'failed',
         'The GEMINI_API_KEY environment variable is missing',
       );
     }
@@ -328,6 +397,7 @@ function createAiService(config: AiConfig) {
     mediaResolution,
     thinkingLevel,
     timeoutMs,
+    signal,
   }: {
     image: AiImage;
     prompt: string;
@@ -338,6 +408,7 @@ function createAiService(config: AiConfig) {
     thinkingLevel?: ThinkingLevel;
     /** Instead of the client's own timeout */
     timeoutMs?: number;
+    signal?: AbortSignal;
   }): Promise<string | undefined> {
     try {
       const response = await getClient().generateContent({
@@ -364,70 +435,88 @@ function createAiService(config: AiConfig) {
           responseJsonSchema: schema,
           ...(thinkingLevel && { thinkingConfig: { thinkingLevel } }),
           ...(timeoutMs && { httpOptions: { timeout: timeoutMs } }),
+          ...(signal && { abortSignal: signal }),
         },
       });
       return response.text;
     } catch (error) {
       if (error instanceof AiUnavailableError) throw error;
-      console.error('Gemini request failed:', error);
+      signal?.throwIfAborted();
+      const limits = getReachedLimits(error);
+      console.error(
+        `Gemini request to ${model} failed${limits.length ? `, limit reached: ${limits.join(', ')}` : ''}`,
+        error,
+      );
       if (error instanceof ApiError && error.status === 429) {
-        // The free tier limits requests per minute and per day, and says which in the message
         throw new AiUnavailableError(
-          error.message.includes('PerDay')
-            ? 'The AI’s daily limit has been reached. Please try again tomorrow.'
-            : 'The AI is busy. Please wait a minute and try again.',
-          { reason: 'limited' },
+          error.message.includes('PerDay') ? 'dayLimit' : 'minuteLimit',
         );
       }
-      throw new AiUnavailableError();
+      throw new AiUnavailableError(
+        isTemporary(error) ? 'overloaded' : 'failed',
+      );
     }
   }
 
   /**
-   * Runs `request` with the task's models in turn, moving on only when one is overloaded. A model
-   * chosen in the call, or for the task in the config, is the only one tried, with the client's
-   * usual timeout. Otherwise each try gets a short one, so every model can be tried in time.
+   * Runs `request` with the task's models in turn until one answers, then again with the ones that
+   * were overloaded, after a wait. A model at its usage limit isn't tried again.
+   *
+   * A model chosen in the call, or for the task in the config, is tried only once, with the
+   * client's usual timeout: the precise model allows too few requests a day to retry on its own.
+   *
+   * Stops, rejecting, once `signal` is aborted.
    */
   async function generateForTask(
     task: AiTask,
-    chosen: string | undefined,
+    { model: chosen, signal }: { model?: string; signal?: AbortSignal },
     request: (
       model: string,
       timeoutMs: number | undefined,
     ) => Promise<string | undefined>,
   ): Promise<{ text: string | undefined; model: string }> {
     const only = chosen ?? config.models?.[task];
-    const [first, ...rest] = only ? [only] : TASK_MODELS[task];
-    let model: string = first;
-    for (let i = 0; ; i++) {
-      try {
-        return {
-          text: await request(
+    if (only) return { text: await request(only, undefined), model: only };
+
+    const deadline = Date.now() + TASK_TIME_LIMIT_MS;
+    /** How each model last failed */
+    const errors = new Map<string, AiUnavailableError>();
+    let models: readonly string[] = TASK_MODELS[task];
+
+    for (const delay of [0, ...(config.retryDelaysMs ?? RETRY_DELAYS_MS)]) {
+      if (deadline - Date.now() < delay + MIN_TRY_MS) break;
+      if (delay) await sleep(delay, undefined, { signal });
+
+      for (const model of models) {
+        const timeLeft = deadline - Date.now();
+        if (timeLeft < MIN_TRY_MS) break;
+        try {
+          const text = await request(
             model,
-            only ? undefined : FAST_REQUEST_TIMEOUT_MS,
-          ),
-          model,
-        };
-      } catch (error) {
-        const next = rest[i];
-        if (
-          !next ||
-          !(error instanceof AiUnavailableError) ||
-          error.reason !== 'overloaded'
-        ) {
-          throw error;
+            Math.min(FAST_REQUEST_TIMEOUT_MS, timeLeft),
+          );
+          return { text, model };
+        } catch (error) {
+          if (!(error instanceof AiUnavailableError)) throw error;
+          console.warn(`${model} is unavailable (${error.reason})`);
+          errors.set(model, error);
         }
-        console.warn(`${model} is overloaded, trying ${next}`);
-        model = next;
       }
+
+      models = models.filter(
+        (model) => errors.get(model)?.reason === 'overloaded',
+      );
+      if (!models.length) throw getSoonestFixed([...errors.values()]);
     }
+    throw new AiUnavailableError('overloaded');
   }
 
   const service = {
     /**
      * Finds the corners of each headshot on a photo of a playbill's headshot page, with the name
      * under it. `knownNames` are the cast members already added, whose spelling the AI should reuse.
-     * Unless a model is chosen, tries the fallback model if the first is overloaded.
+     * Unless a model is chosen, tries the others for the task if the first is unavailable.
+     * Aborting `signal` cancels the request and any more tries.
      * `mediaResolution` sends the photo at more or less detail, and `borderHint` describes printed
      * borders in the prompt, for comparing in `pnpm ai:eval`.
      */
@@ -438,11 +527,12 @@ function createAiService(config: AiConfig) {
         model?: string;
         mediaResolution?: PartMediaResolutionLevel;
         borderHint?: boolean;
+        signal?: AbortSignal;
       } = {},
     ): Promise<FindHeadshotsResult> {
       const { text, model } = await generateForTask(
         'headshots',
-        options.model,
+        options,
         (model, timeoutMs) =>
           generateJson({
             image,
@@ -453,6 +543,7 @@ function createAiService(config: AiConfig) {
             model,
             mediaResolution: options.mediaResolution,
             timeoutMs,
+            signal: options.signal,
           }),
       );
       return { headshots: parseHeadshotsResponse(text), model };
@@ -461,15 +552,20 @@ function createAiService(config: AiConfig) {
     /**
      * Reads the roles on a photo of a playbill's cast list, in billing order, with a row for each
      * person in each role. `knownNames` are the cast members already added, whose spelling the AI
-     * should reuse. Unless a model is chosen, tries the fallback model if the first is overloaded.
+     * should reuse. Unless a model is chosen, tries the others for the task if the first is unavailable.
+     * Aborting `signal` cancels the request and any more tries.
      */
     async findCastList(
       image: AiImage,
-      options: { knownNames?: string[]; model?: string } = {},
+      options: {
+        knownNames?: string[];
+        model?: string;
+        signal?: AbortSignal;
+      } = {},
     ): Promise<FindCastListResult> {
       const { text, model } = await generateForTask(
         'castList',
-        options.model,
+        options,
         (model, timeoutMs) =>
           generateJson({
             image,
@@ -479,6 +575,7 @@ function createAiService(config: AiConfig) {
             // Minimal thinking dropped accents from names in testing, low was sufficient
             thinkingLevel: ThinkingLevel.LOW,
             timeoutMs,
+            signal: options.signal,
           }),
       );
       return { ...parseCastListResponse(text), model };
