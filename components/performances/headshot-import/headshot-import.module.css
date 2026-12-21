@@ -114,12 +114,10 @@
     }
   }
 
-  /* Filling the same 3:4 frame as saved headshots, so it looks as it will once saved */
   .preview {
     display: block;
     width: 100%;
-    aspect-ratio: 3 / 4;
-    object-fit: cover;
+    height: auto; /* Preserve the image's natural aspect ratio */
     border-radius: 6px;
     background: #e2e8f0;
   }
