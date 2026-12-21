@@ -11,6 +11,13 @@ import { createStraightShape, isShapeValid } from '@/lib/crop-image';
 import { tidyName } from '@/lib/match-names';
 import { AppError } from '@/server/errors';
 import { createCachingAiClient } from '@/server/services/ai-cache';
+import {
+  type AiLog,
+  type AiLogger,
+  createAiLog,
+  formatCount,
+  formatSecondsSince,
+} from '@/server/services/ai-log';
 import type {
   AiImageType,
   FindCastListResult,
@@ -74,7 +81,6 @@ export interface AiImage {
   mimeType: AiImageType;
 }
 
-/** The one Gemini call the service makes, so a test or script can supply its own */
 /** Tokens one request used, as Gemini bills them. Thinking is billed as output. */
 export interface AiUsage {
   input: number;
@@ -83,11 +89,23 @@ export interface AiUsage {
   thinking: number;
 }
 
-export interface AiClient {
-  generateContent(
-    params: GenerateContentParameters,
-  ): Promise<{ text: string | undefined; usage?: AiUsage }>;
+export interface AiResponse {
+  text: string | undefined;
+  usage?: AiUsage;
+  /** Reused from an earlier request, without asking Gemini */
+  cached?: boolean;
 }
+
+/** The one Gemini call the service makes, so a test or script can supply its own */
+export interface AiClient {
+  generateContent(params: GenerateContentParameters): Promise<AiResponse>;
+}
+
+/** Asks one model, with a timeout instead of the client's own if there is one */
+type ModelRequest = (
+  model: string,
+  timeoutMs: number | undefined,
+) => Promise<AiResponse>;
 
 interface AiConfig {
   apiKey?: string;
@@ -97,6 +115,8 @@ interface AiConfig {
   client?: AiClient;
   /** Instead of the usual waits before trying again, so tests don't have to wait */
   retryDelaysMs?: number[];
+  /** Instead of `console` */
+  logger?: AiLogger;
 }
 
 /**
@@ -124,10 +144,13 @@ export class AiUnavailableError extends AppError {
   constructor(
     reason: AiUnavailableReason,
     message = UNAVAILABLE_MESSAGES[reason],
+    /** The original error, for the logs */
+    cause?: unknown,
   ) {
     super({ message, statusCode: 503 });
     this.name = 'AiUnavailableError';
     this.reason = reason;
+    this.cause = cause;
   }
 }
 
@@ -359,6 +382,28 @@ function isTemporary(error: unknown): boolean {
   );
 }
 
+/** Sorts out why a request failed, keeping the original error as the cause */
+function toUnavailableError(error: unknown): AiUnavailableError {
+  let reason: AiUnavailableReason = isTemporary(error)
+    ? 'overloaded'
+    : 'failed';
+  if (error instanceof ApiError && error.status === 429) {
+    reason = error.message.includes('PerDay') ? 'dayLimit' : 'minuteLimit';
+  }
+  return new AiUnavailableError(reason, undefined, error);
+}
+
+/** The reason a try failed, for the logs, with what set it off: "overloaded (timed out)" */
+function describeFailure({ reason, message, cause }: AiUnavailableError) {
+  const limits = getReachedLimits(cause);
+  if (limits.length) return `${reason} (limit reached: ${limits.join(', ')})`;
+  if (cause instanceof ApiError) return `${reason} (HTTP ${cause.status})`;
+  if (!(cause instanceof Error)) return `${reason} (${message})`;
+  return ['AbortError', 'TimeoutError'].includes(cause.name)
+    ? `${reason} (timed out)`
+    : `${reason} (${cause.message})`;
+}
+
 /** The error to show when models failed in different ways: whichever could work again soonest */
 function getSoonestFixed(errors: AiUnavailableError[]): AiUnavailableError {
   const order: AiUnavailableReason[] = [
@@ -409,9 +454,9 @@ function createAiService(config: AiConfig) {
     /** Instead of the client's own timeout */
     timeoutMs?: number;
     signal?: AbortSignal;
-  }): Promise<string | undefined> {
+  }): Promise<AiResponse> {
     try {
-      const response = await getClient().generateContent({
+      return await getClient().generateContent({
         model,
         contents: [
           {
@@ -438,23 +483,10 @@ function createAiService(config: AiConfig) {
           ...(signal && { abortSignal: signal }),
         },
       });
-      return response.text;
     } catch (error) {
       if (error instanceof AiUnavailableError) throw error;
       signal?.throwIfAborted();
-      const limits = getReachedLimits(error);
-      console.error(
-        `Gemini request to ${model} failed${limits.length ? `, limit reached: ${limits.join(', ')}` : ''}`,
-        error,
-      );
-      if (error instanceof ApiError && error.status === 429) {
-        throw new AiUnavailableError(
-          error.message.includes('PerDay') ? 'dayLimit' : 'minuteLimit',
-        );
-      }
-      throw new AiUnavailableError(
-        isTemporary(error) ? 'overloaded' : 'failed',
-      );
+      throw toUnavailableError(error);
     }
   }
 
@@ -470,13 +502,39 @@ function createAiService(config: AiConfig) {
   async function generateForTask(
     task: AiTask,
     { model: chosen, signal }: { model?: string; signal?: AbortSignal },
-    request: (
-      model: string,
-      timeoutMs: number | undefined,
-    ) => Promise<string | undefined>,
+    log: AiLog,
+    request: ModelRequest,
   ): Promise<{ text: string | undefined; model: string }> {
+    let tries = 0;
+    const tryModel = async (model: string, timeoutMs?: number) => {
+      const label = `Try ${++tries}: ${model}`;
+      const started = Date.now();
+      try {
+        const { text, usage, cached } = await request(model, timeoutMs);
+        log.info(
+          cached
+            ? `${label} answered from the local cache`
+            : `${label} answered in ${formatSecondsSince(started)}${usage ? ` (tokens: ${usage.input} in, ${usage.output} out, of which ${usage.thinking} thinking)` : ''}`,
+        );
+        return { text, model };
+      } catch (error) {
+        if (error instanceof AiUnavailableError) {
+          log.warn(
+            `${label} failed after ${formatSecondsSince(started)}: ${describeFailure(error)}`,
+            // The original error, for anything the description leaves out
+            ...(error.cause ? [error.cause] : []),
+          );
+        } else if (signal?.aborted) {
+          log.info(
+            `${label} was cancelled after ${formatSecondsSince(started)}`,
+          );
+        }
+        throw error;
+      }
+    };
+
     const only = chosen ?? config.models?.[task];
-    if (only) return { text: await request(only, undefined), model: only };
+    if (only) return tryModel(only);
 
     const deadline = Date.now() + TASK_TIME_LIMIT_MS;
     /** How each model last failed */
@@ -484,21 +542,28 @@ function createAiService(config: AiConfig) {
     let models: readonly string[] = TASK_MODELS[task];
 
     for (const delay of [0, ...(config.retryDelaysMs ?? RETRY_DELAYS_MS)]) {
-      if (deadline - Date.now() < delay + MIN_TRY_MS) break;
-      if (delay) await sleep(delay, undefined, { signal });
+      if (deadline - Date.now() < delay + MIN_TRY_MS) {
+        log.warn('Too little time left to try again');
+        break;
+      }
+      if (delay) {
+        log.info(
+          `Waiting ${delay / 1000}s, then trying ${models.join(' and ')} again`,
+        );
+        await sleep(delay, undefined, { signal });
+      }
 
-      for (const model of models) {
+      for (const [i, model] of models.entries()) {
         const timeLeft = deadline - Date.now();
         if (timeLeft < MIN_TRY_MS) break;
+        if (i > 0) log.info(`Switching to ${model}`);
         try {
-          const text = await request(
+          return await tryModel(
             model,
             Math.min(FAST_REQUEST_TIMEOUT_MS, timeLeft),
           );
-          return { text, model };
         } catch (error) {
           if (!(error instanceof AiUnavailableError)) throw error;
-          console.warn(`${model} is unavailable (${error.reason})`);
           errors.set(model, error);
         }
       }
@@ -509,6 +574,56 @@ function createAiService(config: AiConfig) {
       if (!models.length) throw getSoonestFixed([...errors.values()]);
     }
     throw new AiUnavailableError('overloaded');
+  }
+
+  /**
+   * Gets an answer about a photo for a task and reads it with `parse`, logging the request from
+   * start to finish. `describe` sums up the result in the logs, without any names.
+   */
+  async function runTask<T extends object>(
+    task: AiTask,
+    image: AiImage,
+    options: { knownNames?: string[]; model?: string; signal?: AbortSignal },
+    {
+      request,
+      parse,
+      describe,
+    }: {
+      request: ModelRequest;
+      parse: (text: string | undefined) => T;
+      describe: (result: T) => string;
+    },
+  ): Promise<T & { model: string }> {
+    const log = createAiLog(task, config.logger ?? console);
+    const started = Date.now();
+    // Logged up front as well as at the end, so a request the platform cuts off still leaves a trace
+    log.info(
+      `Started with a ${Math.round(image.data.byteLength / 1024)} KB photo and ${formatCount(options.knownNames?.length ?? 0, 'known name')}`,
+    );
+    try {
+      const { text, model } = await generateForTask(
+        task,
+        options,
+        log,
+        request,
+      );
+      const result = parse(text);
+      log.info(
+        `Finished in ${formatSecondsSince(started)}: ${describe(result)} from ${model}`,
+      );
+      return { ...result, model };
+    } catch (error) {
+      const time = formatSecondsSince(started);
+      if (options.signal?.aborted) {
+        log.info(`Cancelled after ${time}, because the user left`);
+      } else if (error instanceof AiUnavailableError) {
+        // Each try's own error is already logged
+        log.error(`Gave up after ${time}: ${error.reason}`);
+      } else {
+        log.error(`Failed after ${time}`, error);
+      }
+      throw error;
+    }
   }
 
   const service = {
@@ -530,10 +645,8 @@ function createAiService(config: AiConfig) {
         signal?: AbortSignal;
       } = {},
     ): Promise<FindHeadshotsResult> {
-      const { text, model } = await generateForTask(
-        'headshots',
-        options,
-        (model, timeoutMs) =>
+      return runTask('headshots', image, options, {
+        request: (model, timeoutMs) =>
           generateJson({
             image,
             prompt: getHeadshotsPrompt(options.knownNames ?? [], {
@@ -545,8 +658,9 @@ function createAiService(config: AiConfig) {
             timeoutMs,
             signal: options.signal,
           }),
-      );
-      return { headshots: parseHeadshotsResponse(text), model };
+        parse: (text) => ({ headshots: parseHeadshotsResponse(text) }),
+        describe: ({ headshots }) => formatCount(headshots.length, 'headshot'),
+      });
     },
 
     /**
@@ -563,10 +677,8 @@ function createAiService(config: AiConfig) {
         signal?: AbortSignal;
       } = {},
     ): Promise<FindCastListResult> {
-      const { text, model } = await generateForTask(
-        'castList',
-        options,
-        (model, timeoutMs) =>
+      return runTask('castList', image, options, {
+        request: (model, timeoutMs) =>
           generateJson({
             image,
             prompt: getCastListPrompt(options.knownNames ?? []),
@@ -577,8 +689,10 @@ function createAiService(config: AiConfig) {
             timeoutMs,
             signal: options.signal,
           }),
-      );
-      return { ...parseCastListResponse(text), model };
+        parse: parseCastListResponse,
+        describe: ({ roles, skipped }) =>
+          `${formatCount(roles.length, 'role')} and ${formatCount(skipped.length, 'skipped section')}`,
+      });
     },
   };
 

@@ -12,6 +12,8 @@ import { importHeadshots } from '@/actions/cast';
 import Button from '@/components/ui/Button/button';
 import ButtonLink from '@/components/ui/Button/button-link';
 import PhotoButtons from '@/components/ui/PhotoButtons/photo-buttons';
+import ProgressSteps from '@/components/ui/ProgressSteps/progress-steps';
+import { type ProgressStep, useProgressSteps } from '@/components/ui/ProgressSteps/use-progress-steps';
 import { useToast } from '@/components/ui/Toast/toast';
 import { confirmLeaving, useWarnBeforeLeaving } from '@/components/layout/unsaved-changes';
 import EditTitle from '@/components/performances/edit-title/edit-title';
@@ -55,6 +57,12 @@ const NEW_HEADSHOT_SHAPE = createStraightShape([
   { x: 0.4, y: 0.62 },
 ]);
 
+const FINDING_STEP: ProgressStep = {
+  text: 'Finding headshots…',
+  slowText:
+    'Still finding headshots. The AI may be busy, so this can take up to two minutes.',
+};
+
 interface HeadshotImportProps {
   performanceId: string;
   performanceName: string;
@@ -69,7 +77,7 @@ type Status =
   | { type: 'reading' }
   | { type: 'finding' }
   | { type: 'review'; step: Step }
-  | { type: 'saving'; progress: string };
+  | { type: 'saving' };
 
 /** Which headshot is open in the cropper, or a new one the AI missed */
 type Editing = { key: string } | { type: 'new' };
@@ -93,6 +101,8 @@ export default function HeadshotImport({
   const [page, setPage] = useState<File | null>(null);
   const [headshots, setHeadshots] = useState<ReviewHeadshot[]>([]);
   const [status, setStatus] = useState<Status>({ type: 'idle' });
+  /** What's happening while reading, finding or saving */
+  const progress = useProgressSteps();
   /** How long the AI took, to show with the results */
   const [seconds, setSeconds] = useState(0);
   /** The copy of the page sent to the AI, kept to try again with */
@@ -150,6 +160,10 @@ export default function HeadshotImport({
     if (precise) body.append('precise', 'true');
     const result = ZFindHeadshotsResult.parse(await postForm('/api/ai/headshots', body, { signal }));
 
+    if (result.headshots.length) {
+      progress.next({ text: `Found ${countHeadshots(result.headshots)}. Cropping…` });
+    }
+
     // The AI's corners are rough, so each is moved onto the picture's printed edge in the photo
     const pixels = await readPixels(original, PAGE_MAX_EDGE);
     const gray = pixels && toGrayImage(pixels.data, pixels.width, pixels.height);
@@ -199,6 +213,7 @@ export default function HeadshotImport({
     setHasSaved(false);
     reset();
     setStatus({ type: 'reading' });
+    progress.start({ text: 'Preparing photo…' });
     const signal = startRequest();
     try {
       if (!file.type.startsWith('image/')) throw new Error('Please choose an image');
@@ -211,6 +226,7 @@ export default function HeadshotImport({
       }
       setPage(original);
       setAiImage(image);
+      progress.next(FINDING_STEP);
       await find(original, image, false, signal);
     } catch (readError) {
       console.error('Could not read the photo:', readError);
@@ -224,6 +240,7 @@ export default function HeadshotImport({
   const tryAgain = (precise: boolean) => {
     if (!page || !aiImage) return;
     setError(null);
+    progress.start(FINDING_STEP);
     void find(page, aiImage, precise, startRequest());
   };
 
@@ -257,7 +274,8 @@ export default function HeadshotImport({
     setError(null);
 
     try {
-      setStatus({ type: 'saving', progress: 'Uploading the page photo…' });
+      setStatus({ type: 'saving' });
+      progress.start({ text: 'Uploading the page photo…' });
       const pageUrl = await uploadImage(page, {
         kind: 'rawHeadshots',
         labels: { show: performanceName, originalFilename: page.name },
@@ -265,6 +283,10 @@ export default function HeadshotImport({
       });
 
       let uploaded = 0;
+      const getUploadStep = () => ({
+        text: `Uploading headshots (${uploaded} of ${headshots.length} done)…`,
+      });
+      progress.next(getUploadStep());
       const headshotUrls = await mapInParallel(headshots, PARALLEL_UPLOADS, async ({ name, image }) => {
         if (!image) throw new Error('A headshot has no image');
         const upload = () =>
@@ -276,14 +298,11 @@ export default function HeadshotImport({
         // Uploads are named by their contents, so a retry never makes a duplicate.
         const url = await upload().catch(upload);
         uploaded++;
-        setStatus({
-          type: 'saving',
-          progress: `Uploading ${uploaded} of ${headshots.length}…`,
-        });
+        progress.update(getUploadStep());
         return url;
       });
 
-      setStatus({ type: 'saving', progress: 'Saving…' });
+      progress.next({ text: 'Saving…' });
       const result = await importHeadshots({
         performanceId,
         members: headshots.map(({ name, shape }, i) => ({
@@ -298,7 +317,7 @@ export default function HeadshotImport({
 
       toast({
         type: 'success',
-        title: `Saved ${headshots.length} ${headshots.length === 1 ? 'headshot' : 'headshots'}`,
+        title: `Saved ${countHeadshots(headshots)}`,
       });
       reset();
       setHasSaved(true);
@@ -314,7 +333,7 @@ export default function HeadshotImport({
 
   const editingHeadshot =
     editing && 'key' in editing ? headshots.find((h) => h.key === editing.key) : null;
-  const count = `${headshots.length} ${headshots.length === 1 ? 'headshot' : 'headshots'}`;
+  const count = countHeadshots(headshots);
   const addButton = (
     <Button
       type="button"
@@ -370,16 +389,15 @@ export default function HeadshotImport({
           </div>
         )}
 
-        <p className={styles.status} role="status">
-          {status.type === 'finding' &&
-            'Finding headshots… This usually takes a few seconds, but can take up to two minutes when the AI is busy.'}
+        {/* A <div> because the steps are a list */}
+        <div className={styles.status} role="status" aria-atomic={false}>
+          {isBusy && <ProgressSteps steps={progress.steps} />}
           {step === 'page' &&
             `Found ${count} in ${seconds.toFixed(1)}s. Check that each one is outlined, in order, with the right name.`}
           {status.type === 'review' &&
             step === 'crops' &&
             'Check each crop, and adjust any that need it.'}
-          {status.type === 'saving' && status.progress}
-        </p>
+        </div>
         {error && (
           <p className={styles.error} role="alert">
             {error}
@@ -465,7 +483,7 @@ export default function HeadshotImport({
                 onClick={save}
               >
                 {/* The progress itself rather than a spinner, since a large page takes a while */}
-                {status.type === 'saving' ? status.progress : `Save ${count}`}
+                {status.type === 'saving' ? progress.steps.at(-1)?.text : `Save ${count}`}
               </Button>
             </div>
           </>
@@ -505,6 +523,9 @@ export default function HeadshotImport({
     </div>
   );
 }
+
+const countHeadshots = ({ length }: unknown[]) =>
+  `${length} ${length === 1 ? 'headshot' : 'headshots'}`;
 
 /** Each headshot needs a name that no other headshot on the page has */
 function getNameErrors(headshots: ReviewHeadshot[]): Record<string, string> {

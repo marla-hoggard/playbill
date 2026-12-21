@@ -17,7 +17,7 @@ function getCacheKey({ config, ...params }: GenerateContentParameters): string {
 /**
  * Wraps an AI client so each answer is saved in `dir` and reused for an identical request: the
  * same model, prompt, settings and image bytes. For development and `pnpm ai:eval` only, where the
- * free tier allows a few requests a day. Changing the prompt or the image asks again.
+ * free tier allows a few requests a day. Reused answers are marked `cached`. Changing the prompt or the image asks again.
  */
 export function createCachingAiClient(client: AiClient, dir: string): AiClient {
   return {
@@ -28,7 +28,7 @@ export function createCachingAiClient(client: AiClient, dir: string): AiClient {
       // Answers saved before usage was recorded have none
       if (saved !== null) {
         const { text, usage } = JSON.parse(saved);
-        return { text, ...(usage && { usage }) };
+        return { text, ...(usage && { usage }), cached: true };
       }
 
       const response = await client.generateContent(params);

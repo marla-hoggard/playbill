@@ -42,6 +42,24 @@ const upright = (top: number, left: number, bottom: number, right: number) => [
   [bottom, left],
 ];
 
+/** Collects log lines, checking that each starts with the same label, and leaving it out */
+function createTestLogger() {
+  const all: string[] = [];
+  const write = (level: string) =>
+    vi.fn((line: string) => {
+      all.push(`${level}: ${line}`);
+    });
+  const logger = { info: write('info'), warn: write('warn'), error: write('error') };
+  return {
+    logger,
+    lines: () => {
+      const labels = all.map((line) => /\[ai \w+ \w{4}\] /.exec(line)?.[0]);
+      expect(new Set(labels).size).toBe(1);
+      return all.map((line) => line.replace(labels[0] ?? '', ''));
+    },
+  };
+}
+
 describe('AI Service', () => {
   describe('parseHeadshotsResponse', () => {
     it('turns [y, x] corners on a 0-1000 grid into fractions of the image', () => {
@@ -176,16 +194,17 @@ describe('AI Service', () => {
       ['GenerateRequestsPerMinutePerProjectPerModel-FreeTier', 'minuteLimit'],
       ['GenerateContentInputTokensPerModelPerMinute-FreeTier', 'minuteLimit'],
     ] as const)('explains and logs a usage limit: %s', async (quotaId, reason) => {
-      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { logger, lines } = createTestLogger();
       const message = JSON.stringify({ error: { details: [{ violations: [{ quotaId }] }] } });
-      generateContent.mockRejectedValue(new ApiError({ message, status: 429 }));
-      const service = createAiService({ apiKey: 'test' });
+      const error = new ApiError({ message, status: 429 });
+      generateContent.mockRejectedValue(error);
+      const service = createAiService({ apiKey: 'test', logger });
 
       await expect(service.findHeadshots(image)).rejects.toMatchObject({ reason });
-      expect(log.mock.calls[0][0]).toBe(
-        `Gemini request to ${HEADSHOTS_MODEL} failed, limit reached: ${quotaId}`,
+      expect(lines()).toContain(
+        `warn: Try 1: ${HEADSHOTS_MODEL} failed after 0.0s: ${reason} (limit reached: ${quotaId})`,
       );
-      log.mockRestore();
+      expect(logger.warn).toHaveBeenCalledWith(expect.any(String), error);
     });
 
     describe('when the first model is unavailable', () => {
@@ -335,9 +354,7 @@ describe('AI Service', () => {
       it('tries the other model but not again when they fail in another way', async () => {
         respondWith(rejected, rejected);
 
-        await expect(service.findHeadshots(image)).rejects.toThrow(
-          new AiUnavailableError('failed'),
-        );
+        await expect(service.findHeadshots(image)).rejects.toMatchObject({ reason: 'failed' });
         expect(models()).toEqual([FIRST, SECOND]);
       });
 
@@ -390,6 +407,107 @@ describe('AI Service', () => {
 
         await expect(result).rejects.toThrow('aborted');
         expect(models()).toEqual([FIRST, SECOND]);
+      });
+    });
+
+    describe('logging', () => {
+      const overloaded = new ApiError({ message: 'Overloaded', status: 503 });
+      const photo = { data: new Uint8Array(2048), mimeType: 'image/jpeg' as const };
+      const usage = { promptTokenCount: 1500, candidatesTokenCount: 900, thoughtsTokenCount: 100 };
+      const answer = {
+        text: reply([{ name: 'Ian Liberto', corners: upright(0, 0, 500, 500) }]),
+        usageMetadata: usage,
+      };
+      const [FIRST, SECOND] = [HEADSHOTS_MODEL, HEADSHOTS_FALLBACK_MODEL];
+
+      it('follows a request through switching models and trying again', async () => {
+        const { logger, lines } = createTestLogger();
+        generateContent.mockReset();
+        generateContent
+          .mockRejectedValueOnce(overloaded)
+          .mockRejectedValueOnce(new DOMException('This operation was aborted', 'AbortError'))
+          .mockResolvedValueOnce(answer);
+        const service = createAiService({ apiKey: 'test', logger, retryDelaysMs: [1] });
+
+        await service.findHeadshots(photo, { knownNames: ['Ian Liberto'] });
+
+        expect(lines()).toEqual([
+          'info: Started with a 2 KB photo and 1 known name',
+          `warn: Try 1: ${FIRST} failed after 0.0s: overloaded (HTTP 503)`,
+          `info: Switching to ${SECOND}`,
+          `warn: Try 2: ${SECOND} failed after 0.0s: overloaded (timed out)`,
+          `info: Waiting 0.001s, then trying ${FIRST} and ${SECOND} again`,
+          `info: Try 3: ${FIRST} answered in 0.0s (tokens: 1500 in, 1000 out, of which 100 thinking)`,
+          `info: Finished in 0.0s: 1 headshot from ${FIRST}`,
+        ]);
+      });
+
+      it('never logs names', async () => {
+        const { logger, lines } = createTestLogger();
+        generateContent.mockReset();
+        generateContent.mockResolvedValue(answer);
+
+        await createAiService({ apiKey: 'test', logger }).findHeadshots(photo, {
+          knownNames: ['Ian Liberto'],
+        });
+
+        expect(lines().join()).not.toContain('Liberto');
+      });
+
+      it('logs giving up as an error', async () => {
+        const { logger, lines } = createTestLogger();
+        generateContent.mockReset();
+        generateContent.mockRejectedValue(overloaded);
+        const service = createAiService({ apiKey: 'test', logger, retryDelaysMs: [] });
+
+        await expect(service.findHeadshots(photo)).rejects.toThrow(AiUnavailableError);
+
+        expect(lines().at(-1)).toBe('error: Gave up after 0.0s: overloaded');
+      });
+
+      it('logs an answer that can’t be read as an error', async () => {
+        const { logger, lines } = createTestLogger();
+        generateContent.mockReset();
+        generateContent.mockResolvedValue({ text: 'Sorry' });
+
+        await expect(
+          createAiService({ apiKey: 'test', logger }).findHeadshots(photo),
+        ).rejects.toThrow(AiResponseError);
+
+        expect(lines().at(-1)).toBe('error: Failed after 0.0s');
+      });
+
+      it('doesn’t log a cancelled request as a failure', async () => {
+        const { logger, lines } = createTestLogger();
+        const controller = new AbortController();
+        generateContent.mockReset();
+        generateContent.mockImplementation(async () => {
+          controller.abort();
+          throw new DOMException('This operation was aborted', 'AbortError');
+        });
+
+        await expect(
+          createAiService({ apiKey: 'test', logger }).findHeadshots(photo, {
+            signal: controller.signal,
+          }),
+        ).rejects.toThrow();
+
+        expect(lines()).toEqual([
+          'info: Started with a 2 KB photo and 0 known names',
+          `info: Try 1: ${FIRST} was cancelled after 0.0s`,
+          'info: Cancelled after 0.0s, because the user left',
+        ]);
+      });
+
+      it('says when an answer came from the local cache', async () => {
+        const { logger, lines } = createTestLogger();
+        const client = {
+          generateContent: vi.fn().mockResolvedValue({ text: reply([]), cached: true }),
+        };
+
+        await createAiService({ client, logger }).findHeadshots(photo);
+
+        expect(lines()).toContain(`info: Try 1: ${FIRST} answered from the local cache`);
       });
     });
 
