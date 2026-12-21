@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Disclosure from '@/components/ui/Disclosure/disclosure';
 import PhotoButtons from '@/components/ui/PhotoButtons/photo-buttons';
+import ProgressSteps from '@/components/ui/ProgressSteps/progress-steps';
+import { useProgressSteps } from '@/components/ui/ProgressSteps/use-progress-steps';
 import RadioGroup from '@/components/ui/RadioGroup/radio-group';
 import { postForm } from '@/lib/post-form';
 import { copyToMemory } from '@/lib/read-file';
@@ -53,6 +55,8 @@ export function CastListPhoto({
   const [mode, setMode] = useState<ImportMode>('replace');
   const [photos, setPhotos] = useState<ReadPhoto[]>([]);
   const [error, setError] = useState<string | null>(null);
+  /** What's happening while reading */
+  const progress = useProgressSteps();
   const request = useRef<AbortController>(null);
 
   // Next hides the page rather than unmounting it when the user leaves, and a late answer
@@ -66,6 +70,7 @@ export function CastListPhoto({
     const chosenMode = hasRoles ? mode : 'replace';
     setError(null);
     onReadingChange(true);
+    progress.start({ text: 'Preparing photo…' });
     try {
       if (!picked.type.startsWith('image/')) throw new Error('Please choose an image');
       const file = await copyToMemory(picked);
@@ -73,6 +78,11 @@ export function CastListPhoto({
       if (!image) {
         throw new Error('This browser can’t read this photo. Please choose a JPEG or PNG.');
       }
+      progress.next({
+        text: 'Reading the cast list…',
+        slowText:
+          'Still reading the cast list. The AI may be busy, so this can take up to two minutes.',
+      });
       const body = new FormData();
       body.append('image', image, file.name);
       body.append('performanceId', performanceId);
@@ -123,13 +133,13 @@ export function CastListPhoto({
         disabled={disabled || isReading}
         onPick={handlePick}
       />
-      <p className={styles.status} role="status">
-        {isReading &&
-          'This usually takes a few seconds, but can take up to two minutes when the AI is busy.'}
+      {/* A <div> because the steps are a list */}
+      <div className={styles.status} role="status" aria-atomic={false}>
+        {isReading && <ProgressSteps steps={progress.steps} />}
         {!isReading &&
           latest &&
           `Read ${latest.result.roles.length} ${latest.result.roles.length === 1 ? 'role' : 'roles'}. Check them below, mark any understudies and who didn’t perform, then save.`}
-      </p>
+      </div>
       {error && (
         <p className={styles.error} role="alert">
           {error}

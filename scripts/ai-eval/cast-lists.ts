@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { MAX_EDGE_PX } from '@/lib/resize-image';
 import { CAST_LIST_MODEL, createAiService } from '@/server/services/ai.service';
 import { type FoundRole, ZFoundRole } from '@/types/ai';
-import { createEvalClient, mimeTypeOf } from './strategies';
+import { createEvalClient, EVAL_LOGGER, mimeTypeOf } from './strategies';
 
 /**
  * Dev-only: reads real cast list photos as the app does, and lists every row that differs from the
@@ -53,7 +53,10 @@ async function main() {
   });
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error('GEMINI_API_KEY is missing');
-  const service = createAiService({ client: createEvalClient(apiKey, !values.fresh) });
+  const service = createAiService({
+    client: createEvalClient(apiKey, !values.fresh),
+    logger: EVAL_LOGGER,
+  });
   const maxEdge = Number(values['max-edge']);
   const photos = (await readdir(PHOTOS_DIR)).filter((file) => mimeTypeOf(file)).sort();
 

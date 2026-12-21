@@ -4,6 +4,7 @@ import sharp from 'sharp';
 import { type Part, PartMediaResolutionLevel } from '@google/genai';
 import { z } from 'zod';
 import { createCachingAiClient } from '@/server/services/ai-cache';
+import type { AiLogger } from '@/server/services/ai-log';
 import { type AiClient, createAiService, createGeminiClient } from '@/server/services/ai.service';
 import type { AiImageType, FoundHeadshot } from '@/types/ai';
 import { snapCorners, toGrayImage } from '@/lib/snap-corners';
@@ -32,6 +33,9 @@ const MIME_TYPES: Record<string, AiImageType> = {
 };
 export const mimeTypeOf = (file: string): AiImageType | undefined =>
   MIME_TYPES[path.extname(file).toLowerCase()];
+
+/** Leaves out the service's progress logs, which would bury the results, but keeps its failures */
+export const EVAL_LOGGER: AiLogger = { ...console, info: () => {} };
 
 /**
  * A Gemini client that saves its answers, unless `cache` is false. With `cachedOnly`, it only
@@ -206,7 +210,7 @@ async function runAi(
 ): Promise<FoundHeadshot[]> {
   const mimeType = mimeTypeOf(photoPath);
   if (!mimeType) throw new Error(`Unsupported photo: ${photoPath}`);
-  const service = createAiService({ client });
+  const service = createAiService({ client, logger: EVAL_LOGGER });
   const image = { data: await readFile(photoPath), mimeType };
   const find = async (mediaResolution?: PartMediaResolutionLevel, borderHint?: boolean) =>
     (await service.findHeadshots(image, { model, mediaResolution, borderHint })).headshots;

@@ -31,7 +31,7 @@ describe('createCachingAiClient', () => {
     const second = await client.generateContent(request('a page'));
 
     expect(first).toEqual({ text: 'answer to a page' });
-    expect(second).toEqual(first);
+    expect(second).toEqual({ ...first, cached: true });
     expect(inner.generateContent).toHaveBeenCalledTimes(1);
   });
 
@@ -40,7 +40,7 @@ describe('createCachingAiClient', () => {
 
     const answer = await createCachingAiClient(inner, dir).generateContent(request('a page'));
 
-    expect(answer).toEqual({ text: 'answer to a page' });
+    expect(answer).toEqual({ text: 'answer to a page', cached: true });
     expect(inner.generateContent).toHaveBeenCalledTimes(1);
   });
 
@@ -88,7 +88,7 @@ describe('createCachingAiClient', () => {
     await createCachingAiClient(inner, dir).generateContent(request('a page'));
     const reused = await createCachingAiClient(inner, dir).generateContent(request('a page'));
 
-    expect(reused).toEqual({ text: 'an answer', usage });
+    expect(reused).toEqual({ text: 'an answer', usage, cached: true });
     expect(inner.generateContent).toHaveBeenCalledTimes(1);
   });
 });
