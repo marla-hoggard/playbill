@@ -1278,3 +1278,23 @@ describe('Cast Service - getPerformers', () => {
     expect(await getNames({ limit: 2, offset: 4 })).toEqual([]);
   });
 });
+
+describe('Cast Service - getCastNames', () => {
+  it('should return the names in one performance, in the order they were added', async () => {
+    const [{ id: performanceId }, { id: otherId }] = [await addShow(), await addShow('Macbeth')];
+    await CastService.saveCast({ performanceId, ...toCast('Zoë Quill', 'Al Carter, Jr.') });
+    await CastService.saveCast({ performanceId: otherId, ...toCast('Someone Else') });
+
+    expect(await CastService.getCastNames(performanceId)).toEqual(['Zoë Quill', 'Al Carter, Jr.']);
+  });
+
+  it('should return no names for a performance without a cast', async () => {
+    const { id } = await addShow();
+
+    expect(await CastService.getCastNames(id)).toEqual([]);
+  });
+
+  it('should throw for a performance that does not exist', async () => {
+    await expect(CastService.getCastNames('missing')).rejects.toThrow(NotFoundError);
+  });
+});

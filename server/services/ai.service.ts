@@ -3,13 +3,19 @@ import {
   type GenerateContentParameters,
   GoogleGenAI,
   type PartMediaResolutionLevel,
+  ThinkingLevel,
 } from '@google/genai';
 import { z } from 'zod';
 import { createStraightShape, isShapeValid } from '@/lib/crop-image';
 import { tidyName } from '@/lib/match-names';
 import { AppError } from '@/server/errors';
 import { createCachingAiClient } from '@/server/services/ai-cache';
-import type { AiImageType, FindHeadshotsResult, FoundHeadshot } from '@/types/ai';
+import type {
+  AiImageType,
+  FindCastListResult,
+  FindHeadshotsResult,
+  FoundHeadshot,
+} from '@/types/ai';
 import type { Point } from '@/types/image';
 
 /**
@@ -26,12 +32,16 @@ const TASK_MODELS = {
    * allowance of hundreds of requests a day rather than a few. See `pnpm ai:eval --snap`.
    */
   headshots: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
+  /** Both read real cast lists almost perfectly. See `pnpm ai:eval:cast`. */
+  castList: ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type AiTask = keyof typeof TASK_MODELS;
 
 export const HEADSHOTS_MODEL = TASK_MODELS.headshots[0];
 export const HEADSHOTS_FALLBACK_MODEL = TASK_MODELS.headshots[1];
+export const CAST_LIST_MODEL = TASK_MODELS.castList[0];
+export const CAST_LIST_FALLBACK_MODEL = TASK_MODELS.castList[1];
 
 /**
  * Places corners well even where there's no printed edge to snap to, but the free tier allows only
@@ -93,7 +103,9 @@ export class AiUnavailableError extends AppError {
 
 /** The AI replied, but not in the shape that was asked for */
 export class AiResponseError extends AppError {
-  constructor(message = 'The AI returned something unexpected. Please try again.') {
+  constructor(
+    message = 'The AI returned something unexpected. Please try again.',
+  ) {
     super({ message, statusCode: 502 });
     this.name = 'AiResponseError';
   }
@@ -106,7 +118,12 @@ const CORNERS_SCHEMA = {
   type: 'array',
   minItems: 4,
   maxItems: 4,
-  items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'integer' } },
+  items: {
+    type: 'array',
+    minItems: 2,
+    maxItems: 2,
+    items: { type: 'integer' },
+  },
 };
 
 const HEADSHOTS_RESPONSE_SCHEMA = {
@@ -138,7 +155,10 @@ const ZHeadshotsResponse = z.object({
  * is rarely straight on: scored against hand-placed corners, boxes were never close enough to use
  * without adjusting, while about half of the corners were. See `pnpm ai:eval`.
  */
-function getHeadshotsPrompt(knownNames: string[], { borderHint = false } = {}): string {
+function getHeadshotsPrompt(
+  knownNames: string[],
+  { borderHint = false } = {},
+): string {
   const lines = [
     'This is a photo of a page from a theater playbill with headshots of the cast.',
     'Each headshot is a printed picture with the performer’s name under or beside it.',
@@ -171,6 +191,48 @@ function getHeadshotsPrompt(knownNames: string[], { borderHint = false } = {}): 
   return lines.join('\n');
 }
 
+const CAST_LIST_RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    roles: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { role: { type: 'string' }, name: { type: 'string' } },
+        required: ['role', 'name'],
+      },
+    },
+    skipped: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['roles', 'skipped'],
+};
+
+const ZCastListResponse = z.object({
+  roles: z.array(z.object({ role: z.string(), name: z.string() })),
+  skipped: z.array(z.string()),
+});
+
+/** Tuned on real playbills, so check any change to the wording with `pnpm ai:eval:cast` */
+const CAST_LIST_PROMPT = `This is a photo of the cast list page from a theater playbill.
+
+List each billing line as rows, in billing order: the order printed on the page. If the cast list is in several columns, read each column top to bottom, left column first.
+
+- Keep each line's role exactly as billed. If one line gives a performer several roles, such as "Waiter / Bellhop / Guard", keep them together as one role, written as printed, in one row.
+- If a line names several performers, such as an ensemble, make a row for each performer, in the printed order, all with that line's role. If the role is plural, like "Waiters", change the role to singular, like "Waiter", when splitting into individual performer rows.
+- If the same performer is billed on several lines, give them a row for each line, where it's printed.
+- For a list of names under a heading such as "Ensemble", the heading is the role.
+- Swings are included where they're printed, with the role "Swing".
+- Leave out understudies, standbys and alternates, even when the page names the roles they cover. Also leave out dance captains, musicians, the creative team, and notes like "at this performance". List each section you leave out in "skipped".
+- Write names and roles with normal capitalization, even when the page prints them in capitals: "MARÍA RODRÍGUEZ" is "María Rodríguez", and "MADELINE ASHTON" is "Madeline Ashton". Keep accents, nicknames and punctuation exactly as printed. Do not convert special characters to unicode.`;
+
+function getCastListPrompt(knownNames: string[]): string {
+  if (!knownNames.length) return CAST_LIST_PROMPT;
+  // Separated by semicolons, since a name can have a comma, as in "Al Carter, Jr."
+  return `${CAST_LIST_PROMPT}
+
+These people are already in the cast. When a printed name is one of them, use this exact spelling: ${knownNames.join('; ')}`;
+}
+
 const toFraction = (n: number) => Math.min(Math.max(n / GRID_SCALE, 0), 1);
 
 /**
@@ -179,7 +241,10 @@ const toFraction = (n: number) => Math.min(Math.max(n / GRID_SCALE, 0), 1);
  * headshot and its name are kept for the user to adjust.
  */
 function toCorners(pairs: [number, number][]): FoundHeadshot['corners'] | null {
-  const [tl, tr, br, bl]: Point[] = pairs.map(([y, x]) => ({ x: toFraction(x), y: toFraction(y) }));
+  const [tl, tr, br, bl]: Point[] = pairs.map(([y, x]) => ({
+    x: toFraction(x),
+    y: toFraction(y),
+  }));
   const corners = [tl, tr, br, bl] as const;
   if (isShapeValid(createStraightShape(corners))) return [tl, tr, br, bl];
 
@@ -196,25 +261,48 @@ function toCorners(pairs: [number, number][]): FoundHeadshot['corners'] | null {
   ];
 }
 
-/**
- * Reads the AI's reply to the headshots prompt. Drops any headshot without a name, or whose
- * corners enclose nothing, since it can't be cropped.
- */
-export function parseHeadshotsResponse(text: string | undefined): FoundHeadshot[] {
+function parseResponse<T>(text: string | undefined, schema: z.ZodType<T>): T {
   let json: unknown;
   try {
     json = JSON.parse(text ?? '');
   } catch {
     throw new AiResponseError();
   }
-  const parsed = ZHeadshotsResponse.safeParse(json);
+  const parsed = schema.safeParse(json);
   if (!parsed.success) throw new AiResponseError();
+  return parsed.data;
+}
 
-  return parsed.data.headshots.flatMap(({ name, corners }) => {
-    const tidiedName = tidyName(name);
-    const found = toCorners(corners);
-    return found && tidiedName ? [{ name: tidiedName, corners: found }] : [];
-  });
+/**
+ * Reads the AI's reply to the headshots prompt. Drops any headshot without a name, or whose
+ * corners enclose nothing, since it can't be cropped.
+ */
+export function parseHeadshotsResponse(
+  text: string | undefined,
+): FoundHeadshot[] {
+  return parseResponse(text, ZHeadshotsResponse).headshots.flatMap(
+    ({ name, corners }) => {
+      const tidiedName = tidyName(name);
+      const found = toCorners(corners);
+      return found && tidiedName ? [{ name: tidiedName, corners: found }] : [];
+    },
+  );
+}
+
+/** Reads the AI's reply to the cast list prompt. Drops any row without a name. */
+export function parseCastListResponse(
+  text: string | undefined,
+): Omit<FindCastListResult, 'model'> {
+  const { roles, skipped } = parseResponse(text, ZCastListResponse);
+  // An accent can be stored in two ways that look the same, and NFC is the one keyboards type.
+  // Without this, a name could look identical to a cast member's and not match it.
+  const tidy = (value: string) => tidyName(value.normalize('NFC'));
+  return {
+    roles: roles
+      .map(({ role, name }) => ({ role: tidy(role), name: tidy(name) }))
+      .filter(({ name }) => name),
+    skipped: skipped.map((section) => section.trim()).filter(Boolean),
+  };
 }
 
 function createAiService(config: AiConfig) {
@@ -224,7 +312,9 @@ function createAiService(config: AiConfig) {
   function getClient(): AiClient {
     if (client) return client;
     if (!config.apiKey) {
-      throw new AiUnavailableError('The GEMINI_API_KEY environment variable is missing');
+      throw new AiUnavailableError(
+        'The GEMINI_API_KEY environment variable is missing',
+      );
     }
     client = createGeminiClient(config.apiKey);
     return client;
@@ -236,6 +326,7 @@ function createAiService(config: AiConfig) {
     schema,
     model,
     mediaResolution,
+    thinkingLevel,
     timeoutMs,
   }: {
     image: AiImage;
@@ -243,6 +334,8 @@ function createAiService(config: AiConfig) {
     schema: object;
     model: string;
     mediaResolution?: PartMediaResolutionLevel;
+    /** Instead of the model's own default */
+    thinkingLevel?: ThinkingLevel;
     /** Instead of the client's own timeout */
     timeoutMs?: number;
   }): Promise<string | undefined> {
@@ -258,7 +351,9 @@ function createAiService(config: AiConfig) {
                   data: Buffer.from(image.data).toString('base64'),
                   mimeType: image.mimeType,
                 },
-                ...(mediaResolution && { mediaResolution: { level: mediaResolution } }),
+                ...(mediaResolution && {
+                  mediaResolution: { level: mediaResolution },
+                }),
               },
               { text: prompt },
             ],
@@ -267,6 +362,7 @@ function createAiService(config: AiConfig) {
         config: {
           responseMimeType: 'application/json',
           responseJsonSchema: schema,
+          ...(thinkingLevel && { thinkingConfig: { thinkingLevel } }),
           ...(timeoutMs && { httpOptions: { timeout: timeoutMs } }),
         },
       });
@@ -295,17 +391,30 @@ function createAiService(config: AiConfig) {
   async function generateForTask(
     task: AiTask,
     chosen: string | undefined,
-    request: (model: string, timeoutMs: number | undefined) => Promise<string | undefined>,
+    request: (
+      model: string,
+      timeoutMs: number | undefined,
+    ) => Promise<string | undefined>,
   ): Promise<{ text: string | undefined; model: string }> {
     const only = chosen ?? config.models?.[task];
     const [first, ...rest] = only ? [only] : TASK_MODELS[task];
     let model: string = first;
     for (let i = 0; ; i++) {
       try {
-        return { text: await request(model, only ? undefined : FAST_REQUEST_TIMEOUT_MS), model };
+        return {
+          text: await request(
+            model,
+            only ? undefined : FAST_REQUEST_TIMEOUT_MS,
+          ),
+          model,
+        };
       } catch (error) {
         const next = rest[i];
-        if (!next || !(error instanceof AiUnavailableError) || error.reason !== 'overloaded') {
+        if (
+          !next ||
+          !(error instanceof AiUnavailableError) ||
+          error.reason !== 'overloaded'
+        ) {
           throw error;
         }
         console.warn(`${model} is overloaded, trying ${next}`);
@@ -331,17 +440,48 @@ function createAiService(config: AiConfig) {
         borderHint?: boolean;
       } = {},
     ): Promise<FindHeadshotsResult> {
-      const { text, model } = await generateForTask('headshots', options.model, (model, timeoutMs) =>
-        generateJson({
-          image,
-          prompt: getHeadshotsPrompt(options.knownNames ?? [], { borderHint: options.borderHint }),
-          schema: HEADSHOTS_RESPONSE_SCHEMA,
-          model,
-          mediaResolution: options.mediaResolution,
-          timeoutMs,
-        }),
+      const { text, model } = await generateForTask(
+        'headshots',
+        options.model,
+        (model, timeoutMs) =>
+          generateJson({
+            image,
+            prompt: getHeadshotsPrompt(options.knownNames ?? [], {
+              borderHint: options.borderHint,
+            }),
+            schema: HEADSHOTS_RESPONSE_SCHEMA,
+            model,
+            mediaResolution: options.mediaResolution,
+            timeoutMs,
+          }),
       );
       return { headshots: parseHeadshotsResponse(text), model };
+    },
+
+    /**
+     * Reads the roles on a photo of a playbill's cast list, in billing order, with a row for each
+     * person in each role. `knownNames` are the cast members already added, whose spelling the AI
+     * should reuse. Unless a model is chosen, tries the fallback model if the first is overloaded.
+     */
+    async findCastList(
+      image: AiImage,
+      options: { knownNames?: string[]; model?: string } = {},
+    ): Promise<FindCastListResult> {
+      const { text, model } = await generateForTask(
+        'castList',
+        options.model,
+        (model, timeoutMs) =>
+          generateJson({
+            image,
+            prompt: getCastListPrompt(options.knownNames ?? []),
+            schema: CAST_LIST_RESPONSE_SCHEMA,
+            model,
+            // Minimal thinking dropped accents from names in testing, low was sufficient
+            thinkingLevel: ThinkingLevel.LOW,
+            timeoutMs,
+          }),
+      );
+      return { ...parseCastListResponse(text), model };
     },
   };
 
@@ -350,7 +490,10 @@ function createAiService(config: AiConfig) {
 
 /** A Gemini client that fails a stuck request before the route's maxDuration */
 export function createGeminiClient(apiKey: string): AiClient {
-  const gemini = new GoogleGenAI({ apiKey, httpOptions: { timeout: REQUEST_TIMEOUT_MS } });
+  const gemini = new GoogleGenAI({
+    apiKey,
+    httpOptions: { timeout: REQUEST_TIMEOUT_MS },
+  });
   return {
     async generateContent(params) {
       const response = await gemini.models.generateContent(params);
@@ -376,17 +519,25 @@ export function createGeminiClient(apiKey: string): AiClient {
  */
 function getDefaultClient(): AiClient | undefined {
   const { GEMINI_API_KEY, GEMINI_CACHE_DIR, NODE_ENV } = process.env;
-  if (!GEMINI_API_KEY || !GEMINI_CACHE_DIR || NODE_ENV === 'production') return undefined;
-  return createCachingAiClient(createGeminiClient(GEMINI_API_KEY), GEMINI_CACHE_DIR);
+  if (!GEMINI_API_KEY || !GEMINI_CACHE_DIR || NODE_ENV === 'production')
+    return undefined;
+  return createCachingAiClient(
+    createGeminiClient(GEMINI_API_KEY),
+    GEMINI_CACHE_DIR,
+  );
 }
 
 /**
  * The primary export, the production singleton, used by Server Actions, API routes, etc.
- * Uses the GEMINI_API_KEY and optional GEMINI_HEADSHOTS_MODEL and GEMINI_CACHE_DIR environment variables
+ * Uses the GEMINI_API_KEY and optional GEMINI_HEADSHOTS_MODEL, GEMINI_CAST_LIST_MODEL and
+ * GEMINI_CACHE_DIR environment variables
  */
 export default createAiService({
   apiKey: process.env.GEMINI_API_KEY,
-  models: { headshots: process.env.GEMINI_HEADSHOTS_MODEL || undefined },
+  models: {
+    headshots: process.env.GEMINI_HEADSHOTS_MODEL || undefined,
+    castList: process.env.GEMINI_CAST_LIST_MODEL || undefined,
+  },
   client: getDefaultClient(),
 });
 

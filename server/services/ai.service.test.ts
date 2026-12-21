@@ -14,10 +14,13 @@ vi.mock('@google/genai', async (importOriginal) => ({
 import {
   AiResponseError,
   AiUnavailableError,
+  CAST_LIST_FALLBACK_MODEL,
+  CAST_LIST_MODEL,
   createAiService,
   createGeminiClient,
   HEADSHOTS_FALLBACK_MODEL,
   HEADSHOTS_MODEL,
+  parseCastListResponse,
   parseHeadshotsResponse,
 } from '@/server/services/ai.service';
 
@@ -264,6 +267,81 @@ describe('AI Service', () => {
       await expect(
         service.findHeadshots({ data: new Uint8Array(), mimeType: 'image/jpeg' }),
       ).rejects.toThrow(AiUnavailableError);
+    });
+  });
+
+  describe('parseCastListResponse', () => {
+    const castListReply = (roles: unknown[], skipped: string[] = []) =>
+      JSON.stringify({ roles, skipped });
+
+    it('keeps billing order, tidies the text, and drops rows without a name', () => {
+      const result = parseCastListResponse(
+        castListReply(
+          [
+            { role: ' Mother/Nurse  Lori', name: 'Anne\nTolpegin' },
+            { role: 'Ensemble', name: ' ' },
+            { role: 'Swing', name: 'Joe Verga' },
+          ],
+          ['Understudies ', ''],
+        ),
+      );
+
+      expect(result).toEqual({
+        roles: [
+          { role: 'Mother/Nurse Lori', name: 'Anne Tolpegin' },
+          { role: 'Swing', name: 'Joe Verga' },
+        ],
+        skipped: ['Understudies'],
+      });
+    });
+
+    it('stores an accent the way keyboards type it, so names that look the same match', () => {
+      const { roles } = parseCastListResponse(
+        castListReply([{ role: 'Younger Allie', name: 'Chloe\u0308 Cheers' }]),
+      );
+
+      expect(roles[0].name).toBe('Chlo\u00eb Cheers');
+    });
+
+    it.each([
+      ['no reply', undefined],
+      ['the wrong shape', JSON.stringify({ roles: [{ role: 'Swing' }], skipped: [] })],
+    ])('throws an AiResponseError for %s', (_, text) => {
+      expect(() => parseCastListResponse(text)).toThrow(AiResponseError);
+    });
+  });
+
+  describe('findCastList', () => {
+    const image = { data: new Uint8Array(), mimeType: 'image/jpeg' as const };
+    const emptyReply = { text: JSON.stringify({ roles: [], skipped: [] }) };
+    const getPrompt = () => generateContent.mock.calls[0][0].contents[0].parts[1].text;
+
+    it('tells the AI the known names, only when there are some', async () => {
+      generateContent.mockReset();
+      generateContent.mockResolvedValue(emptyReply);
+      const service = createAiService({ apiKey: 'test' });
+
+      await service.findCastList(image);
+      expect(getPrompt()).not.toContain('already in the cast');
+
+      generateContent.mockClear();
+      await service.findCastList(image, { knownNames: ['Chloë Cheers', 'Al Carter, Jr.'] });
+      expect(getPrompt()).toMatch(/already in the cast\..*: Chloë Cheers; Al Carter, Jr\.$/);
+    });
+
+    it('tries its own fallback model when the first is overloaded', async () => {
+      generateContent.mockReset();
+      generateContent
+        .mockRejectedValueOnce(new ApiError({ message: 'Overloaded', status: 503 }))
+        .mockResolvedValueOnce(emptyReply);
+
+      const result = await createAiService({ apiKey: 'test' }).findCastList(image);
+
+      expect(result.model).toBe(CAST_LIST_FALLBACK_MODEL);
+      expect(generateContent.mock.calls.map(([params]) => params.model)).toEqual([
+        CAST_LIST_MODEL,
+        CAST_LIST_FALLBACK_MODEL,
+      ]);
     });
   });
 

@@ -34,6 +34,17 @@ export function findByName<T extends { nameAsBilled: string }>(
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+/**
+ * Whether two different names are the same apart from accents, punctuation and spaces, so they may
+ * be one person printed, or read, two ways: "Chloe Cheers" and "Chloë Cheers".
+ */
+export function isSimilarName(a: string, b: string): boolean {
+  const looseKey = getLooseNameKey(a);
+  return (
+    looseKey !== '' && looseKey === getLooseNameKey(b) && getNameKey(a) !== getNameKey(b)
+  );
+}
+
 /** Written after a comma within a name, as in "Al Carter, Jr." */
 const NAME_SUFFIX = /^(jr|sr|ii|iii|iv)\.?$/i;
 

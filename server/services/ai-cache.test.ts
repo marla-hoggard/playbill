@@ -54,6 +54,23 @@ describe('createCachingAiClient', () => {
     expect(inner.generateContent).toHaveBeenCalledTimes(3);
   });
 
+  it('reuses an answer when only the way the request is sent changes', async () => {
+    const client = createCachingAiClient(inner, dir);
+    const config = { responseMimeType: 'application/json' };
+
+    await client.generateContent({ ...request('a page'), config });
+    await client.generateContent({
+      ...request('a page'),
+      config: {
+        ...config,
+        httpOptions: { timeout: 45_000 },
+        abortSignal: new AbortController().signal,
+      },
+    });
+
+    expect(inner.generateContent).toHaveBeenCalledTimes(1);
+  });
+
   it('saves nothing when the request fails, so the next try asks again', async () => {
     inner.generateContent.mockRejectedValueOnce(new Error('Overloaded'));
     const client = createCachingAiClient(inner, dir);

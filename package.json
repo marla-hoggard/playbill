@@ -14,6 +14,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed-cast": "tsx --conditions=react-server scripts/seed-cast-list.ts",
     "ai:eval": "tsx scripts/ai-eval/index.ts",
+    "ai:eval:cast": "tsx scripts/ai-eval/cast-lists.ts",
     "ai:label": "tsx scripts/label-headshots/server.ts",
     "test": "vitest run",
     "test:watch": "vitest",
