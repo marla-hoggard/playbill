@@ -12,7 +12,7 @@ function getInitials(name: string): string {
     .toUpperCase();
 }
 
-interface HeadshotProps extends Omit<PortraitImageProps, 'alt' | 'fallback'> {
+interface HeadshotProps extends Omit<PortraitImageProps, 'alt' | 'fallback' | 'fitFrame'> {
   /** The performer's name: the default accessible label, and the source of the initials fallback */
   name: string;
   /**
@@ -25,8 +25,8 @@ interface HeadshotProps extends Omit<PortraitImageProps, 'alt' | 'fallback'> {
 /**
  * A performer's playbill headshot. Falls back to their initials.
  *
- * TODO(cloudinary): when headshots are uploaded, decide whether they need cropping around the face
- * (c_fill,g_face). They may already be cropped closely enough.
+ * Never cropped for display: headshots are already cropped to the printed photo's edges, and the
+ * user has checked them, so any more would cut off part of the picture.
  */
 export default function Headshot({ name, alt = name, ...props }: HeadshotProps) {
   return <PortraitImage {...props} alt={alt} fallback={getInitials(name)} />;
