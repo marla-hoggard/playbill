@@ -21,6 +21,27 @@ export const ZFindHeadshotsResult = z.object({
 });
 export type FindHeadshotsResult = z.infer<typeof ZFindHeadshotsResult>;
 
+/** One person in one role on a playbill's cast list page, as the AI read it */
+export const ZFoundRole = z.object({
+  /** As billed, which can be several roles on one line. Blank if the AI couldn't read it. */
+  role: z.string().trim(),
+  name: z.string().trim().min(1),
+});
+export type FoundRole = z.infer<typeof ZFoundRole>;
+
+export const ZFindCastListResult = z.object({
+  /** In billing order */
+  roles: z.array(ZFoundRole),
+  /**
+   * What the AI left out, such as understudies. Models differ in how much they write: some give
+   * only a section's title, others all of its text.
+   */
+  skipped: z.array(z.string()),
+  /** Which AI model read the page, to compare models while tuning */
+  model: z.string(),
+});
+export type FindCastListResult = z.infer<typeof ZFindCastListResult>;
+
 /**
  * Formats a photo can be in when sent to the AI. The browser converts photos to JPEG when it can,
  * but some browsers can't read HEIC, so those are sent as they are.

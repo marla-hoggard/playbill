@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { Plus as PlusIcon } from 'lucide-react';
 import Button from '@/components/ui/Button/button';
 import Textarea from '@/components/ui/Textarea/textarea';
 import styles from './cast-form.module.css';
@@ -12,7 +14,10 @@ interface AddNamesProps {
   onSkip: (names: string[]) => void;
 }
 
-/** Adds cast members from a typed or pasted list of names, separated by new lines or commas */
+/**
+ * Adds cast members from a typed or pasted list of names, separated by new lines or commas.
+ * Starts as a small button, since most casts come from photos.
+ */
 export function AddNames({
   value,
   onChange,
@@ -21,23 +26,51 @@ export function AddNames({
   onAdd,
   onSkip,
 }: AddNamesProps) {
+  const [isOpen, setIsOpen] = useState(false);
+
   return (
     <div className={styles.addNames}>
-      <Textarea
-        id="new-names"
-        name="new-names"
-        label="Add names (one per line, or separated by commas)"
-        value={value}
-        onChange={onChange}
-      />
-      <Button
-        type="button"
-        variant="secondary"
-        onClick={onSubmit}
-        disabled={!value.trim()}
-      >
-        Add names
-      </Button>
+      {isOpen ? (
+        <>
+          <Textarea
+            id="new-names"
+            name="new-names"
+            label="Add names (one per line, or separated by commas)"
+            value={value}
+            onChange={onChange}
+            autoFocus
+          />
+          <div className={styles.options}>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                onSubmit();
+                setIsOpen(false);
+              }}
+              disabled={!value.trim()}
+            >
+              Add names
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                onChange('');
+                setIsOpen(false);
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        </>
+      ) : (
+        <Button type="button" variant="ghost" size="sm" onClick={() => setIsOpen(true)}>
+          <PlusIcon size={16} aria-hidden /> Add people by name
+        </Button>
+      )}
 
       {unexpectedNames.length > 0 && (
         <div className={styles.unexpected} role="status">

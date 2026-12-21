@@ -4,6 +4,7 @@ import {
   Trash2 as TrashIcon,
 } from 'lucide-react';
 import type { CastRoleErrors } from '@/actions/cast';
+import Badge from '@/components/ui/Badge/badge';
 import Button from '@/components/ui/Button/button';
 import Checkbox from '@/components/ui/Checkbox/checkbox';
 import Input from '@/components/ui/Input/input';
@@ -21,6 +22,8 @@ interface RoleRowProps {
   row: RoleRowState;
   members: MemberRow[];
   errors?: CastRoleErrors;
+  /** The person isn't saved yet, when others in the cast are */
+  isNewMember: boolean;
   isFirst: boolean;
   isLast: boolean;
   onChange: (changes: Partial<RoleRowState>) => void;
@@ -32,6 +35,7 @@ export function RoleRow({
   row,
   members,
   errors,
+  isNewMember,
   isFirst,
   isLast,
   onChange,
@@ -48,6 +52,17 @@ export function RoleRow({
     <li className={styles.row}>
       <div className={styles.fields}>
         <div className={styles.mainFields}>
+          {/* Role first, as playbills print it, to check against the page */}
+          <Input
+            id={fieldId('role')}
+            name={fieldId('role')}
+            label="Role"
+            value={row.role}
+            onChange={(role) => onChange({ role })}
+            error={errors?.role}
+            autoComplete="off"
+            required
+          />
           <SelectMenu
             id={fieldId('member')}
             name={fieldId('member')}
@@ -65,19 +80,10 @@ export function RoleRow({
               </option>
             ))}
           </SelectMenu>
-          <Input
-            id={fieldId('role')}
-            name={fieldId('role')}
-            label="Role"
-            value={row.role}
-            onChange={(role) => onChange({ role })}
-            error={errors?.role}
-            autoComplete="off"
-            required
-          />
         </div>
 
         <div className={styles.options}>
+          {isNewMember && <Badge variant="warning">New person</Badge>}
           <Checkbox
             id={fieldId('isUnderstudy')}
             name={fieldId('isUnderstudy')}

@@ -12,6 +12,8 @@ interface MemberRowProps {
   row: MemberRowState;
   errors?: CastMemberErrors;
   hasRole: boolean;
+  /** Not saved yet, when others in the cast are */
+  isNew: boolean;
   onChange: (changes: Partial<MemberRowState>) => void;
   onDelete: () => void;
 }
@@ -20,6 +22,7 @@ export function MemberRow({
   row,
   errors,
   hasRole,
+  isNew,
   onChange,
   onDelete,
 }: MemberRowProps) {
@@ -55,6 +58,7 @@ export function MemberRow({
           required
         />
         <div className={styles.options}>
+          {isNew && <Badge variant="warning">New</Badge>}
           {!hasRole && <Badge variant="warning">No role yet</Badge>}
           {row.bio === null && (
             <Button

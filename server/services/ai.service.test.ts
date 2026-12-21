@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { ApiError } from '@google/genai';
 
 const generateContent = vi.fn();
@@ -14,11 +14,15 @@ vi.mock('@google/genai', async (importOriginal) => ({
 import {
   AiResponseError,
   AiUnavailableError,
+  CAST_LIST_FALLBACK_MODEL,
+  CAST_LIST_MODEL,
   createAiService,
   createGeminiClient,
   HEADSHOTS_FALLBACK_MODEL,
   HEADSHOTS_MODEL,
+  parseCastListResponse,
   parseHeadshotsResponse,
+  PRECISE_HEADSHOTS_MODEL,
 } from '@/server/services/ai.service';
 
 const reply = (headshots: unknown[]) => JSON.stringify({ headshots });
@@ -168,31 +172,23 @@ describe('AI Service', () => {
     });
 
     it.each([
-      [
-        'Quota exceeded: GenerateRequestsPerDayPerProjectPerModel-FreeTier',
-        'The AI’s daily limit has been reached. Please try again tomorrow.',
-      ],
-      [
-        'Quota exceeded: GenerateRequestsPerMinutePerProjectPerModel-FreeTier',
-        'The AI is busy. Please wait a minute and try again.',
-      ],
-    ])('explains a rate limit: %s', async (message, expected) => {
+      ['GenerateRequestsPerDayPerProjectPerModel-FreeTier', 'dayLimit'],
+      ['GenerateRequestsPerMinutePerProjectPerModel-FreeTier', 'minuteLimit'],
+      ['GenerateContentInputTokensPerModelPerMinute-FreeTier', 'minuteLimit'],
+    ] as const)('explains and logs a usage limit: %s', async (quotaId, reason) => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const message = JSON.stringify({ error: { details: [{ violations: [{ quotaId }] }] } });
       generateContent.mockRejectedValue(new ApiError({ message, status: 429 }));
       const service = createAiService({ apiKey: 'test' });
 
-      await expect(service.findHeadshots(image)).rejects.toThrow(
-        new AiUnavailableError(expected, { reason: 'limited' }),
+      await expect(service.findHeadshots(image)).rejects.toMatchObject({ reason });
+      expect(log.mock.calls[0][0]).toBe(
+        `Gemini request to ${HEADSHOTS_MODEL} failed, limit reached: ${quotaId}`,
       );
+      log.mockRestore();
     });
 
-    it('throws an AiUnavailableError when the request fails', async () => {
-      generateContent.mockRejectedValue(new ApiError({ message: 'Overloaded', status: 503 }));
-      const service = createAiService({ apiKey: 'test' });
-
-      await expect(service.findHeadshots(image)).rejects.toThrow(AiUnavailableError);
-    });
-
-    describe('when the first model is overloaded', () => {
+    describe('when the first model is unavailable', () => {
       const overloaded = new ApiError({ message: 'Overloaded', status: 503 });
       const models = () => generateContent.mock.calls.map(([params]) => params.model);
 
@@ -211,16 +207,18 @@ describe('AI Service', () => {
         }
       });
 
-      it('doesn’t try another model for a usage limit', async () => {
+      it('also tries the fallback model when the first is at its usage limit', async () => {
         generateContent.mockReset();
-        generateContent.mockRejectedValue(
-          new ApiError({ message: 'GenerateRequestsPerDayPerProjectPerModel', status: 429 }),
-        );
+        generateContent
+          .mockRejectedValueOnce(
+            new ApiError({ message: 'GenerateRequestsPerDayPerProjectPerModel', status: 429 }),
+          )
+          .mockResolvedValueOnce({ text: reply([]) });
 
-        await expect(createAiService({ apiKey: 'test' }).findHeadshots(image)).rejects.toThrow(
-          AiUnavailableError,
-        );
-        expect(models()).toEqual([HEADSHOTS_MODEL]);
+        const result = await createAiService({ apiKey: 'test' }).findHeadshots(image);
+
+        expect(result.model).toBe(HEADSHOTS_FALLBACK_MODEL);
+        expect(models()).toEqual([HEADSHOTS_MODEL, HEADSHOTS_FALLBACK_MODEL]);
       });
 
       it('only tries the model set for the task', async () => {
@@ -244,6 +242,157 @@ describe('AI Service', () => {
       });
     });
 
+    describe('when every model is unavailable', () => {
+      const overloaded = new ApiError({ message: 'Overloaded', status: 503 });
+      const limited = new ApiError({ message: 'GenerateRequestsPerMinute', status: 429 });
+      const dailyLimited = new ApiError({ message: 'GenerateRequestsPerDay', status: 429 });
+      const rejected = new ApiError({ message: 'API key not valid', status: 400 });
+      const answer = { text: reply([]) };
+      const [FIRST, SECOND] = [HEADSHOTS_MODEL, HEADSHOTS_FALLBACK_MODEL];
+      const models = () => generateContent.mock.calls.map(([params]) => params.model);
+      const service = createAiService({ apiKey: 'test', retryDelaysMs: [1, 1] });
+
+      /** Answers each request in turn with one of these, failing with the errors */
+      const respondWith = (...responses: (Error | { text: string })[]) => {
+        generateContent.mockReset();
+        for (const response of responses) {
+          if (response instanceof Error) generateContent.mockRejectedValueOnce(response);
+          else generateContent.mockResolvedValueOnce(response);
+        }
+      };
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('tries them all again', async () => {
+        respondWith(overloaded, overloaded, overloaded, answer);
+
+        const result = await service.findHeadshots(image);
+
+        expect(result.model).toBe(SECOND);
+        expect(models()).toEqual([FIRST, SECOND, FIRST, SECOND]);
+      });
+
+      it('gives up after three rounds', async () => {
+        generateContent.mockReset();
+        generateContent.mockRejectedValue(overloaded);
+
+        await expect(service.findHeadshots(image)).rejects.toThrow(
+          new AiUnavailableError('overloaded'),
+        );
+        expect(models()).toEqual([FIRST, SECOND, FIRST, SECOND, FIRST, SECOND]);
+      });
+
+      it.each([
+        ['a timeout', new DOMException('This operation was aborted', 'AbortError')],
+        ['a lost connection', new TypeError('fetch failed')],
+      ])('counts %s as overloaded', async (_, error) => {
+        respondWith(error, error, answer);
+
+        await expect(service.findHeadshots(image)).resolves.toMatchObject({ model: FIRST });
+      });
+
+      it('doesn’t try a model at its usage limit again, only the overloaded one', async () => {
+        respondWith(overloaded, limited, overloaded, answer);
+
+        const result = await service.findHeadshots(image);
+
+        expect(result.model).toBe(FIRST);
+        expect(models()).toEqual([FIRST, SECOND, FIRST, FIRST]);
+      });
+
+      it('keeps trying an overloaded model when the first reaches its limit later', async () => {
+        respondWith(overloaded, overloaded, limited, answer);
+
+        const result = await service.findHeadshots(image);
+
+        expect(result.model).toBe(SECOND);
+        expect(models()).toEqual([FIRST, SECOND, FIRST, SECOND]);
+      });
+
+      it('tries only the second again when the first is at its limit from the start', async () => {
+        respondWith(limited, overloaded, answer);
+
+        const result = await service.findHeadshots(image);
+
+        expect(result.model).toBe(SECOND);
+        expect(models()).toEqual([FIRST, SECOND, SECOND]);
+      });
+
+      it.each([
+        ['minuteLimit', [limited, dailyLimited]],
+        ['minuteLimit', [dailyLimited, limited]],
+        ['dayLimit', [dailyLimited, dailyLimited]],
+        ['dayLimit', [dailyLimited, rejected]],
+      ])('stops when no model is worth trying again, explaining the soonest: %s', async (reason, errors) => {
+        respondWith(...errors);
+
+        await expect(service.findHeadshots(image)).rejects.toMatchObject({ reason });
+        expect(models()).toEqual([FIRST, SECOND]);
+      });
+
+      it('tries the other model but not again when they fail in another way', async () => {
+        respondWith(rejected, rejected);
+
+        await expect(service.findHeadshots(image)).rejects.toThrow(
+          new AiUnavailableError('failed'),
+        );
+        expect(models()).toEqual([FIRST, SECOND]);
+      });
+
+      it('doesn’t try again once there’s too little time for an answer', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        generateContent.mockReset();
+        generateContent.mockImplementation(async ({ config }) => {
+          vi.setSystemTime(Date.now() + config.httpOptions.timeout);
+          throw new DOMException('This operation was aborted', 'AbortError');
+        });
+
+        await expect(service.findHeadshots(image)).rejects.toThrow(
+          new AiUnavailableError('overloaded'),
+        );
+        expect(models()).toEqual([FIRST, SECOND]);
+      });
+
+      it('never tries the precise model again', async () => {
+        generateContent.mockReset();
+        generateContent.mockRejectedValue(overloaded);
+
+        await expect(
+          service.findHeadshots(image, { model: PRECISE_HEADSHOTS_MODEL }),
+        ).rejects.toThrow(AiUnavailableError);
+        expect(models()).toEqual([PRECISE_HEADSHOTS_MODEL]);
+      });
+
+      it('stops when cancelled during a request', async () => {
+        const controller = new AbortController();
+        generateContent.mockReset();
+        generateContent.mockImplementation(async () => {
+          controller.abort();
+          throw new DOMException('This operation was aborted', 'AbortError');
+        });
+
+        await expect(
+          service.findHeadshots(image, { signal: controller.signal }),
+        ).rejects.toBe(controller.signal.reason);
+        expect(models()).toEqual([FIRST]);
+      });
+
+      it('stops when cancelled while waiting to try again', async () => {
+        const controller = new AbortController();
+        respondWith(overloaded, overloaded, answer);
+        const slow = createAiService({ apiKey: 'test', retryDelaysMs: [60_000] });
+
+        const result = slow.findHeadshots(image, { signal: controller.signal });
+        await vi.waitFor(() => expect(models()).toEqual([FIRST, SECOND]));
+        controller.abort();
+
+        await expect(result).rejects.toThrow('aborted');
+        expect(models()).toEqual([FIRST, SECOND]);
+      });
+    });
+
     it('uses a client it is given, such as a cache, instead of Gemini', async () => {
       const client = {
         generateContent: vi.fn().mockResolvedValue({ text: reply([]) }),
@@ -264,6 +413,81 @@ describe('AI Service', () => {
       await expect(
         service.findHeadshots({ data: new Uint8Array(), mimeType: 'image/jpeg' }),
       ).rejects.toThrow(AiUnavailableError);
+    });
+  });
+
+  describe('parseCastListResponse', () => {
+    const castListReply = (roles: unknown[], skipped: string[] = []) =>
+      JSON.stringify({ roles, skipped });
+
+    it('keeps billing order, tidies the text, and drops rows without a name', () => {
+      const result = parseCastListResponse(
+        castListReply(
+          [
+            { role: ' Mother/Nurse  Lori', name: 'Anne\nTolpegin' },
+            { role: 'Ensemble', name: ' ' },
+            { role: 'Swing', name: 'Joe Verga' },
+          ],
+          ['Understudies ', ''],
+        ),
+      );
+
+      expect(result).toEqual({
+        roles: [
+          { role: 'Mother/Nurse Lori', name: 'Anne Tolpegin' },
+          { role: 'Swing', name: 'Joe Verga' },
+        ],
+        skipped: ['Understudies'],
+      });
+    });
+
+    it('stores an accent the way keyboards type it, so names that look the same match', () => {
+      const { roles } = parseCastListResponse(
+        castListReply([{ role: 'Younger Allie', name: 'Chloe\u0308 Cheers' }]),
+      );
+
+      expect(roles[0].name).toBe('Chlo\u00eb Cheers');
+    });
+
+    it.each([
+      ['no reply', undefined],
+      ['the wrong shape', JSON.stringify({ roles: [{ role: 'Swing' }], skipped: [] })],
+    ])('throws an AiResponseError for %s', (_, text) => {
+      expect(() => parseCastListResponse(text)).toThrow(AiResponseError);
+    });
+  });
+
+  describe('findCastList', () => {
+    const image = { data: new Uint8Array(), mimeType: 'image/jpeg' as const };
+    const emptyReply = { text: JSON.stringify({ roles: [], skipped: [] }) };
+    const getPrompt = () => generateContent.mock.calls[0][0].contents[0].parts[1].text;
+
+    it('tells the AI the known names, only when there are some', async () => {
+      generateContent.mockReset();
+      generateContent.mockResolvedValue(emptyReply);
+      const service = createAiService({ apiKey: 'test' });
+
+      await service.findCastList(image);
+      expect(getPrompt()).not.toContain('already in the cast');
+
+      generateContent.mockClear();
+      await service.findCastList(image, { knownNames: ['Chloë Cheers', 'Al Carter, Jr.'] });
+      expect(getPrompt()).toMatch(/already in the cast\..*: Chloë Cheers; Al Carter, Jr\.$/);
+    });
+
+    it('tries its own fallback model when the first is overloaded', async () => {
+      generateContent.mockReset();
+      generateContent
+        .mockRejectedValueOnce(new ApiError({ message: 'Overloaded', status: 503 }))
+        .mockResolvedValueOnce(emptyReply);
+
+      const result = await createAiService({ apiKey: 'test' }).findCastList(image);
+
+      expect(result.model).toBe(CAST_LIST_FALLBACK_MODEL);
+      expect(generateContent.mock.calls.map(([params]) => params.model)).toEqual([
+        CAST_LIST_MODEL,
+        CAST_LIST_FALLBACK_MODEL,
+      ]);
     });
   });
 

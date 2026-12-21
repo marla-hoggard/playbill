@@ -233,6 +233,24 @@ function createCastService(db: Db) {
       });
     },
 
+    /** The names in a performance's cast, as billed, in the order they were added */
+    async getCastNames(performanceId: string): Promise<string[]> {
+      const performance = await db.query.performances.findFirst({
+        where: eq(schema.performances.id, performanceId),
+        columns: { id: true },
+        with: {
+          castMembers: {
+            columns: { nameAsBilled: true },
+            orderBy: (m) => [asc(m.position), asc(m.id)],
+          },
+        },
+      });
+      if (!performance) {
+        throw new NotFoundError({ resourceName: 'Performance', data: { id: performanceId } });
+      }
+      return performance.castMembers.map(({ nameAsBilled }) => nameAsBilled);
+    },
+
     /** A cast member's current headshot URL, or null if they have none */
     async getHeadshotUrl(castMemberId: string): Promise<string | null> {
       const member = await db.query.castMembers.findFirst({

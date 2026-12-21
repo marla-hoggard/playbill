@@ -1,7 +1,18 @@
 import { createHash } from 'crypto';
 import { mkdir, readFile, writeFile } from 'fs/promises';
 import path from 'path';
+import type { GenerateContentParameters } from '@google/genai';
 import type { AiClient } from '@/server/services/ai.service';
+
+/**
+ * Identifies a request by everything that can affect its answer. Leaves out how the request is
+ * sent, such as its timeout, so changing that doesn't make every saved answer useless.
+ */
+function getCacheKey({ config, ...params }: GenerateContentParameters): string {
+  const { httpOptions: _httpOptions, abortSignal: _abortSignal, ...answerConfig } = config ?? {};
+  const request = { ...params, ...(config && { config: answerConfig }) };
+  return createHash('sha256').update(JSON.stringify(request)).digest('hex');
+}
 
 /**
  * Wraps an AI client so each answer is saved in `dir` and reused for an identical request: the
@@ -11,8 +22,7 @@ import type { AiClient } from '@/server/services/ai.service';
 export function createCachingAiClient(client: AiClient, dir: string): AiClient {
   return {
     async generateContent(params) {
-      const key = createHash('sha256').update(JSON.stringify(params)).digest('hex');
-      const file = path.join(dir, `${key}.json`);
+      const file = path.join(dir, `${getCacheKey(params)}.json`);
 
       const saved = await readFile(file, 'utf8').catch(() => null);
       // Answers saved before usage was recorded have none

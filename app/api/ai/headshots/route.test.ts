@@ -110,7 +110,7 @@ describe('POST /api/ai/headshots', () => {
     expect(await response.json()).toEqual(result);
     expect(findHeadshots).toHaveBeenCalledWith(
       { data: new Uint8Array([1, 2, 3]), mimeType: 'image/jpeg' },
-      { knownNames: ['McKinley Knuckle'] },
+      { knownNames: ['McKinley Knuckle'], signal: expect.any(AbortSignal) },
     );
   });
 
@@ -119,12 +119,14 @@ describe('POST /api/ai/headshots', () => {
       .insert(performances)
       .values(createTestPerformance())
       .returning();
-    vi.spyOn(aiService, 'findHeadshots').mockRejectedValue(new AiUnavailableError());
+    vi.spyOn(aiService, 'findHeadshots').mockRejectedValue(new AiUnavailableError('overloaded'));
 
     const response = await POST(headshotsRequest({ performanceId: performance.id }));
 
     expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ message: 'AI is not available right now' });
+    expect(await response.json()).toEqual({
+      message: 'The AI is overloaded right now. Please try again in a few minutes.',
+    });
   });
 
   it('uses the precise model only when asked to', async () => {
@@ -140,6 +142,7 @@ describe('POST /api/ai/headshots', () => {
 
     expect(findHeadshots).toHaveBeenCalledWith(expect.anything(), {
       knownNames: [],
+      signal: expect.any(AbortSignal),
       model: PRECISE_HEADSHOTS_MODEL,
     });
   });
