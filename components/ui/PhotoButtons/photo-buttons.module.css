@@ -1,0 +1,18 @@
+.photoButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+
+  svg {
+    vertical-align: text-bottom;
+  }
+
+  /* Browsers ignore `capture` on a computer, where this would just be a second file picker */
+  .cameraButton {
+    display: none;
+
+    @media (pointer: coarse) {
+      display: inline-flex;
+    }
+  }
+}

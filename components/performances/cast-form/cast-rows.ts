@@ -13,6 +13,8 @@ export interface MemberRow {
   /** null when there is no bio and the user hasn't chosen to add one */
   bio: string | null;
   headshotUrl: string | null;
+  /** Added by reading a photo of the cast list, so replacing that list removes them again */
+  isFromCastList?: boolean;
 }
 
 /** The editable state of one role in the cast form */
@@ -61,6 +63,7 @@ export function isUnusedRole(row: RoleRow): boolean {
 
 export function memberFromRow({
   key: _key,
+  isFromCastList: _isFromCastList,
   bio,
   ...member
 }: MemberRow): WriteCastMember {

@@ -3,16 +3,49 @@
   flex-direction: column;
   gap: 1.25rem;
 
-  .headerLink {
-    display: inline-block;
-    margin-top: 0.5rem;
-    font-size: 0.875rem;
-    font-weight: 600;
-    color: #2563eb;
-    text-decoration: none;
+  /* Stays in view below the site header (4rem tall), since a full cast makes a long page */
+  .stickyBar {
+    position: sticky;
+    top: 4rem;
+    z-index: 1;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.25rem 1.25rem;
+    padding: 0.625rem 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
+    background: var(--background);
 
-    &:hover {
-      text-decoration: underline;
+    /* The name gets its own line where there's little room beside the links */
+    @media (max-width: 600px) {
+      flex-direction: column;
+    }
+  }
+
+  .showName {
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 600;
+    color: var(--foreground);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .jumpLinks {
+    display: flex;
+    flex-shrink: 0;
+    gap: 1.25rem;
+
+    a {
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: #2563eb;
+      text-decoration: none;
+
+      &:hover {
+        text-decoration: underline;
+      }
     }
   }
 
@@ -27,15 +60,20 @@
     font-size: 1.125rem;
     font-weight: 600;
     color: var(--foreground);
+    /* Clears the site header and the sticky bar when scrolled to */
+    scroll-margin-top: 7.5rem;
+
+    @media (max-width: 600px) {
+      scroll-margin-top: 9rem;
+    }
+
+    &:focus {
+      outline: none;
+    }
   }
 
-  .empty {
+  .intro {
     margin: 0;
-    color: #64748b;
-
-    @media (prefers-color-scheme: dark) {
-      color: #94a3b8;
-    }
   }
 
   .addRoles {
@@ -106,6 +144,58 @@
   }
 }
 
+.castListPhoto {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+
+  .status {
+    margin: 0;
+    font-size: 0.875rem;
+    color: #475569;
+
+    /* Always there, so screen readers announce what's put in it, but without a gap when empty */
+    &:empty {
+      margin-bottom: -0.75rem;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      color: #94a3b8;
+    }
+  }
+
+  .error {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: #dc2626;
+  }
+
+  /* Scrolls on its own, to keep the photo and the roles it's checked against close together */
+  .photos {
+    max-height: 45vh;
+    overflow-y: auto;
+    border-radius: 8px;
+  }
+
+  .pagePhoto {
+    display: block;
+    width: 100%;
+    height: auto;
+
+    & + .pagePhoto {
+      margin-top: 0.75rem;
+    }
+  }
+
+  .skipped {
+    margin: 0;
+    padding-left: 1.25rem;
+    overflow-wrap: anywhere;
+  }
+}
+
 .options {
   display: flex;
   flex-wrap: wrap;
@@ -119,8 +209,12 @@
   align-items: flex-start;
   gap: 0.75rem;
 
-  /* The text box, which would otherwise shrink to its default size */
-  & > :first-child {
+  svg {
+    vertical-align: text-bottom;
+  }
+
+  /* The text box when open, which would otherwise shrink to its default size */
+  & > :first-child:not(button) {
     align-self: stretch;
   }
 }
@@ -152,6 +246,24 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
+  }
+
+  .similarItem {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .similarChoice {
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+  }
+
+  .similarSource {
+    font-size: 0.75rem;
+    font-weight: 400;
   }
 
   .unexpectedName {

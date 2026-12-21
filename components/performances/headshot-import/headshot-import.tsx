@@ -1,22 +1,23 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft as ArrowLeftIcon,
   ArrowRight as ArrowRightIcon,
-  Camera as CameraIcon,
-  ImagePlus as ImagePlusIcon,
   Plus as PlusIcon,
 } from 'lucide-react';
 import { importHeadshots } from '@/actions/cast';
 import Button from '@/components/ui/Button/button';
+import ButtonLink from '@/components/ui/Button/button-link';
+import PhotoButtons from '@/components/ui/PhotoButtons/photo-buttons';
 import { useToast } from '@/components/ui/Toast/toast';
 import { confirmLeaving, useWarnBeforeLeaving } from '@/components/layout/unsaved-changes';
 import EditTitle from '@/components/performances/edit-title/edit-title';
 import { createStraightShape, insetShape, readPixels } from '@/lib/crop-image';
 import { getNameKey } from '@/lib/match-names';
+import { postForm } from '@/lib/post-form';
 import { copyToMemory } from '@/lib/read-file';
 import { resizeImage } from '@/lib/resize-image';
 import { snapCorners, toGrayImage } from '@/lib/snap-corners';
@@ -89,8 +90,6 @@ export default function HeadshotImport({
 }: HeadshotImportProps) {
   const router = useRouter();
   const { toast } = useToast();
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const cameraInputRef = useRef<HTMLInputElement>(null);
   const [page, setPage] = useState<File | null>(null);
   const [headshots, setHeadshots] = useState<ReviewHeadshot[]>([]);
   const [status, setStatus] = useState<Status>({ type: 'idle' });
@@ -103,6 +102,8 @@ export default function HeadshotImport({
   /** The last try failed, or found headshots whose edges mostly couldn't be snapped */
   const [problem, setProblem] = useState<'failed' | 'edges' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Headshots were just saved, so the next step is offered */
+  const [hasSaved, setHasSaved] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [showNameErrors, setShowNameErrors] = useState(false);
   const isBusy = ['reading', 'finding', 'saving'].includes(status.type);
@@ -132,16 +133,7 @@ export default function HeadshotImport({
     body.append('image', image, original.name);
     body.append('performanceId', performanceId);
     if (precise) body.append('precise', 'true');
-    const response = await fetch('/api/ai/headshots', { method: 'POST', body });
-    const json: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      throw new Error(
-        json && typeof json === 'object' && 'message' in json && typeof json.message === 'string'
-          ? json.message
-          : `Something went wrong (${response.status})`,
-      );
-    }
-    const result = ZFindHeadshotsResult.parse(json);
+    const result = ZFindHeadshotsResult.parse(await postForm('/api/ai/headshots', body));
 
     // The AI's corners are rough, so each is moved onto the picture's printed edge in the photo
     const pixels = await readPixels(original, PAGE_MAX_EDGE);
@@ -182,12 +174,9 @@ export default function HeadshotImport({
     }
   };
 
-  const handleFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const input = event.currentTarget;
-    const file = input.files?.[0];
-    if (!file) return;
-
+  const handleFile = async (file: File) => {
     setError(null);
+    setHasSaved(false);
     reset();
     setStatus({ type: 'reading' });
     try {
@@ -208,10 +197,6 @@ export default function HeadshotImport({
         readError instanceof Error ? readError.message : 'Something went wrong. Please try again.',
       );
       setStatus({ type: 'idle' });
-    } finally {
-      // Otherwise choosing the same file again wouldn't fire a change event.
-      // Waits until the file is read, in case clearing the input ends the browser's access to it.
-      input.value = '';
     }
   };
 
@@ -295,6 +280,7 @@ export default function HeadshotImport({
         title: `Saved ${headshots.length} ${headshots.length === 1 ? 'headshot' : 'headshots'}`,
       });
       reset();
+      setHasSaved(true);
       router.refresh();
     } catch (saveError) {
       console.error('Could not save headshots:', saveError);
@@ -344,42 +330,24 @@ export default function HeadshotImport({
           under it, then you can check them before saving.
         </p>
 
-        {/* Unnamed, so the files aren't included if this is ever inside a form */}
-        <input ref={fileInputRef} type="file" accept="image/*" hidden onChange={handleFile} />
-        {/* `capture` opens the camera directly. It's a separate input because some Android
-            browsers offer only the photo library without it, and only the camera with it. */}
-        <input
-          ref={cameraInputRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          hidden
-          onChange={handleFile}
+        <PhotoButtons
+          label={page ? 'Choose another photo' : 'Choose photo'}
+          variant={page || hasSaved ? 'secondary' : 'primary'}
+          disabled={isBusy}
+          loading={status.type === 'reading'}
+          onPick={handleFile}
         />
 
-        <div className={styles.actions}>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className={styles.cameraButton}
-            disabled={isBusy}
-            onClick={() => cameraInputRef.current?.click()}
-          >
-            <CameraIcon size={16} aria-hidden /> Take photo
-          </Button>
-          <Button
-            type="button"
-            variant={page ? 'secondary' : 'primary'}
-            size="sm"
-            disabled={isBusy}
-            loading={status.type === 'reading'}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <ImagePlusIcon size={16} aria-hidden />{' '}
-            {page ? 'Choose another photo' : 'Choose photo'}
-          </Button>
-        </div>
+        {hasSaved && (
+          <div className={styles.saved}>
+            <p className={styles.intro}>
+              Headshots saved. Choose another photo if there are more, or go on to the cast list.
+            </p>
+            <ButtonLink href={`/performances/${performanceId}/cast/edit#roles`}>
+              Next: cast list <ArrowRightIcon size={16} aria-hidden />
+            </ButtonLink>
+          </div>
+        )}
 
         <p className={styles.status} role="status">
           {status.type === 'finding' && 'Finding headshots… This can take up to a minute.'}

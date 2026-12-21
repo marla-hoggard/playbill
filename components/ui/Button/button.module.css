@@ -33,6 +33,10 @@
   }
 }
 
+.link {
+  text-decoration: none;
+}
+
 .sm {
   padding: 0.375rem 0.75rem;
   font-size: 0.875rem;
@@ -92,10 +96,11 @@
 
 .buttonLoading {
   position: relative;
-  color: transparent;
 }
 
+/* Centered over the hidden text, by the button's flex alignment, so the button keeps its width */
 .spinner {
+  position: absolute;
   animation: spin 1s linear infinite;
 }
 

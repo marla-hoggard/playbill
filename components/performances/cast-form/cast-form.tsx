@@ -1,7 +1,7 @@
 'use client';
 
-import { useRef, useState, useTransition } from 'react';
-import Link from 'next/link';
+import { useEffect, useRef, useState, useTransition } from 'react';
+import { flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import {
   type CastMemberErrors,
@@ -9,15 +9,28 @@ import {
   saveCast,
 } from '@/actions/cast';
 import Button from '@/components/ui/Button/button';
+import ButtonLink from '@/components/ui/Button/button-link';
 import { useToast } from '@/components/ui/Toast/toast';
-import { confirmLeaving, useWarnBeforeLeaving } from '@/components/layout/unsaved-changes';
+import {
+  confirmLeaving,
+  useWarnBeforeLeaving,
+} from '@/components/layout/unsaved-changes';
 import EditTitle from '@/components/performances/edit-title/edit-title';
 import { findByName, parseNames } from '@/lib/match-names';
+import type { FoundRole } from '@/types/ai';
 import type {
   PerformanceCastCredit,
   PerformanceCastMember,
 } from '@/types/performance';
 import { AddNames } from './add-names';
+import {
+  type Cast,
+  combineMembers,
+  findSimilarMembers,
+  importCastList,
+  type ImportMode,
+} from './cast-list-import';
+import { CastListPhoto } from './cast-list-photo';
 import {
   createMemberRow,
   createRoleRow,
@@ -31,6 +44,7 @@ import {
 } from './cast-rows';
 import { MemberRow } from './member-row';
 import { RoleRow } from './role-row';
+import { SimilarNames } from './similar-names';
 import styles from './cast-form.module.css';
 
 interface CastFormProps {
@@ -39,6 +53,22 @@ interface CastFormProps {
   castMembers: PerformanceCastMember[];
   /** Credits in billing order */
   castList: PerformanceCastCredit[];
+}
+
+function getSavedCast(
+  castMembers: PerformanceCastMember[],
+  castList: PerformanceCastCredit[],
+): Cast {
+  return {
+    members: castMembers.map(rowFromMember),
+    roles: castList.map(rowFromCredit),
+  };
+}
+
+/** Scrolls to a section's heading, and focuses it so that a screen reader moves there too */
+function jumpTo(heading: HTMLElement | null) {
+  heading?.scrollIntoView({ behavior: 'smooth' });
+  heading?.focus({ preventScroll: true });
 }
 
 export function CastForm({
@@ -50,8 +80,12 @@ export function CastForm({
   const router = useRouter();
   const { toast } = useToast();
   const [isPending, startTransition] = useTransition();
-  const [members, setMembers] = useState(() => castMembers.map(rowFromMember));
-  const [roles, setRoles] = useState(() => castList.map(rowFromCredit));
+  // Together, because reading a cast list changes both from whatever they are by then
+  const [cast, setCast] = useState(() => getSavedCast(castMembers, castList));
+  const { members, roles } = cast;
+  const [isReading, setIsReading] = useState(false);
+  // Pairs of similar names that the user said are different people
+  const [differentPeople, setDifferentPeople] = useState<string[]>([]);
   const [newNames, setNewNames] = useState('');
   const [unexpectedNames, setUnexpectedNames] = useState<string[]>([]);
   const [memberErrors, setMemberErrors] = useState<
@@ -61,14 +95,26 @@ export function CastForm({
     {},
   );
   const addedRowCount = useRef(0);
+  const membersHeading = useRef<HTMLHeadingElement>(null);
+  const rolesHeading = useRef<HTMLHeadingElement>(null);
+
+  // For links from other pages. The browser looks for the section before the cast has loaded.
+  useEffect(() => {
+    if (window.location.hash === '#roles')
+      rolesHeading.current?.scrollIntoView();
+  }, []);
 
   // Next keeps this form's state when the user navigates away, so start over
   // from the saved cast whenever the server sends it again
   const [prevCastList, setPrevCastList] = useState(castList);
+  // Keys the parts of the form with state of their own, so they start over too
+  const [formVersion, setFormVersion] = useState(0);
   if (castList !== prevCastList) {
     setPrevCastList(castList);
-    setMembers(castMembers.map(rowFromMember));
-    setRoles(castList.map(rowFromCredit));
+    setFormVersion(formVersion + 1);
+    setCast(getSavedCast(castMembers, castList));
+    setIsReading(false);
+    setDifferentPeople([]);
     setNewNames('');
     setUnexpectedNames([]);
     setMemberErrors({});
@@ -78,9 +124,17 @@ export function CastForm({
   // Compared by value, so changes that are undone don't count
   const hasUnsavedChanges =
     newNames.trim() !== '' ||
-    JSON.stringify(members) !== JSON.stringify(castMembers.map(rowFromMember)) ||
-    JSON.stringify(roles) !== JSON.stringify(castList.map(rowFromCredit));
+    isReading ||
+    JSON.stringify(cast) !==
+      JSON.stringify(getSavedCast(castMembers, castList));
   useWarnBeforeLeaving(hasUnsavedChanges);
+
+  const setMembers = (
+    update: (members: MemberRowState[]) => MemberRowState[],
+  ) => setCast((prev) => ({ ...prev, members: update(prev.members) }));
+
+  const setRoles = (update: (roles: RoleRowState[]) => RoleRowState[]) =>
+    setCast((prev) => ({ ...prev, roles: update(prev.roles) }));
 
   const createKey = () => {
     addedRowCount.current += 1;
@@ -149,6 +203,24 @@ export function CastForm({
     setRoles((prev) => [...prev, ...rows]);
   };
 
+  const handleCastListFound = (found: FoundRole[], mode: ImportMode) => {
+    const keyPrefix = createKey();
+    // Rendered right away, so the roles are there to scroll to
+    flushSync(() => {
+      setCast((prev) => importCastList(prev, found, { mode, keyPrefix }));
+      setRoleErrors({});
+    });
+    jumpTo(rolesHeading.current);
+  };
+
+  const similarMembers = findSimilarMembers(members).filter(
+    ({ key }) => !differentPeople.includes(key),
+  );
+  const hasSavedCast = castMembers.length > 0;
+  const newMemberKeys = new Set(
+    hasSavedCast ? members.filter(({ id }) => !id).map(({ key }) => key) : [],
+  );
+
   const memberKeysWithRoles = new Set(roles.map((row) => row.memberKey));
   const membersWithoutRoles = members.filter(
     ({ key }) => !memberKeysWithRoles.has(key),
@@ -204,17 +276,70 @@ export function CastForm({
           performanceId={performanceId}
           performanceName={performanceName}
         />
-        <Link
-          href={`/performances/${performanceId}/cast/headshots`}
-          className={styles.headerLink}
-          onNavigate={confirmLeaving}
-        >
-          Import or adjust headshots
-        </Link>
       </header>
 
+      <div className={styles.stickyBar}>
+        {/* Repeats the title, which scrolls away, to tell apart shows open in several tabs */}
+        <span className={styles.showName} title={performanceName}>
+          {performanceName}
+        </span>
+        <nav className={styles.jumpLinks} aria-label="Sections">
+          {/* Scrolls to this page's own headings, because Next keeps other casts' pages hidden in
+              the document, where the browser would find their headings first */}
+          {[
+            {
+              id: 'cast-members',
+              label: 'Cast members',
+              count: members.length,
+              heading: membersHeading,
+            },
+            {
+              id: 'roles',
+              label: 'Roles',
+              count: roles.length,
+              heading: rolesHeading,
+            },
+          ].map(({ id, label, count, heading }) => (
+            <a
+              key={id}
+              href={`#${id}`}
+              onClick={(event) => {
+                event.preventDefault();
+                jumpTo(heading.current);
+              }}
+            >
+              {label} ({count})
+            </a>
+          ))}
+        </nav>
+      </div>
+
       <section className={styles.section}>
-        <h2 className={styles.heading}>Cast members</h2>
+        <h2
+          id="cast-members"
+          ref={membersHeading}
+          tabIndex={-1}
+          className={styles.heading}
+        >
+          Cast members
+        </h2>
+        {members.length === 0 && (
+          <p className={styles.intro}>
+            Start with a photo of the headshots page, if there is one. The names
+            from it help the AI read the cast list.
+          </p>
+        )}
+        <div className={styles.addRoles}>
+          <ButtonLink
+            href={`/performances/${performanceId}/cast/headshots`}
+            variant={members.length === 0 ? 'primary' : 'secondary'}
+            onNavigate={confirmLeaving}
+          >
+            {members.length === 0
+              ? 'Import headshots'
+              : 'Import or adjust headshots'}
+          </ButtonLink>
+        </div>
         {members.length > 0 && (
           <ul className={styles.rows}>
             {members.map((row) => (
@@ -223,6 +348,7 @@ export function CastForm({
                 row={row}
                 errors={memberErrors[row.key]}
                 hasRole={memberKeysWithRoles.has(row.key)}
+                isNew={newMemberKeys.has(row.key)}
                 onChange={(changes) => updateMember(row.key, changes)}
                 onDelete={() => deleteMember(row.key)}
               />
@@ -230,6 +356,7 @@ export function CastForm({
           </ul>
         )}
         <AddNames
+          key={formVersion}
           value={newNames}
           onChange={setNewNames}
           onSubmit={handleAddNames}
@@ -243,10 +370,35 @@ export function CastForm({
       </section>
 
       <section className={styles.section}>
-        <h2 className={styles.heading}>Roles, in billing order</h2>
-        {members.length === 0 ? (
-          <p className={styles.empty}>Add cast members to give them roles.</p>
-        ) : (
+        <h2
+          id="roles"
+          ref={rolesHeading}
+          tabIndex={-1}
+          className={styles.heading}
+        >
+          Roles, in billing order
+        </h2>
+        <CastListPhoto
+          key={formVersion}
+          performanceId={performanceId}
+          hasRoles={roles.some((row) => !isUnusedRole(row))}
+          isNextStep={members.length > 0 && roles.length === 0}
+          disabled={isPending}
+          isReading={isReading}
+          onReadingChange={setIsReading}
+          onFound={handleCastListFound}
+        >
+          <SimilarNames
+            similar={similarMembers}
+            onCombine={(similar, nameAsBilled) =>
+              setCast((prev) => combineMembers(prev, similar, nameAsBilled))
+            }
+            onKeepBoth={({ key }) =>
+              setDifferentPeople((prev) => [...prev, key])
+            }
+          />
+        </CastListPhoto>
+        {members.length > 0 && (
           <>
             <ol className={styles.rows}>
               {roles.map((row, index) => (
@@ -255,6 +407,7 @@ export function CastForm({
                   row={row}
                   members={members}
                   errors={roleErrors[row.key]}
+                  isNewMember={newMemberKeys.has(row.memberKey)}
                   isFirst={index === 0}
                   isLast={index === roles.length - 1}
                   onChange={(changes) => updateRole(row.key, changes)}
@@ -296,7 +449,7 @@ export function CastForm({
         >
           Cancel
         </Button>
-        <Button type="submit" disabled={isPending}>
+        <Button type="submit" disabled={isPending || isReading}>
           {isPending ? 'Saving...' : 'Save cast'}
         </Button>
       </div>
