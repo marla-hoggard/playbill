@@ -42,6 +42,43 @@ export const ZFindCastListResult = z.object({
 });
 export type FindCastListResult = z.infer<typeof ZFindCastListResult>;
 
+/** One person's bio on a playbill's bio pages, as the AI read it */
+export const ZFoundBio = z.object({
+  /** In normal capitalization, even when the playbill prints it in capitals */
+  name: z.string().trim().min(1),
+  /** As printed after the name, without understudy credits. Blank when none is printed. */
+  role: z.string().trim(),
+  /**
+   * The bio's text, with italics wrapped in asterisks, as in "*Wicked*", and paragraphs on lines of
+   * their own. Begins with the person's first name when the printed text continues the name in
+   * its header, as in "JANE DOE is thrilled": "Jane is thrilled".
+   */
+  bio: z.string().trim().min(1),
+});
+export type FoundBio = z.infer<typeof ZFoundBio>;
+
+export const ZFindBiosResult = z.object({
+  /**
+   * Everyone with a bio on the pages, in reading order, including any who aren't in the cast,
+   * such as the creative team, for the user to add or leave out
+   */
+  bios: z.array(ZFoundBio),
+  /** Which AI model read the pages, shown to the user and to compare models while tuning */
+  model: z.string(),
+  /**
+   * The main model was unavailable, so a backup read the pages, which reads bios less accurately.
+   * The user is told, to check closely or try again later.
+   */
+  isBackupModel: z.boolean(),
+});
+export type FindBiosResult = z.infer<typeof ZFindBiosResult>;
+
+/**
+ * The most photos of bio pages read at once. A spread of bios usually fits in one or two photos,
+ * plus any inserts, and more would run past the size limit for a request, at around 1 MB a photo.
+ */
+export const MAX_BIO_PHOTOS = 4;
+
 /**
  * Formats a photo can be in when sent to the AI. The browser converts photos to JPEG when it can,
  * but some browsers can't read HEIC, so those are sent as they are.

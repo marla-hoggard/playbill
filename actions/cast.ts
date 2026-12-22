@@ -64,7 +64,7 @@ export async function saveCast(
   redirect(`/performances/${performanceId}`);
 }
 
-export type ImportHeadshotsResult =
+export type ImportMembersResult =
   | { saved: true }
   | { saved: false; message: string };
 
@@ -74,13 +74,35 @@ export type ImportHeadshotsResult =
  */
 export async function importHeadshots(
   data: ImportCastMembersPayload,
-): Promise<ImportHeadshotsResult> {
+): Promise<ImportMembersResult> {
+  return importMembers(data, {
+    invalidMessage: 'Some headshots are missing a name or image',
+    failedMessage: 'Could not save headshots',
+  });
+}
+
+/**
+ * Saves bios read from photos of a playbill's bio pages, after the user has checked them. Each is
+ * matched to a cast member by id, or adds someone new whom the user confirmed.
+ */
+export async function importBios(
+  data: ImportCastMembersPayload,
+): Promise<ImportMembersResult> {
+  return importMembers(data, {
+    invalidMessage: 'Some bios are missing a name',
+    failedMessage: 'Could not save bios',
+  });
+}
+
+/** Adds what one page of a playbill says about each person to the cast, then refreshes its pages */
+async function importMembers(
+  data: ImportCastMembersPayload,
+  { invalidMessage, failedMessage }: { invalidMessage: string; failedMessage: string },
+): Promise<ImportMembersResult> {
   await redirectIfNotAuthed();
 
   const parsed = ZImportCastMembersPayload.safeParse(data);
-  if (!parsed.success) {
-    return { saved: false, message: 'Some headshots are missing a name or image' };
-  }
+  if (!parsed.success) return { saved: false, message: invalidMessage };
   const { performanceId } = parsed.data;
   try {
     const result = await castService.importCastMembers(parsed.data);
@@ -93,11 +115,12 @@ export async function importHeadshots(
   } catch (error) {
     return {
       saved: false,
-      message: error instanceof Error ? error.message : 'Could not save headshots',
+      message: error instanceof Error ? error.message : failedMessage,
     };
   }
   revalidatePath(`/performances/${performanceId}`);
   revalidatePath(`/performances/${performanceId}/cast/edit`);
   revalidatePath(`/performances/${performanceId}/cast/headshots`);
+  revalidatePath(`/performances/${performanceId}/cast/bios`);
   return { saved: true };
 }

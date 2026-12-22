@@ -9,6 +9,7 @@ import Disclosure from '@/components/ui/Disclosure/disclosure';
 import { CreditBadges } from '@/components/performances/credit-badges/credit-badges';
 import { formatRole } from '@/lib/format';
 import styles from './cast-list.module.css';
+import { BioText } from '@/components/performances/bio-text/bio-text';
 
 interface CastListProps {
   performanceId: string;
@@ -88,7 +89,7 @@ function CastListItem({ member, credit }: CastListItemProps) {
         </div>
         {member.bio && (
           <Disclosure label="Bio">
-            <p className={styles.bio}>{member.bio}</p>
+            <BioText text={member.bio} className={styles.bio} />
           </Disclosure>
         )}
       </div>

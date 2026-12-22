@@ -613,6 +613,26 @@ describe('Cast Service - imports', () => {
     ]);
   });
 
+  it('should replace a bio, and remove it when the new one is null or blank', async () => {
+    await importMembers([
+      { nameAsBilled: 'Jane Doe', bio: 'Old Jane bio' },
+      { nameAsBilled: 'Sam Smith', bio: 'Old Sam bio' },
+      { nameAsBilled: 'Robert Roe', bio: 'Old Robert bio' },
+    ]);
+
+    const result = await importMembers([
+      { nameAsBilled: 'Jane Doe', bio: 'New Jane bio' },
+      { nameAsBilled: 'Sam Smith', bio: null },
+      { nameAsBilled: 'Robert Roe', bio: '  ' },
+    ]);
+
+    expect(result.castMembers.map(({ nameAsBilled, bio }) => [nameAsBilled, bio])).toEqual([
+      ['Jane Doe', 'New Jane bio'],
+      ['Sam Smith', null],
+      ['Robert Roe', null],
+    ]);
+  });
+
   describe('headshot sources', () => {
     const source = (pageUrl: string): HeadshotSource => ({
       version: 1,
