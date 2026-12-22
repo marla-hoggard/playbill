@@ -162,7 +162,32 @@
       margin-left: auto;
     }
 
-    .savedBio {
+    /* The text box beside its preview, or above it on a narrow screen */
+    .editor {
+      display: grid;
+      gap: 0.75rem;
+
+      @media (min-width: 768px) {
+        grid-template-columns: 1fr 1fr;
+        align-items: stretch;
+      }
+    }
+
+    .previewPane {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      padding: 0.5rem 0.75rem;
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--foreground) 4%, transparent);
+    }
+
+    .previewLabel {
+      font-size: 0.875rem;
+      font-weight: 500;
+    }
+
+    .bioText {
       margin: 0;
       line-height: 1.5;
       white-space: pre-line;

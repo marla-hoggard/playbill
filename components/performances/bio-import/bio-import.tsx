@@ -24,12 +24,15 @@ import { resizeImage } from '@/lib/resize-image';
 import { MAX_BIO_PHOTOS, ZFindBiosResult } from '@/types/ai';
 import type { PerformanceCastMember } from '@/types/performance';
 import {
-  type BioTarget,
-  findMembersWithoutBios,
-  getBioErrors,
-  matchBios,
-  NEW_MEMBER,
-  type ReviewBio,
+  applyReadBios,
+  type BioRow,
+  createBioRows,
+  getOtherErrors,
+  isChanged,
+  type OtherBio,
+  type OtherTarget,
+  restoreSaved,
+  retargetOther,
   toImportPayload,
 } from './review-bios';
 import styles from './bio-import.module.css';
@@ -40,7 +43,7 @@ interface BioImportProps {
   castMembers: PerformanceCastMember[];
 }
 
-type Status = 'idle' | 'adding' | 'reading' | 'review' | 'saving';
+type Status = 'idle' | 'adding' | 'reading' | 'saving';
 
 /** A photo of a bio page, kept in this browser to read and to check the bios against */
 interface PagePhoto {
@@ -54,22 +57,23 @@ const createKey = (prefix: string) => `${prefix}-${nextKey++}`;
 const countBios = (count: number) => `${count} ${count === 1 ? 'bio' : 'bios'}`;
 
 /**
- * Reads the bios on photos of a playbill's bio pages with AI, for the user to check and edit
- * before saving. Each bio goes to the cast member with that name, replacing any bio they have,
- * and nobody else is changed. Anyone who isn't in the cast, usually the creative team, is left
- * out unless the user adds them or gives their bio to a member whose name was misread.
- * The photos stay in this browser and aren't uploaded or saved.
+ * Edits every cast member's bio, each beside a preview of how it's shown, with italics. Photos of
+ * the bio pages can fill them in with AI: each bio read goes to the cast member with that name,
+ * replacing their bio once saved. Anyone who isn't in the cast, usually the creative team, is left
+ * out unless the user adds them or gives their bio to a member whose name was misread. Saving
+ * changes only the bios that were changed. The photos stay in this browser and aren't uploaded.
  */
 export default function BioImport({ performanceId, performanceName, castMembers }: BioImportProps) {
   const router = useRouter();
   const { toast } = useToast();
   const [photos, setPhotos] = useState<PagePhoto[]>([]);
-  const [bios, setBios] = useState<ReviewBio[]>([]);
+  const [rows, setRows] = useState(() => createBioRows(castMembers));
+  const [others, setOthers] = useState<OtherBio[]>([]);
   const [status, setStatus] = useState<Status>('idle');
-  /** How long the AI took, to show with the results */
-  const [seconds, setSeconds] = useState(0);
-  /** Which model read the bios, to show with the results */
-  const [readBy, setReadBy] = useState<{ model: string; isBackupModel: boolean } | null>(null);
+  /** How long the AI took and which model read the bios, to show with the results */
+  const [readBy, setReadBy] = useState<{ seconds: number; model: string; isBackupModel: boolean; count: number } | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
   const progress = useProgressSteps();
@@ -78,8 +82,22 @@ export default function BioImport({ performanceId, performanceName, castMembers 
   // asking the AI for bios nobody is waiting for.
   useEffect(() => () => request.current?.abort(), []);
 
-  const isBusy = status === 'adding' || status === 'reading' || status === 'saving';
-  useWarnBeforeLeaving(status === 'review' || status === 'saving' || status === 'reading');
+  // Next keeps this page's state when the user navigates away, and sends the saved cast again after
+  // a save, so start over from the saved bios whenever it does
+  const [prevCastMembers, setPrevCastMembers] = useState(castMembers);
+  if (castMembers !== prevCastMembers) {
+    setPrevCastMembers(castMembers);
+    setRows(createBioRows(castMembers));
+    setOthers([]);
+    setPhotos([]);
+    setReadBy(null);
+    setShowErrors(false);
+  }
+
+  const changedCount =
+    rows.filter(isChanged).length + others.filter(({ target }) => target.type === 'new').length;
+  const isBusy = status !== 'idle';
+  useWarnBeforeLeaving(changedCount > 0 || status === 'reading' || status === 'saving');
 
   if (!castMembers.length) {
     return (
@@ -110,7 +128,7 @@ export default function BioImport({ performanceId, performanceName, castMembers 
       console.error('Could not add the photo:', addError);
       setError(addError instanceof Error ? addError.message : 'Could not add this photo');
     } finally {
-      setStatus(bios.length ? 'review' : 'idle');
+      setStatus('idle');
     }
   };
 
@@ -118,7 +136,6 @@ export default function BioImport({ performanceId, performanceName, castMembers 
     setPhotos((current) => current.filter((photo) => photo.key !== key));
 
   const read = async () => {
-    const hadBios = bios.length > 0;
     const controller = new AbortController();
     request.current = controller;
     setError(null);
@@ -145,53 +162,61 @@ export default function BioImport({ performanceId, performanceName, castMembers 
       );
       if (controller.signal.aborted) return;
       if (!result.bios.length) throw new Error('No bios were found in these photos.');
-      setSeconds((Date.now() - started) / 1000);
-      setReadBy({ model: result.model, isBackupModel: result.isBackupModel });
-      setBios(matchBios(result.bios, castMembers, createKey('read')));
-      setStatus('review');
+      // Reading again replaces everything read before, including bios given to someone by hand
+      const applied = applyReadBios(rows, result.bios, createKey('read'));
+      setRows(applied.rows);
+      setOthers(applied.others);
+      setReadBy({
+        seconds: (Date.now() - started) / 1000,
+        model: result.model,
+        isBackupModel: result.isBackupModel,
+        count: result.bios.length,
+      });
     } catch (readError) {
       if (controller.signal.aborted) return;
       console.error('Could not read the bios:', readError);
       setError(readError instanceof Error ? readError.message : 'Something went wrong. Please try again.');
-      setStatus(hadBios ? 'review' : 'idle');
+    } finally {
+      if (!controller.signal.aborted) setStatus('idle');
     }
   };
 
-  const update = (key: string, changes: Partial<ReviewBio>) =>
-    setBios((current) => current.map((bio) => (bio.key === key ? { ...bio, ...changes } : bio)));
+  const updateRow = (memberId: string, update: (row: BioRow) => BioRow) =>
+    setRows((current) => current.map((row) => (row.memberId === memberId ? update(row) : row)));
 
-  const errors = getBioErrors(bios, castMembers);
-  const toSave = bios.filter(({ target }) => target !== null);
+  const retarget = (key: string, target: OtherTarget) => {
+    const next = retargetOther(rows, others, key, target);
+    setRows(next.rows);
+    setOthers(next.others);
+  };
+
+  const otherErrors = getOtherErrors(others, rows);
 
   const save = async () => {
     setShowErrors(true);
-    if (Object.keys(errors).length) {
+    if (Object.keys(otherErrors).length) {
       setError('Please fix the highlighted bios');
-      return;
-    }
-    if (!toSave.length) {
-      setError('There are no bios to save');
       return;
     }
     setError(null);
     setStatus('saving');
+    progress.start({ text: 'Saving…' });
     try {
-      const result = await importBios(toImportPayload(performanceId, bios, castMembers));
+      const result = await importBios(toImportPayload(performanceId, rows, others));
       if (!result.saved) throw new Error(result.message);
-      toast({ type: 'success', title: `Saved ${countBios(toSave.length)}` });
-      router.push(`/performances/${performanceId}`);
+      toast({ type: 'success', title: `Saved ${countBios(changedCount)}` });
+      // The page starts over from the saved bios, so more can be edited or read
+      router.refresh();
     } catch (saveError) {
       console.error('Could not save bios:', saveError);
       setError(saveError instanceof Error ? saveError.message : 'Could not save the bios');
-      setStatus('review');
+    } finally {
+      setStatus('idle');
     }
   };
 
-  const matched = bios.filter(({ matchedId }) => matchedId !== null);
-  const others = bios.filter(({ matchedId }) => matchedId === null);
-  const withoutBios = findMembersWithoutBios(bios, castMembers);
   const membersById = new Map(castMembers.map((member) => [member.id, member]));
-  const hasRead = status === 'review' || status === 'saving';
+  const missing = readBy ? rows.filter(({ read }) => !read) : [];
 
   return (
     <div className={styles.bioImport}>
@@ -200,9 +225,9 @@ export default function BioImport({ performanceId, performanceName, castMembers 
       <section className={styles.section}>
         <h2 className={styles.heading}>Import from photos</h2>
         <p className={styles.intro}>
-          Take or choose a photo of each bio page, in page order, including any inserts. The AI reads
-          each bio, then you can check and edit them before saving. Saving replaces the bios of
-          the people on these pages, and leaves everyone else as they are.
+          Take or choose a photo of each bio page, in page order, including any inserts. The AI fills
+          in the bios below for you to check. Saving replaces the bios of the people on these pages,
+          and leaves everyone else as they are.
         </p>
         {photos.length > 0 && (
           // Focusable, so it can be scrolled with the keyboard
@@ -229,7 +254,7 @@ export default function BioImport({ performanceId, performanceName, castMembers 
           {photos.length < MAX_BIO_PHOTOS && (
             <PhotoButtons
               label={photos.length ? 'Add the next page' : 'Choose photo'}
-              variant={photos.length ? 'secondary' : 'primary'}
+              variant="secondary"
               disabled={isBusy}
               loading={status === 'adding'}
               onPick={addPhoto}
@@ -239,14 +264,13 @@ export default function BioImport({ performanceId, performanceName, castMembers 
             <Button
               type="button"
               size="sm"
-              variant={hasRead ? 'secondary' : 'primary'}
+              variant={readBy ? 'secondary' : 'primary'}
               disabled={isBusy}
               onClick={read}
             >
-              {/* The progress itself rather than a spinner, since reading takes a while */}
               {status === 'reading'
                 ? 'Reading the bios…'
-                : hasRead
+                : readBy
                   ? 'Read the pages again'
                   : photos.length === 1
                     ? 'Read the bios'
@@ -257,87 +281,87 @@ export default function BioImport({ performanceId, performanceName, castMembers 
         {/* A <div> because the steps are a list */}
         <div className={styles.status} role="status" aria-atomic={false}>
           {status === 'reading' && <ProgressSteps steps={progress.steps} />}
-          {hasRead &&
-            `Read ${countBios(bios.length)} in ${seconds.toFixed(1)}s by ${readBy?.model ?? 'the AI'}${readBy?.isBackupModel ? ', the backup model' : ', the main model'}. Check them against the photos, then save.`}
+          {status !== 'reading' &&
+            readBy &&
+            `Read ${countBios(readBy.count)} in ${readBy.seconds.toFixed(1)}s by ${readBy.model}, the ${readBy.isBackupModel ? 'backup' : 'main'} model. Check them below against the photos, then save.`}
         </div>
-        {hasRead && readBy?.isBackupModel && (
+        {readBy?.isBackupModel && status !== 'reading' && (
           <p className={styles.notice}>
             The main model was unavailable, so the backup model, {readBy.model}, read these pages.
             It reads bios less accurately, especially italics, so check each one closely, or read
             the pages again later to try the main model.
           </p>
         )}
-        {error && (
-          <p className={styles.error} role="alert">
-            {error}
-          </p>
-        )}
       </section>
 
-      {hasRead && (
-        <>
-          <section className={styles.section}>
-            <h2 className={styles.heading}>Cast bios ({matched.length})</h2>
-            <p className={styles.hint}>
-              Words between asterisks, as in *Wicked*, are shown in italics.
-            </p>
-            <ul className={styles.bios}>
-              {matched.map((bio) => (
-                <MatchedBio
-                  key={bio.key}
-                  bio={bio}
-                  member={bio.matchedId ? membersById.get(bio.matchedId) : undefined}
-                  error={showErrors ? errors[bio.key] : undefined}
-                  disabled={isBusy}
-                  onChange={(changes) => update(bio.key, changes)}
-                />
-              ))}
-            </ul>
-            {withoutBios.length > 0 && (
-              <p className={styles.hint}>
-                No bio read for {withoutBios.map(({ nameAsBilled }) => nameAsBilled).join(', ')}.
-                Their bios stay as they are.
-              </p>
-            )}
-          </section>
-
-          {others.length > 0 && (
-            <section className={styles.section}>
-              <h2 className={styles.heading}>Not in the cast ({others.length})</h2>
-              <p className={styles.intro}>
-                These names don’t match anyone in the cast. They’re usually the creative team, and
-                are left out. If one is a cast member whose name was read differently, choose them,
-                or add someone who belongs in the cast.
-              </p>
-              <ul className={styles.bios}>
-                {others.map((bio) => (
-                  <OtherBio
-                    key={bio.key}
-                    bio={bio}
-                    castMembers={castMembers}
-                    error={showErrors ? errors[bio.key] : undefined}
-                    onChange={(changes) => update(bio.key, changes)}
-                  />
-                ))}
-              </ul>
-            </section>
-          )}
-
-          <div className={styles.formActions}>
-            <Button
-              type="button"
-              variant="secondary"
+      <section className={styles.section}>
+        <h2 className={styles.heading}>Cast bios</h2>
+        <p className={styles.hint}>
+          Words between asterisks, as in *Wicked*, are shown in italics. Saving a bio with no text
+          removes it.
+        </p>
+        {missing.length > 0 && (
+          <p className={styles.hint}>
+            No bio read for {missing.map(({ nameAsBilled }) => nameAsBilled).join(', ')}.
+          </p>
+        )}
+        <ul className={styles.bios}>
+          {rows.map((row) => (
+            <BioEditor
+              key={row.memberId}
+              row={row}
               disabled={isBusy}
-              onClick={() => router.push(`/performances/${performanceId}`)}
-            >
-              Cancel
-            </Button>
-            <Button type="button" disabled={isBusy || !toSave.length} onClick={save}>
-              {status === 'saving' ? 'Saving…' : `Save ${countBios(toSave.length)}`}
-            </Button>
-          </div>
-        </>
+              onChange={(text) => updateRow(row.memberId, (current) => ({ ...current, text }))}
+              onRestore={() => updateRow(row.memberId, restoreSaved)}
+            />
+          ))}
+        </ul>
+      </section>
+
+      {others.length > 0 && (
+        <section className={styles.section}>
+          <h2 className={styles.heading}>Not in the cast ({others.length})</h2>
+          <p className={styles.intro}>
+            These names don’t match anyone in the cast. They’re usually the creative team, and are
+            left out. If one is a cast member whose name was read differently, choose them, or add
+            someone who belongs in the cast.
+          </p>
+          <ul className={styles.bios}>
+            {others.map((other) => (
+              <OtherBioEditor
+                key={other.key}
+                other={other}
+                castMembers={castMembers}
+                givenTo={other.target.type === 'member' ? membersById.get(other.target.memberId) : undefined}
+                error={showErrors ? otherErrors[other.key] : undefined}
+                onRetarget={(target) => retarget(other.key, target)}
+                onChange={(bio) =>
+                  setOthers((current) => current.map((item) => (item.key === other.key ? { ...item, bio } : item)))
+                }
+              />
+            ))}
+          </ul>
+        </section>
       )}
+
+      {error && (
+        <p className={styles.error} role="alert">
+          {error}
+        </p>
+      )}
+      <div className={styles.formActions}>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={isBusy}
+          onClick={() => router.push(`/performances/${performanceId}`)}
+        >
+          {changedCount ? 'Cancel' : 'Done'}
+        </Button>
+        <Button type="button" disabled={isBusy || !changedCount} onClick={save}>
+          {status === 'saving' ? 'Saving…' : changedCount ? `Save ${countBios(changedCount)}` : 'No changes'}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -357,99 +381,100 @@ function Header({ performanceId, performanceName }: { performanceId: string; per
   );
 }
 
-interface MatchedBioProps {
-  bio: ReviewBio;
-  member: PerformanceCastMember | undefined;
-  error?: string;
+interface BioEditorProps {
+  row: BioRow;
   disabled: boolean;
-  onChange: (changes: Partial<ReviewBio>) => void;
+  onChange: (text: string) => void;
+  onRestore: () => void;
 }
 
-/** A bio for someone in the cast, saved unless the user leaves it out */
-function MatchedBio({ bio, member, error, disabled, onChange }: MatchedBioProps) {
-  const name = member?.nameAsBilled ?? bio.name;
-  const isLeftOut = bio.target === null;
+/** One cast member's bio, beside a preview of how it's shown */
+function BioEditor({ row, disabled, onChange, onRestore }: BioEditorProps) {
+  const { memberId, nameAsBilled, saved, text, read } = row;
+  const changed = isChanged(row);
+  const removes = changed && !!saved.trim() && !text.trim();
+
+  return (
+    <li className={styles.bio}>
+      <div className={styles.bioHeader}>
+        <span className={styles.name}>{nameAsBilled}</span>
+        {read?.role && <span className={styles.role}>{read.role}</span>}
+        {read && read.name !== nameAsBilled && <span className={styles.role}>Read as “{read.name}”</span>}
+        {read && <Badge>From the photo</Badge>}
+        {changed && (
+          <Badge variant="warning">
+            {removes ? 'Removes saved bio' : saved.trim() ? 'Replaces saved bio' : 'New bio'}
+          </Badge>
+        )}
+        {(read || changed) && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={styles.toggle}
+            disabled={disabled}
+            onClick={onRestore}
+          >
+            {saved.trim() ? 'Keep saved bio' : 'Leave out'}
+          </Button>
+        )}
+      </div>
+      <div className={styles.editor}>
+        <Textarea
+          id={`${memberId}-bio`}
+          name={`${memberId}-bio`}
+          label={`Bio for ${nameAsBilled}`}
+          value={text}
+          onChange={onChange}
+          rows={6}
+        />
+        {/* Hidden from screen readers, which read the same text in the box */}
+        <div className={styles.previewPane} aria-hidden>
+          <span className={styles.previewLabel}>Preview</span>
+          {text.trim() ? (
+            <BioText text={text.trim()} className={styles.bioText} />
+          ) : (
+            <p className={styles.hint}>{removes ? 'This bio will be removed.' : 'No bio.'}</p>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+interface OtherBioEditorProps {
+  other: OtherBio;
+  castMembers: PerformanceCastMember[];
+  /** The member this bio was given to, whose row above holds it now */
+  givenTo: PerformanceCastMember | undefined;
+  error?: string;
+  onRetarget: (target: OtherTarget) => void;
+  onChange: (bio: string) => void;
+}
+
+/** A bio for someone who isn't in the cast, left out unless the user places it */
+function OtherBioEditor({ other, castMembers, givenTo, error, onRetarget, onChange }: OtherBioEditorProps) {
+  const { key, name, role, bio, target } = other;
+  const value = target.type === 'member' ? target.memberId : target.type;
 
   return (
     <li className={styles.bio}>
       <div className={styles.bioHeader}>
         <span className={styles.name}>{name}</span>
-        {bio.role && <span className={styles.role}>{bio.role}</span>}
-        {bio.name !== name && <span className={styles.role}>Read as “{bio.name}”</span>}
-        {member?.bio && !isLeftOut && (
-          <Badge variant="warning">{bio.bio.trim() ? 'Replaces saved bio' : 'Removes saved bio'}</Badge>
-        )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={styles.toggle}
-          disabled={disabled}
-          aria-label={isLeftOut ? `Save the bio for ${name}` : `Leave out the bio for ${name}`}
-          onClick={() => onChange({ target: isLeftOut ? bio.matchedId : null })}
-        >
-          {isLeftOut ? 'Save it after all' : 'Leave out'}
-        </Button>
-      </div>
-      {isLeftOut ? (
-        <p className={styles.hint}>Left out. {name}’s bio stays as it is.</p>
-      ) : (
-        <>
-          <Textarea
-            id={`${bio.key}-bio`}
-            name={`${bio.key}-bio`}
-            label={`Bio for ${name}`}
-            value={bio.bio}
-            onChange={(text) => onChange({ bio: text })}
-            error={error}
-            rows={5}
-          />
-          {!bio.bio.trim() && (
-            <p className={styles.hint}>
-              {member?.bio
-                ? `Saving with no text removes ${name}’s saved bio.`
-                : `${name} will have no bio.`}
-            </p>
-          )}
-          {member?.bio && (
-            <Disclosure label="Saved bio">
-              <BioText text={member.bio} className={styles.savedBio} />
-            </Disclosure>
-          )}
-        </>
-      )}
-    </li>
-  );
-}
-
-interface OtherBioProps {
-  bio: ReviewBio;
-  castMembers: PerformanceCastMember[];
-  error?: string;
-  onChange: (changes: Partial<ReviewBio>) => void;
-}
-
-/** A bio for someone who isn't in the cast, left out unless the user places it */
-function OtherBio({ bio, castMembers, error, onChange }: OtherBioProps) {
-  const member = castMembers.find(({ id }) => id === bio.target);
-
-  return (
-    <li className={styles.bio}>
-      <div className={styles.bioHeader}>
-        <span className={styles.name}>{bio.name}</span>
-        {bio.role && <span className={styles.role}>{bio.role}</span>}
-        {member?.bio && <Badge variant="warning">Replaces saved bio</Badge>}
+        {role && <span className={styles.role}>{role}</span>}
       </div>
       <SelectMenu
-        id={`${bio.key}-target`}
-        name={`${bio.key}-target`}
+        id={`${key}-target`}
+        name={`${key}-target`}
         label="Save this bio"
         inline
-        value={bio.target ?? ''}
-        onChange={(value) => onChange({ target: toTarget(value) })}
+        value={value}
+        onChange={(chosen) =>
+          onRetarget(chosen === 'none' || chosen === 'new' ? { type: chosen } : { type: 'member', memberId: chosen })
+        }
       >
-        <option value="">No, leave it out</option>
-        <option value={NEW_MEMBER}>Add {bio.name} to the cast</option>
+        <option value="none">No, leave it out</option>
+        <option value="new">Add {name} to the cast</option>
         <optgroup label="For a cast member">
           {castMembers.map(({ id, nameAsBilled }) => (
             <option key={id} value={id}>
@@ -458,27 +483,36 @@ function OtherBio({ bio, castMembers, error, onChange }: OtherBioProps) {
           ))}
         </optgroup>
       </SelectMenu>
-      {bio.target === null ? (
+      {target.type === 'none' && (
         <Disclosure label="Bio">
-          <BioText text={bio.bio} className={styles.savedBio} />
+          <BioText text={bio} className={styles.bioText} />
         </Disclosure>
-      ) : (
-        <Textarea
-          id={`${bio.key}-bio`}
-          name={`${bio.key}-bio`}
-          label={member ? `Bio for ${member.nameAsBilled}` : `Bio for ${bio.name}`}
-          value={bio.bio}
-          onChange={(text) => onChange({ bio: text })}
-          error={error}
-          rows={5}
-        />
+      )}
+      {target.type === 'member' && (
+        <p className={styles.hint}>
+          {givenTo ? `Now in ${givenTo.nameAsBilled}’s bio above.` : 'Now in a cast member’s bio above.'}
+        </p>
+      )}
+      {target.type === 'new' && (
+        <div className={styles.editor}>
+          <Textarea
+            id={`${key}-bio`}
+            name={`${key}-bio`}
+            label={`Bio for ${name}`}
+            value={bio}
+            onChange={onChange}
+            error={error}
+            rows={6}
+          />
+          <div className={styles.previewPane} aria-hidden>
+            <span className={styles.previewLabel}>Preview</span>
+            <BioText text={bio.trim()} className={styles.bioText} />
+          </div>
+        </div>
       )}
     </li>
   );
 }
-
-/** The select's value, where an empty one leaves the bio out */
-const toTarget = (value: string): BioTarget => value || null;
 
 function PhotoPreview({ file, alt }: { file: File; alt: string }) {
   // Sets `src` here rather than in JSX so each object URL is revoked along with its <img>

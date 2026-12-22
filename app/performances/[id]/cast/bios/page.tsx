@@ -34,8 +34,6 @@ async function ImportBiosDetail({ params }: { params: Promise<{ id: string }> })
 
   return (
     <BioImport
-      // Starts over from the saved cast whenever the server sends it again
-      key={performance.castMembers.map(({ id: memberId, bio }) => `${memberId}:${bio?.length ?? 0}`).join()}
       performanceId={performance.id}
       performanceName={performance.name}
       castMembers={performance.castMembers}
