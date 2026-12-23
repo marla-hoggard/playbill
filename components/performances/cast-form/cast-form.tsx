@@ -339,6 +339,16 @@ export function CastForm({
               ? 'Import headshots'
               : 'Import or adjust headshots'}
           </ButtonLink>
+          {/* Bios are edited for the saved cast, and read ones matched to it by name */}
+          {castMembers.length > 0 && (
+            <ButtonLink
+              href={`/performances/${performanceId}/cast/bios`}
+              variant="secondary"
+              onNavigate={confirmLeaving}
+            >
+              Import or edit bios
+            </ButtonLink>
+          )}
         </div>
         {members.length > 0 && (
           <ul className={styles.rows}>

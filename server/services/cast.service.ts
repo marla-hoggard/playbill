@@ -177,7 +177,8 @@ function createCastService(db: Db) {
               headshotUrl,
               headshotSource: headshotSource ?? null,
             }),
-            ...(bio && { bio }),
+            // Blank is saved as no bio, never as an empty one
+            ...(bio !== undefined && { bio: bio || null }),
           });
         });
         await writeMembers(

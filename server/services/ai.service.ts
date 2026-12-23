@@ -3,7 +3,7 @@ import {
   ApiError,
   type GenerateContentParameters,
   GoogleGenAI,
-  type PartMediaResolutionLevel,
+  PartMediaResolutionLevel,
   ThinkingLevel,
 } from '@google/genai';
 import { z } from 'zod';
@@ -20,6 +20,7 @@ import {
 } from '@/server/services/ai-log';
 import type {
   AiImageType,
+  FindBiosResult,
   FindCastListResult,
   FindHeadshotsResult,
   FoundHeadshot,
@@ -43,14 +44,44 @@ const TASK_MODELS = {
   headshots: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
   /** Both read real cast lists almost perfectly. See `pnpm ai:eval:cast`. */
   castList: ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'],
+  /**
+   * Strongly prefers 3.1, since 3.5 got far fewer bios exactly right and lost
+   * more italics, at twice the time. So 3.5 is only a last resort (`FIRST_MODEL_PREFERRED`),
+   * and the user is told when it answered. See `pnpm ai:eval:bios`.
+   */
+  bios: ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type AiTask = keyof typeof TASK_MODELS;
+
+/**
+ * Tasks whose first model reads far better than the others, so it's tried again while it's only
+ * overloaded, and the others are a last resort: tried in the last round, or as soon as the first
+ * is at its usage limit or fails in some other way. See `generateForTask`.
+ */
+const FIRST_MODEL_PREFERRED: ReadonlySet<AiTask> = new Set(['bios']);
+
+/**
+ * For a task that prefers its first model, the time each try of that model leaves for the others,
+ * so a slow first model can't use up the whole request. The backup read bio pages in 14-19s.
+ */
+const BACKUP_RESERVE_MS = 30_000;
+
+/** Whether `model` is one of a task's backup models rather than its first, or one chosen for it */
+function isBackupModel(
+  task: AiTask,
+  model: string,
+  chosen: string | undefined,
+): boolean {
+  return !chosen && model !== TASK_MODELS[task][0];
+}
 
 export const HEADSHOTS_MODEL = TASK_MODELS.headshots[0];
 export const HEADSHOTS_FALLBACK_MODEL = TASK_MODELS.headshots[1];
 export const CAST_LIST_MODEL = TASK_MODELS.castList[0];
 export const CAST_LIST_FALLBACK_MODEL = TASK_MODELS.castList[1];
+export const BIOS_MODEL = TASK_MODELS.bios[0];
+export const BIOS_FALLBACK_MODEL = TASK_MODELS.bios[1];
 
 /**
  * Places corners well even where there's no printed edge to snap to, but the free tier allows only
@@ -286,6 +317,159 @@ function getCastListPrompt(knownNames: string[]): string {
 These people are already in the cast. When a printed name is one of them, use this exact spelling: ${knownNames.join('; ')}`;
 }
 
+const BIOS_RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    bios: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          firstName: { type: 'string' },
+          role: { type: 'string' },
+          bio: { type: 'string' },
+        },
+        required: ['name', 'firstName', 'role', 'bio'],
+      },
+    },
+  },
+  required: ['bios'],
+};
+
+const ZBiosResponse = z.object({
+  bios: z.array(
+    z.object({
+      name: z.string(),
+      firstName: z.string(),
+      role: z.string(),
+      bio: z.string(),
+    }),
+  ),
+});
+
+/**
+ * Tuned on real playbills, so check any change to the wording with `pnpm ai:eval:bios`.
+ *
+ * The AI copies each bio whole, header included, and `completeBioOpening` takes the header off,
+ * beginning with the first name where the text carries on from it. Asked to do that themselves,
+ * models added the name before text that stands on its own, as in "Jane is a Broadway: *Wicked*",
+ * and asked to start right after the header, they sometimes left out its first words, as in
+ * "a Cuban pianist" for "IRVING ADAY O'CONNOR (Piano) is a Cuban pianist".
+ *
+ * It returns everyone's bio, rather than only the cast's, so that the app, not the AI, decides who
+ * is in the cast, and a bio left out by mistake is still there for the user to add.
+ */
+const BIOS_PROMPT = `These are photos of the bio pages from a theater playbill, in page order. Transcribe every bio on them, in reading order, including bios of people who aren't performers, such as the writers and director.
+
+Read the photos in the order given. Where a page has several columns, read each column top to bottom, left column first.
+
+Each bio begins with a header: the person's name, often in capitals or bold, usually followed by their roles in parentheses or italics. The bio's text follows right after the header.
+
+Bios print the titles of shows and other works in italics, and the italics must be kept: wrap every italic stretch in the text in asterisks, as in "Broadway: *Wicked*, *Hamilton*." Check each line of each bio for slanted letters.
+
+For each bio, return:
+- name: the person's name. Write names with normal capitalization, even when the page prints them in capitals: "MARÍA RODRÍGUEZ" is "María Rodríguez", and "MADELINE ASHTON" is "Madeline Ashton". Keep accents, nicknames and punctuation exactly as printed.
+- firstName: the name the bio itself calls them by: usually their first name, or the nickname if one is printed in quotes, as in "Tiki" for "TAKIA “TIKI” HOPSON".
+- role: the roles printed in the header, as printed, without the wrapping parentheses. Leave it empty if the header has no role.
+- bio: the whole bio transcribed exactly as printed, starting with its header, as in "CLAIRE KWON (Claire) is a proud Korean-American" or "STEVEN HUYNH (Oliver). Broadway (OBC): *Maybe Happy Ending*".
+
+Rules for the bio text:
+- Transcribe each bio exactly as written, from its header to its last word. Do not add anything that isn't printed, summarize, paraphrase, truncate, attempt to complete, fix, or otherwise modify the text content. Keep every word, in the printed order.
+- If the top of a column or page does not begin with a name, it is a continuation of the previous bio. Combine it with the end of the bio from the previous column or page into a single, continuous bio, with correct spacing between the parts.
+- If a word is broken across two lines, columns or pages, and that word break is indicated by a hyphen that would not otherwise be part of the word, remove the hyphen and line break to make it a normal, individual word. Keep hyphens that are part of the word, as in "Korean-American".
+- If a bio contains multiple paragraphs, separate the paragraphs with a line break.
+- Decide what is italic only by the slanted letters on the page, never by whether the words look like a title: a show title printed upright stays plain, and a company, venue or anything else printed in italics gets asterisks. Wrap the whole italic stretch, such as an entire title, even when it contains a comma, and keep upright punctuation outside the asterisks: "Appeared in *Phantom of the Opera*, *Hamilton*, and *Hello, Dolly!*." When only part of a phrase is italic, wrap only that part, as in "Sting's *The Last Ship*". Never swap quotation marks for italics, or italics for quotation marks: titles printed in quotation marks, often TV shows, keep their quotation marks and get no asterisks.
+- Keep quotation marks, apostrophes and dashes as printed. Do not convert special characters to unicode.`;
+
+/** High took twice as long without reading any better */
+export const BIOS_THINKING_LEVEL = ThinkingLevel.MEDIUM;
+
+/**
+ * Bio pages are dense, small print. At the usual detail, models sometimes left out every italic on
+ * a page and misread more words.
+ */
+export const BIOS_MEDIA_RESOLUTION =
+  PartMediaResolutionLevel.MEDIA_RESOLUTION_ULTRA_HIGH;
+
+function getBiosPrompt(knownNames: string[]): string {
+  if (!knownNames.length) return BIOS_PROMPT;
+  // Separated by semicolons, since a name can have a comma, as in "Al Carter, Jr."
+  return `${BIOS_PROMPT}
+
+These people are already in the cast: ${knownNames.join('; ')}. When a printed name is one of them, use this exact spelling. Still include everyone else's bio, with their name as printed.`;
+}
+
+/** Letters and numbers only, without accents or case, to find a name however it's printed */
+const looseLetters = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/[^\p{L}\p{N}]/gu, '')
+    .toLowerCase();
+
+/**
+ * Takes the header off a bio copied whole: the name, however it's capitalized, then the roles and
+ * pronouns in parentheses, or the role in italics. Text that doesn't start with the name is kept.
+ */
+export function removeBioHeader(
+  text: string,
+  name: string,
+  role: string,
+): string {
+  const target = looseLetters(name);
+  if (!target) return text;
+  // The shortest start of the text with the name's letters, ending at the end of a word
+  let end = -1;
+  for (const match of text.matchAll(/[\p{L}\p{N}’'”"]+/gu)) {
+    const prefix = looseLetters(text.slice(0, match.index + match[0].length));
+    if (prefix === target) {
+      end = match.index + match[0].length;
+      break;
+    }
+    if (!target.startsWith(prefix)) break;
+  }
+  if (end < 0) return text;
+  // The period of a suffix such as "Jr." that the name was written without
+  let rest = text.slice(end).replace(/^\.(?=\s*\()/, '');
+  // Any number of groups, such as "(she/her) (Ensemble, Assistant Dance Captain)"
+  rest = rest.replace(/^(?:\s*\([^)]*\))+/u, '');
+  if (role) {
+    const italicRole = `*${role}*`;
+    const trimmed = rest.trimStart();
+    if (trimmed.startsWith(italicRole)) rest = trimmed.slice(italicRole.length);
+  }
+  return rest;
+}
+
+/**
+ * Begins a bio the way it reads under its header, once the header is taken off. Where the printed text carries on the header's
+ * sentence, as in "CLAIRE KWON (Claire) is a proud", it starts with the person's first name:
+ * "Claire is a proud". Text that stands on its own, as in "STEVEN HUYNH (Oliver). Broadway: …",
+ * is kept as it is, without the punctuation that ended the header: "Broadway: …".
+ */
+export function completeBioOpening(text: string, firstName: string): string {
+  const bio = text
+    .trim()
+    .replace(/^[.:;]+\s*/, '')
+    .trim();
+  const name = firstName.trim();
+  if (!name) return bio;
+  // ", a native of Nashville, is…" follows the name directly, without a space
+  if (bio.startsWith(',')) return `${name}${bio}`;
+  // Continues mid-sentence: "is thrilled…", "has been…", "recently graduated…"
+  if (/^\p{Ll}/u.test(bio)) return `${name} ${bio}`;
+  return bio;
+}
+
+/** One line per paragraph, with single spaces, as the bio's text is shown and saved */
+function tidyBioText(text: string): string {
+  return text
+    .split(/\n+/)
+    .map((paragraph) => paragraph.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
 const toFraction = (n: number) => Math.min(Math.max(n / GRID_SCALE, 0), 1);
 
 /**
@@ -355,6 +539,36 @@ export function parseCastListResponse(
       .map(({ role, name }) => ({ role: tidy(role), name: tidy(name) }))
       .filter(({ name }) => name),
     skipped: skipped.map((section) => section.trim()).filter(Boolean),
+  };
+}
+
+/**
+ * Reads the AI's reply to the bios prompt, beginning each bio with the person's first name where
+ * its text carries on from the header. Drops any bio without a name or text.
+ */
+export function parseBiosResponse(
+  text: string | undefined,
+): Pick<FindBiosResult, 'bios'> {
+  const { bios } = parseResponse(text, ZBiosResponse);
+  // See `parseCastListResponse` for why NFC
+  const tidy = (value: string) => tidyName(value.normalize('NFC'));
+  return {
+    bios: bios.flatMap(({ name, firstName, role, bio }) => {
+      const tidiedName = tidy(name);
+      // Without the parentheses around it, if they were left on
+      const tidiedRole = tidy(role)
+        .replace(/^\((.*)\)$/, '$1')
+        .trim();
+      const fullBio = tidyBioText(
+        completeBioOpening(
+          removeBioHeader(bio.normalize('NFC'), tidiedName, tidiedRole),
+          // The first word of the name if the AI gave none
+          tidy(firstName) || (tidiedName.split(' ')[0] ?? ''),
+        ),
+      );
+      if (!tidiedName || !fullBio) return [];
+      return [{ name: tidiedName, role: tidiedRole, bio: fullBio }];
+    }),
   };
 }
 
@@ -435,7 +649,7 @@ function createAiService(config: AiConfig) {
   }
 
   async function generateJson({
-    image,
+    images,
     prompt,
     schema,
     model,
@@ -444,7 +658,8 @@ function createAiService(config: AiConfig) {
     timeoutMs,
     signal,
   }: {
-    image: AiImage;
+    /** In the order the prompt describes them, such as page order */
+    images: AiImage[];
     prompt: string;
     schema: object;
     model: string;
@@ -462,7 +677,7 @@ function createAiService(config: AiConfig) {
           {
             role: 'user',
             parts: [
-              {
+              ...images.map((image) => ({
                 inlineData: {
                   data: Buffer.from(image.data).toString('base64'),
                   mimeType: image.mimeType,
@@ -470,7 +685,7 @@ function createAiService(config: AiConfig) {
                 ...(mediaResolution && {
                   mediaResolution: { level: mediaResolution },
                 }),
-              },
+              })),
               { text: prompt },
             ],
           },
@@ -540,15 +755,22 @@ function createAiService(config: AiConfig) {
     /** How each model last failed */
     const errors = new Map<string, AiUnavailableError>();
     let models: readonly string[] = TASK_MODELS[task];
+    const [first] = models;
+    const prefersFirst = FIRST_MODEL_PREFERRED.has(task);
+    const delays = [0, ...(config.retryDelaysMs ?? RETRY_DELAYS_MS)];
 
-    for (const delay of [0, ...(config.retryDelaysMs ?? RETRY_DELAYS_MS)]) {
+    for (const [round, delay] of delays.entries()) {
+      const isLastRound = round === delays.length - 1;
+      // Whether the backups wait for a later round, while the first model may answer in a moment
+      const holdsBackOthers =
+        prefersFirst && !isLastRound && models.includes(first);
       if (deadline - Date.now() < delay + MIN_TRY_MS) {
         log.warn('Too little time left to try again');
         break;
       }
       if (delay) {
         log.info(
-          `Waiting ${delay / 1000}s, then trying ${models.join(' and ')} again`,
+          `Waiting ${delay / 1000}s, then trying ${holdsBackOthers ? first : models.join(' and ')} again`,
         );
         await sleep(delay, undefined, { signal });
       }
@@ -556,33 +778,51 @@ function createAiService(config: AiConfig) {
       for (const [i, model] of models.entries()) {
         const timeLeft = deadline - Date.now();
         if (timeLeft < MIN_TRY_MS) break;
+        const leavesTimeForOthers =
+          prefersFirst && model === first && models.length > 1;
+        const timeoutMs = Math.min(
+          FAST_REQUEST_TIMEOUT_MS,
+          leavesTimeForOthers ? timeLeft - BACKUP_RESERVE_MS : timeLeft,
+        );
+        if (timeoutMs < MIN_TRY_MS) {
+          log.info(
+            `Too little time left to try ${model} and still try the others`,
+          );
+          continue;
+        }
         if (i > 0) log.info(`Switching to ${model}`);
         try {
-          return await tryModel(
-            model,
-            Math.min(FAST_REQUEST_TIMEOUT_MS, timeLeft),
-          );
+          return await tryModel(model, timeoutMs);
         } catch (error) {
           if (!(error instanceof AiUnavailableError)) throw error;
           errors.set(model, error);
+          // Only busy, so it's tried again before the backups. A limit or other failure won't pass.
+          if (
+            holdsBackOthers &&
+            model === first &&
+            error.reason === 'overloaded'
+          )
+            break;
         }
       }
 
-      models = models.filter(
-        (model) => errors.get(model)?.reason === 'overloaded',
-      );
+      // Kept: the overloaded ones, and any held back without being tried
+      models = models.filter((model) => {
+        const error = errors.get(model);
+        return !error || error.reason === 'overloaded';
+      });
       if (!models.length) throw getSoonestFixed([...errors.values()]);
     }
     throw new AiUnavailableError('overloaded');
   }
 
   /**
-   * Gets an answer about a photo for a task and reads it with `parse`, logging the request from
-   * start to finish. `describe` sums up the result in the logs, without any names.
+   * Gets an answer about one or more photos for a task and reads it with `parse`, logging the
+   * request from start to finish. `describe` sums up the result in the logs, without any names.
    */
   async function runTask<T extends object>(
     task: AiTask,
-    image: AiImage,
+    images: AiImage[],
     options: { knownNames?: string[]; model?: string; signal?: AbortSignal },
     {
       request,
@@ -597,8 +837,15 @@ function createAiService(config: AiConfig) {
     const log = createAiLog(task, config.logger ?? console);
     const started = Date.now();
     // Logged up front as well as at the end, so a request the platform cuts off still leaves a trace
+    const kilobytes = Math.round(
+      images.reduce((total, { data }) => total + data.byteLength, 0) / 1024,
+    );
+    const photos =
+      images.length === 1
+        ? `a ${kilobytes} KB photo`
+        : `${images.length} photos (${kilobytes} KB in all)`;
     log.info(
-      `Started with a ${Math.round(image.data.byteLength / 1024)} KB photo and ${formatCount(options.knownNames?.length ?? 0, 'known name')}`,
+      `Started with ${photos} and ${formatCount(options.knownNames?.length ?? 0, 'known name')}`,
     );
     try {
       const { text, model } = await generateForTask(
@@ -645,10 +892,10 @@ function createAiService(config: AiConfig) {
         signal?: AbortSignal;
       } = {},
     ): Promise<FindHeadshotsResult> {
-      return runTask('headshots', image, options, {
+      return runTask('headshots', [image], options, {
         request: (model, timeoutMs) =>
           generateJson({
-            image,
+            images: [image],
             prompt: getHeadshotsPrompt(options.knownNames ?? [], {
               borderHint: options.borderHint,
             }),
@@ -677,10 +924,10 @@ function createAiService(config: AiConfig) {
         signal?: AbortSignal;
       } = {},
     ): Promise<FindCastListResult> {
-      return runTask('castList', image, options, {
+      return runTask('castList', [image], options, {
         request: (model, timeoutMs) =>
           generateJson({
-            image,
+            images: [image],
             prompt: getCastListPrompt(options.knownNames ?? []),
             schema: CAST_LIST_RESPONSE_SCHEMA,
             model,
@@ -693,6 +940,49 @@ function createAiService(config: AiConfig) {
         describe: ({ roles, skipped }) =>
           `${formatCount(roles.length, 'role')} and ${formatCount(skipped.length, 'skipped section')}`,
       });
+    },
+
+    /**
+     * Reads every bio on photos of a playbill's bio pages, in page order, including the bios of
+     * anyone who isn't in the cast. A bio continued on the next column or photo is joined into one.
+     * `knownNames` are the cast members already added, whose spelling the AI should reuse.
+     * Unless a model is chosen, tries the others for the task if the first is unavailable.
+     * Aborting `signal` cancels the request and any more tries. `thinkingLevel` and
+     * `mediaResolution` are for comparing settings in `pnpm ai:eval:bios`.
+     */
+    async findBios(
+      images: AiImage[],
+      options: {
+        knownNames?: string[];
+        model?: string;
+        thinkingLevel?: ThinkingLevel;
+        mediaResolution?: PartMediaResolutionLevel;
+        signal?: AbortSignal;
+      } = {},
+    ): Promise<FindBiosResult> {
+      const result = await runTask('bios', images, options, {
+        request: (model, timeoutMs) =>
+          generateJson({
+            images,
+            prompt: getBiosPrompt(options.knownNames ?? []),
+            schema: BIOS_RESPONSE_SCHEMA,
+            model,
+            mediaResolution: options.mediaResolution ?? BIOS_MEDIA_RESOLUTION,
+            thinkingLevel: options.thinkingLevel ?? BIOS_THINKING_LEVEL,
+            timeoutMs,
+            signal: options.signal,
+          }),
+        parse: parseBiosResponse,
+        describe: ({ bios }) => formatCount(bios.length, 'bio'),
+      });
+      return {
+        ...result,
+        isBackupModel: isBackupModel(
+          'bios',
+          result.model,
+          options.model ?? config.models?.bios,
+        ),
+      };
     },
   };
 
@@ -740,14 +1030,15 @@ function getDefaultClient(): AiClient | undefined {
 
 /**
  * The primary export, the production singleton, used by Server Actions, API routes, etc.
- * Uses the GEMINI_API_KEY and optional GEMINI_HEADSHOTS_MODEL, GEMINI_CAST_LIST_MODEL and
- * GEMINI_CACHE_DIR environment variables
+ * Uses the GEMINI_API_KEY and optional GEMINI_HEADSHOTS_MODEL, GEMINI_CAST_LIST_MODEL,
+ * GEMINI_BIOS_MODEL and GEMINI_CACHE_DIR environment variables
  */
 export default createAiService({
   apiKey: process.env.GEMINI_API_KEY,
   models: {
     headshots: process.env.GEMINI_HEADSHOTS_MODEL || undefined,
     castList: process.env.GEMINI_CAST_LIST_MODEL || undefined,
+    bios: process.env.GEMINI_BIOS_MODEL || undefined,
   },
   client: getDefaultClient(),
 });

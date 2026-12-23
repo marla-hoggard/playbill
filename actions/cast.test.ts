@@ -6,7 +6,7 @@ import { signUpTestUser } from '@/tests/utils/auth';
 import { getRedirectUrl } from '@/tests/utils/redirect';
 import * as schema from '@/server/db/schema';
 import { createPerformanceService } from '@/server/services/performance.service';
-import { importHeadshots, saveCast } from '@/actions/cast';
+import { importBios, importHeadshots, saveCast } from '@/actions/cast';
 import { createStraightShape } from '@/lib/crop-image';
 import type { SaveCastPayload } from '@/types/cast';
 
@@ -140,5 +140,86 @@ describe('importHeadshots', () => {
       message: 'Some headshots are missing a name or image',
     });
     expect(await findCastMembers()).toEqual([]);
+  });
+});
+
+describe('importBios', () => {
+  let janeId: string;
+
+  beforeEach(async () => {
+    vi.mocked(headers).mockResolvedValue(await signUpTestUser(testDb));
+    ({ id: performanceId } = await PerformanceService.createPerformance({
+      name: 'Hamlet',
+      city: 'Durham',
+      state: 'NC',
+      country: 'USA',
+      datePerformed: '2024-01-15',
+      seenBy: [],
+    }));
+    await importHeadshots({
+      performanceId,
+      members: [{ nameAsBilled: 'Jane Doe', isConfirmedNew: true, headshotUrl: 'jane.jpg' }],
+    });
+    [{ id: janeId }] = await findCastMembers();
+  });
+
+  it('redirects to sign in without saving anything when signed out', async () => {
+    vi.mocked(headers).mockResolvedValue(new Headers());
+
+    const url = await getRedirectUrl(
+      importBios({ performanceId, members: [{ nameAsBilled: 'Jane Doe', castMemberId: janeId, bio: 'Jane bio' }] }),
+    );
+
+    expect(url).toBe('/signin');
+    expect((await findCastMembers()).map(({ bio }) => bio)).toEqual([null]);
+  });
+
+  it('saves bios to the chosen members, adding the confirmed new ones, and keeps their headshots', async () => {
+    const result = await importBios({
+      performanceId,
+      members: [
+        // Matched by hand, under a name read differently
+        { nameAsBilled: 'Jane Dough', castMemberId: janeId, bio: 'Jane is thrilled.' },
+        { nameAsBilled: 'Sam Smith', isConfirmedNew: true, bio: 'Broadway: *Wicked*.' },
+      ],
+    });
+
+    expect(result).toEqual({ saved: true });
+    const members = await findCastMembers();
+    expect(members.map(({ nameAsBilled, headshotUrl, bio }) => [nameAsBilled, headshotUrl, bio])).toEqual([
+      ['Jane Doe', 'jane.jpg', 'Jane is thrilled.'],
+      ['Sam Smith', null, 'Broadway: *Wicked*.'],
+    ]);
+  });
+
+  it('saves nothing when someone isn’t in the cast and wasn’t confirmed as new', async () => {
+    const result = await importBios({
+      performanceId,
+      members: [
+        { nameAsBilled: 'Jane Doe', castMemberId: janeId, bio: 'Jane bio' },
+        { nameAsBilled: 'The Director', bio: 'Director bio' },
+      ],
+    });
+
+    expect(result).toEqual({ saved: false, message: 'Not in the cast yet: The Director' });
+    expect((await findCastMembers()).map(({ bio }) => bio)).toEqual([null]);
+  });
+
+  it('removes a bio that is saved empty', async () => {
+    await importBios({ performanceId, members: [{ nameAsBilled: 'Jane Doe', castMemberId: janeId, bio: 'Jane bio' }] });
+
+    const result = await importBios({
+      performanceId,
+      members: [{ nameAsBilled: 'Jane Doe', castMemberId: janeId, bio: null }],
+    });
+
+    expect(result).toEqual({ saved: true });
+    expect((await findCastMembers()).map(({ bio }) => bio)).toEqual([null]);
+  });
+
+  it('explains what is wrong instead of saving an import without a name', async () => {
+    const result = await importBios({ performanceId, members: [{ nameAsBilled: ' ', bio: 'Bio' }] });
+
+    expect(result).toEqual({ saved: false, message: 'Some bios are missing a name' });
   });
 });

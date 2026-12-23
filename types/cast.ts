@@ -108,11 +108,15 @@ export const ZImportCastMembersPayload = z.object({
   performanceId: z.string().min(1),
   members: z.array(
     ZImportedName.extend({
-      // An import only ever adds or replaces these, so there's no null to remove them
+      // An import only ever adds or replaces a headshot, so there's no null to remove it
       headshotUrl: z.string().min(1).optional(),
       /** Where `headshotUrl` was cropped from. Only with `headshotUrl`, which replaces any old one */
       headshotSource: ZHeadshotSource.optional(),
-      bio: z.string().trim().min(1).optional(),
+      /**
+       * Replaces the member's bio. Null or blank removes it, as when the user empties a bio they
+       * were checking. If omitted, the member keeps theirs.
+       */
+      bio: z.string().trim().nullable().optional(),
     }).refine(({ headshotUrl, headshotSource }) => !headshotSource || headshotUrl, {
       message: 'A headshot source needs its headshot',
       path: ['headshotSource'],

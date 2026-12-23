@@ -14,13 +14,18 @@ vi.mock('@google/genai', async (importOriginal) => ({
 import {
   AiResponseError,
   AiUnavailableError,
+  BIOS_FALLBACK_MODEL,
+  BIOS_MODEL,
   CAST_LIST_FALLBACK_MODEL,
   CAST_LIST_MODEL,
+  completeBioOpening,
   createAiService,
   createGeminiClient,
   HEADSHOTS_FALLBACK_MODEL,
   HEADSHOTS_MODEL,
+  parseBiosResponse,
   parseCastListResponse,
+  removeBioHeader,
   parseHeadshotsResponse,
   PRECISE_HEADSHOTS_MODEL,
 } from '@/server/services/ai.service';
@@ -606,6 +611,236 @@ describe('AI Service', () => {
         CAST_LIST_MODEL,
         CAST_LIST_FALLBACK_MODEL,
       ]);
+    });
+  });
+
+  describe('completeBioOpening', () => {
+    it.each([
+      ['is a proud Korean-American', 'Claire is a proud Korean-American'],
+      ['has been in show business', 'Claire has been in show business'],
+      ['. is thrilled to reprise', 'Claire is thrilled to reprise'],
+      [', a native of Nashville, is thrilled', 'Claire, a native of Nashville, is thrilled'],
+      ['éblouie by the chance', 'Claire éblouie by the chance'],
+    ])('begins text that carries on the header with the first name: "%s"', (text, expected) => {
+      expect(completeBioOpening(text, 'Claire')).toBe(expected);
+    });
+
+    it.each([
+      ['Broadway (OBC): *Maybe Happy Ending*', 'Broadway (OBC): *Maybe Happy Ending*'],
+      ['. Broadway (OBC): *Maybe Happy Ending*', 'Broadway (OBC): *Maybe Happy Ending*'],
+      ['Jazzed to be here!', 'Jazzed to be here!'],
+      ['*Matilda* (OBC)', '*Matilda* (OBC)'],
+      ['“Thanks to Auty!”', '“Thanks to Auty!”'],
+    ])('keeps text that stands on its own as it is: "%s"', (text, expected) => {
+      expect(completeBioOpening(text, 'Claire')).toBe(expected);
+    });
+
+    it('keeps the text as it is without a first name', () => {
+      expect(completeBioOpening('is thrilled', ' ')).toBe('is thrilled');
+    });
+  });
+
+  describe('removeBioHeader', () => {
+    it.each([
+      ['CLAIRE KWON (Claire) is a proud', 'Claire Kwon', 'Claire', ' is a proud'],
+      ['STEVEN HUYNH (Oliver). Broadway', 'Steven Huynh', 'Oliver', '. Broadway'],
+      ['KWABENA BAWUAH (u/s Compay), a native', 'Kwabena Bawuah', 'u/s Compay', ', a native'],
+      ['DESTINEE JIMENEZ (she/her) (Ensemble). Miami-born', 'Destinee Jimenez', 'Ensemble', '. Miami-born'],
+      ['LOUIS WILLIAMS JR. (Ensemble) STL native', 'Louis Williams Jr', 'Ensemble', ' STL native'],
+      ['TAKIA “TIKI” HOPSON (Ensemble) is an', 'Takia “Tiki” Hopson', 'Ensemble', ' is an'],
+      ['CHLOË CHEERS *Younger Allie*. NYC native', 'Chloë Cheers', 'Younger Allie', '. NYC native'],
+      ['HOLIDAY is absolutely ecstatic', 'Holiday', '', ' is absolutely ecstatic'],
+    ])('takes the header off "%s"', (text, name, role, expected) => {
+      expect(removeBioHeader(text, name, role)).toBe(expected);
+    });
+
+    it('keeps text that doesn’t start with the name, such as one copied without its header', () => {
+      expect(removeBioHeader('is a proud Korean-American', 'Claire Kwon', 'Claire')).toBe(
+        'is a proud Korean-American',
+      );
+      expect(removeBioHeader('CLAIRE KWONG (Claire) is', 'Claire Kwon', 'Claire')).toBe(
+        'CLAIRE KWONG (Claire) is',
+      );
+    });
+  });
+
+  describe('parseBiosResponse', () => {
+    const biosReply = (bios: unknown[]) => JSON.stringify({ bios });
+
+    it('keeps reading order, tidies the text, and drops bios without a name or text', () => {
+      const result = parseBiosResponse(
+        biosReply([
+          {
+            name: 'Takia “ Tiki” Hopson',
+            firstName: 'Tiki',
+            role: '(Ensemble)',
+            bio: 'TAKIA “TIKI” HOPSON (Ensemble) is an  Atlanta native.\n\n Broadway: *Hell’s Kitchen*. @tikihopson.  ',
+          },
+          { name: ' ', firstName: '', role: '', bio: 'No name' },
+          { name: 'Joe Verga', firstName: 'Joe', role: 'Swing', bio: ' ' },
+          { name: 'Ingrid Michaelson', firstName: 'Ingrid', role: 'Music and Lyrics', bio: 'An accomplished singer' },
+        ]),
+      );
+
+      expect(result).toEqual({
+        bios: [
+          {
+            name: 'Takia “Tiki” Hopson',
+            role: 'Ensemble',
+            bio: 'Tiki is an Atlanta native.\nBroadway: *Hell’s Kitchen*. @tikihopson.',
+          },
+          { name: 'Ingrid Michaelson', role: 'Music and Lyrics', bio: 'An accomplished singer' },
+        ],
+      });
+    });
+
+    it('uses the first word of the name when the AI gives no first name', () => {
+      const { bios } = parseBiosResponse(
+        biosReply([{ name: 'Kyle Mangold', firstName: '', role: '', bio: 'is over the moon' }]),
+      );
+
+      expect(bios[0].bio).toBe('Kyle is over the moon');
+    });
+
+    it('stores an accent the way keyboards type it, so names that look the same match', () => {
+      const { bios } = parseBiosResponse(
+        biosReply([{ name: 'Chloe\u0308 Cheers', firstName: 'Chloe\u0308', role: '', bio: 'is a NYC native' }]),
+      );
+
+      expect(bios[0]).toMatchObject({ name: 'Chlo\u00eb Cheers', bio: 'Chlo\u00eb is a NYC native' });
+    });
+
+    it.each([
+      ['no reply', undefined],
+      ['the wrong shape', JSON.stringify({ bios: [{ name: 'Joe Verga' }] })],
+    ])('throws an AiResponseError for %s', (_, text) => {
+      expect(() => parseBiosResponse(text)).toThrow(AiResponseError);
+    });
+  });
+
+  describe('findBios', () => {
+    const page = (byte: number) => ({ data: new Uint8Array([byte]), mimeType: 'image/jpeg' as const });
+    const emptyReply = { text: JSON.stringify({ bios: [] }) };
+    const getParts = () => generateContent.mock.calls[0][0].contents[0].parts;
+
+    it('sends every photo in order, then the prompt, with the known names', async () => {
+      generateContent.mockReset();
+      generateContent.mockResolvedValue(emptyReply);
+
+      await createAiService({ apiKey: 'test' }).findBios([page(1), page(2)], {
+        knownNames: ['Chloë Cheers', 'Al Carter, Jr.'],
+      });
+
+      const parts = getParts();
+      expect(parts.slice(0, 2).map((part: { inlineData: { data: string } }) => part.inlineData.data)).toEqual([
+        Buffer.from([1]).toString('base64'),
+        Buffer.from([2]).toString('base64'),
+      ]);
+      expect(parts[2].text).toMatch(/already in the cast: Chloë Cheers; Al Carter, Jr\./);
+    });
+
+    it('logs how many photos there are and their size, but no names', async () => {
+      generateContent.mockReset();
+      generateContent.mockResolvedValue({
+        text: JSON.stringify({
+          bios: [{ name: 'Chloë Cheers', firstName: 'Chloë', role: 'Younger Allie', bio: 'NYC native.' }],
+        }),
+      });
+      const { logger, lines } = createTestLogger();
+      const kilobyte = { data: new Uint8Array(1024), mimeType: 'image/jpeg' as const };
+
+      await createAiService({ apiKey: 'test', logger }).findBios([kilobyte, kilobyte], {
+        knownNames: ['Chloë Cheers'],
+      });
+
+      expect(lines()).toEqual([
+        'info: Started with 2 photos (2 KB in all) and 1 known name',
+        `info: Try 1: ${BIOS_MODEL} answered in 0.0s`,
+        `info: Finished in 0.0s: 1 bio from ${BIOS_MODEL}`,
+      ]);
+    });
+
+    describe('when the main model is unavailable', () => {
+      const overloaded = new ApiError({ message: 'Overloaded', status: 503 });
+      const dailyLimited = new ApiError({ message: 'GenerateRequestsPerDay', status: 429 });
+      const limited = new ApiError({ message: 'GenerateRequestsPerMinute', status: 429 });
+      const models = () => generateContent.mock.calls.map(([params]) => params.model);
+      const timeouts = () => generateContent.mock.calls.map(([params]) => params.config.httpOptions?.timeout);
+      const service = createAiService({ apiKey: 'test', retryDelaysMs: [1, 1] });
+
+      const respondWith = (...responses: (Error | { text: string })[]) => {
+        generateContent.mockReset();
+        for (const response of responses) {
+          if (response instanceof Error) generateContent.mockRejectedValueOnce(response);
+          else generateContent.mockResolvedValueOnce(response);
+        }
+      };
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('tries the main model again while it’s overloaded, before the backup', async () => {
+        respondWith(overloaded, emptyReply);
+
+        const result = await service.findBios([page(1)]);
+
+        expect(models()).toEqual([BIOS_MODEL, BIOS_MODEL]);
+        expect(result).toMatchObject({ model: BIOS_MODEL, isBackupModel: false });
+      });
+
+      it('uses the backup only in the last round, after the main model on each', async () => {
+        respondWith(overloaded, overloaded, overloaded, emptyReply);
+
+        const result = await service.findBios([page(1)]);
+
+        expect(models()).toEqual([BIOS_MODEL, BIOS_MODEL, BIOS_MODEL, BIOS_FALLBACK_MODEL]);
+        expect(result).toMatchObject({ model: BIOS_FALLBACK_MODEL, isBackupModel: true });
+      });
+
+      it.each([
+        ['its daily limit', dailyLimited],
+        ['its per-minute limit', limited],
+        ['a failure trying again won’t fix', new ApiError({ message: 'API key not valid', status: 400 })],
+      ])('switches to the backup right away at %s', async (_, error) => {
+        respondWith(error, emptyReply);
+
+        const result = await service.findBios([page(1)]);
+
+        expect(models()).toEqual([BIOS_MODEL, BIOS_FALLBACK_MODEL]);
+        expect(result.isBackupModel).toBe(true);
+      });
+
+      it('keeps trying the backup when the main model reaches its limit later', async () => {
+        respondWith(overloaded, dailyLimited, overloaded, emptyReply);
+
+        await service.findBios([page(1)]);
+
+        expect(models()).toEqual([BIOS_MODEL, BIOS_MODEL, BIOS_FALLBACK_MODEL, BIOS_FALLBACK_MODEL]);
+      });
+
+      it('cuts each try of the main model short, to leave time for the backup', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        generateContent.mockReset();
+        generateContent.mockImplementation(async ({ config }) => {
+          vi.setSystemTime(Date.now() + config.httpOptions.timeout);
+          throw new DOMException('This operation was aborted', 'AbortError');
+        });
+
+        await expect(service.findBios([page(1)])).rejects.toThrow(new AiUnavailableError('overloaded'));
+
+        // 100s in all: 45s, then 25s leaving 30s, then too little for the main model, so the backup
+        expect(models()).toEqual([BIOS_MODEL, BIOS_MODEL, BIOS_FALLBACK_MODEL]);
+        expect(timeouts()).toEqual([45_000, 25_000, 30_000]);
+      });
+
+      it('isn’t a backup when the model was chosen', async () => {
+        respondWith(emptyReply);
+
+        const result = await service.findBios([page(1)], { model: BIOS_FALLBACK_MODEL });
+
+        expect(result).toMatchObject({ model: BIOS_FALLBACK_MODEL, isBackupModel: false });
+      });
     });
   });
 

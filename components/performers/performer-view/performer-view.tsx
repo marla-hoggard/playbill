@@ -5,6 +5,7 @@ import Disclosure from '@/components/ui/Disclosure/disclosure';
 import { CreditBadges } from '@/components/performances/credit-badges/credit-badges';
 import { formatDate, formatLocation, formatRole } from '@/lib/format';
 import styles from './performer-view.module.css';
+import { BioText } from '@/components/performances/bio-text/bio-text';
 
 interface PerformerViewProps {
   performer: Performer;
@@ -73,7 +74,7 @@ function PerformanceItem({
         )}
         {performance.bio && (
           <Disclosure label="Bio" open>
-            <p className={styles.bio}>{performance.bio}</p>
+            <BioText text={performance.bio} className={styles.bio} />
           </Disclosure>
         )}
       </div>
