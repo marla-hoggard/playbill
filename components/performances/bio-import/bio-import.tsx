@@ -1,10 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { X as XIcon } from 'lucide-react';
 import { importBios } from '@/actions/cast';
+import {
+  getDecision,
+  getLinkedElsewhere,
+  linkPerson,
+  type MatchDecisions,
+  rejectPerson,
+  unlinkPerson,
+  unrejectPerson,
+} from '@/components/performances/person-match/match-decisions';
+import PersonMatchSuggestion from '@/components/performances/person-match/person-match';
+import { usePossibleMatches } from '@/components/performances/person-match/use-possible-matches';
 import Badge from '@/components/ui/Badge/badge';
 import Button from '@/components/ui/Button/button';
 import ButtonLink from '@/components/ui/Button/button-link';
@@ -69,6 +80,8 @@ export default function BioImport({ performanceId, performanceName, castMembers 
   const [photos, setPhotos] = useState<PagePhoto[]>([]);
   const [rows, setRows] = useState(() => createBioRows(castMembers));
   const [others, setOthers] = useState<OtherBio[]>([]);
+  /** What the user said about people from other shows each added person may be, saved with them */
+  const [decisions, setDecisions] = useState<MatchDecisions>({});
   const [status, setStatus] = useState<Status>('idle');
   /** How long the AI took and which model read the bios, to show with the results */
   const [readBy, setReadBy] = useState<{ seconds: number; model: string; isBackupModel: boolean; count: number } | null>(
@@ -89,6 +102,7 @@ export default function BioImport({ performanceId, performanceName, castMembers 
     setPrevCastMembers(castMembers);
     setRows(createBioRows(castMembers));
     setOthers([]);
+    setDecisions({});
     setPhotos([]);
     setReadBy(null);
     setShowErrors(false);
@@ -98,6 +112,35 @@ export default function BioImport({ performanceId, performanceName, castMembers 
     rows.filter(isChanged).length + others.filter(({ target }) => target.type === 'new').length;
   const isBusy = status !== 'idle';
   useWarnBeforeLeaving(changedCount > 0 || status === 'reading' || status === 'saving');
+
+  const otherErrors = getOtherErrors(others, rows);
+
+  /**
+   * Only people being added to the cast are asked about, since bios usually go to members already
+   * in it. Someone already in the cast can't be added, so they aren't asked about either.
+   */
+  const added = others.filter(({ key, target }) => target.type === 'new' && !otherErrors[key]);
+  const addedNames = added.map(({ name }) => name);
+  const { getMatches } = usePossibleMatches(
+    performanceId,
+    added.map(({ name }) => ({ name })),
+  );
+  // Nobody already in this cast is offered, since one person can only be in it once
+  const peopleInCast = castMembers.map(({ personId }) => personId);
+  const renderMatch = ({ key, name }: OtherBio) =>
+    added.some((other) => other.key === key) && (
+      <PersonMatchSuggestion
+        name={name}
+        matches={getMatches(name)}
+        decision={getDecision(decisions, name)}
+        linkedElsewhere={new Set([...getLinkedElsewhere(decisions, name, addedNames), ...peopleInCast])}
+        disabled={isBusy}
+        onLink={(match) => setDecisions((current) => linkPerson(current, name, match))}
+        onUnlink={() => setDecisions((current) => unlinkPerson(current, name))}
+        onReject={(match) => setDecisions((current) => rejectPerson(current, name, match))}
+        onUnreject={(personId) => setDecisions((current) => unrejectPerson(current, name, personId))}
+      />
+    );
 
   if (!castMembers.length) {
     return (
@@ -190,8 +233,6 @@ export default function BioImport({ performanceId, performanceName, castMembers 
     setOthers(next.others);
   };
 
-  const otherErrors = getOtherErrors(others, rows);
-
   const save = async () => {
     setShowErrors(true);
     if (Object.keys(otherErrors).length) {
@@ -202,7 +243,7 @@ export default function BioImport({ performanceId, performanceName, castMembers 
     setStatus('saving');
     progress.start({ text: 'Saving…' });
     try {
-      const result = await importBios(toImportPayload(performanceId, rows, others));
+      const result = await importBios(toImportPayload(performanceId, rows, others, decisions));
       if (!result.saved) throw new Error(result.message);
       toast({ type: 'success', title: `Saved ${countBios(changedCount)}` });
       // The page starts over from the saved bios, so more can be edited or read
@@ -334,6 +375,7 @@ export default function BioImport({ performanceId, performanceName, castMembers 
                 castMembers={castMembers}
                 givenTo={other.target.type === 'member' ? membersById.get(other.target.memberId) : undefined}
                 error={showErrors ? otherErrors[other.key] : undefined}
+                match={renderMatch(other)}
                 onRetarget={(target) => retarget(other.key, target)}
                 onChange={(bio) =>
                   setOthers((current) => current.map((item) => (item.key === other.key ? { ...item, bio } : item)))
@@ -448,12 +490,14 @@ interface OtherBioEditorProps {
   /** The member this bio was given to, whose row above holds it now */
   givenTo: PerformanceCastMember | undefined;
   error?: string;
+  /** Asks whether someone being added is someone from another show */
+  match?: ReactNode;
   onRetarget: (target: OtherTarget) => void;
   onChange: (bio: string) => void;
 }
 
 /** A bio for someone who isn't in the cast, left out unless the user places it */
-function OtherBioEditor({ other, castMembers, givenTo, error, onRetarget, onChange }: OtherBioEditorProps) {
+function OtherBioEditor({ other, castMembers, givenTo, error, match, onRetarget, onChange }: OtherBioEditorProps) {
   const { key, name, role, bio, target } = other;
   const value = target.type === 'member' ? target.memberId : target.type;
 
@@ -493,6 +537,7 @@ function OtherBioEditor({ other, castMembers, givenTo, error, onRetarget, onChan
           {givenTo ? `Now in ${givenTo.nameAsBilled}’s bio above.` : 'Now in a cast member’s bio above.'}
         </p>
       )}
+      {match}
       {target.type === 'new' && (
         <div className={styles.editor}>
           <Textarea

@@ -51,3 +51,65 @@ export const ZPerformerSummary = ZPerformer.omit({ performances: true }).extend(
   },
 );
 export type PerformerSummary = z.infer<typeof ZPerformerSummary>;
+
+/** Names to look for among the people in other performances */
+export const ZFindPossibleMatchesPayload = z.object({
+  /** The performance being edited, whose cast is never suggested */
+  performanceId: z.string().min(1),
+  names: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1),
+        /**
+         * The person of a saved member being checked, so the people they were marked as different
+         * from are left out. Omitted for a name that isn't saved yet.
+         */
+        personId: z.string().min(1).optional(),
+      }),
+    )
+    .max(200),
+  /**
+   * Also suggests the people each saved member was marked as different from, marked `wasRejected`,
+   * for the user to look at again
+   */
+  includeRejected: z.boolean().optional(),
+});
+export type FindPossibleMatchesPayload = z.infer<
+  typeof ZFindPossibleMatchesPayload
+>;
+
+/**
+ * How closely a suggested person's name matches: the same name ignoring case and spaces, the same
+ * apart from accents and punctuation, or by the word rules in `matchNames`
+ */
+export const ZMatchStrength = z.enum(['exact', 'loose', 'similar']);
+export type MatchStrength = z.infer<typeof ZMatchStrength>;
+
+/** One performance a suggested person is in, to help tell whether they're the same person */
+export const ZMatchAppearance = ZPerformerPerformance.pick({
+  id: true,
+  name: true,
+  datePerformed: true,
+  nameAsBilled: true,
+  headshotUrl: true,
+  roles: true,
+});
+export type MatchAppearance = z.infer<typeof ZMatchAppearance>;
+
+/** Someone from other performances who may be the person with the name being checked */
+export const ZPersonMatch = z.object({
+  personId: z.string(),
+  strength: ZMatchStrength,
+  /** Every performance they're in, most recent first */
+  appearances: z.array(ZMatchAppearance),
+  /** The user marked them as different before. Only sent when asked to include them. */
+  wasRejected: z.boolean().optional(),
+});
+export type PersonMatch = z.infer<typeof ZPersonMatch>;
+
+/** The people who may match one of the names checked, best match first */
+export const ZNameMatches = z.object({
+  name: z.string(),
+  matches: z.array(ZPersonMatch),
+});
+export type NameMatches = z.infer<typeof ZNameMatches>;

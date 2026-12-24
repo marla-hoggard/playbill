@@ -3,7 +3,16 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Crop as CropIcon } from 'lucide-react';
-import { importHeadshots } from '@/actions/cast';
+import { importHeadshots, savePersonMatch } from '@/actions/cast';
+import {
+  getDecision,
+  getOpenMatches,
+  type MatchDecisions,
+  rejectPerson,
+} from '@/components/performances/person-match/match-decisions';
+import MatchCheck from '@/components/performances/person-match/match-check';
+import PersonMatchSuggestion from '@/components/performances/person-match/person-match';
+import { usePossibleMatches } from '@/components/performances/person-match/use-possible-matches';
 import Button from '@/components/ui/Button/button';
 import Headshot from '@/components/ui/Headshot/headshot';
 import { useToast } from '@/components/ui/Toast/toast';
@@ -60,6 +69,62 @@ export default function SavedHeadshots({
   const croppable = castMembers.filter(
     (member): member is CroppableMember => !!member.headshotUrl && !!member.headshotSource,
   );
+
+  /**
+   * How many times the user asked to check these members for people from other shows. Never done
+   * on its own, since a saved cast was likely checked when it was added.
+   */
+  const [matchChecks, setMatchChecks] = useState(0);
+  /** Whether those checks show people already marked "Not them" again, to catch a mistake */
+  const [includeRejected, setIncludeRejected] = useState(false);
+  /** The people each member was marked as different from here since the last check, already saved */
+  const [decisions, setDecisions] = useState<MatchDecisions>({});
+  const [answeringId, setAnsweringId] = useState<string | null>(null);
+  const { getMatches, isChecking } = usePossibleMatches(
+    performanceId,
+    matchChecks
+      ? croppable.map(({ nameAsBilled, personId }) => ({ name: nameAsBilled, personId }))
+      : [],
+    { version: matchChecks, includeRejected },
+  );
+  // Nobody already in this cast is offered, since one person can only be in it once
+  const peopleInCast = new Set(castMembers.map(({ personId }) => personId));
+  const getMatchProps = ({ nameAsBilled, personId }: CroppableMember) => ({
+    matches: getMatches(nameAsBilled, personId),
+    decision: getDecision(decisions, nameAsBilled),
+    linkedElsewhere: peopleInCast,
+  });
+  const openMatchCount = croppable.filter((member) => {
+    const { matches, decision, linkedElsewhere } = getMatchProps(member);
+    return getOpenMatches(matches, decision, linkedElsewhere).length > 0;
+  }).length;
+
+  /** Saves an answer right away, since there's no form here to save it with. True if it saved. */
+  const saveAnswer = async (
+    member: CroppableMember,
+    answer: { personId: string } | { rejectedPersonIds: string[] },
+  ): Promise<boolean> => {
+    setError(null);
+    setAnsweringId(member.id);
+    try {
+      const result = await savePersonMatch({
+        performanceId,
+        members: [{ nameAsBilled: member.nameAsBilled, castMemberId: member.id, ...answer }],
+      });
+      if (!result.saved) {
+        setError(result.message);
+        return false;
+      }
+      router.refresh();
+      return true;
+    } catch (saveError) {
+      console.error('Could not save the answer:', saveError);
+      setError('Couldn’t save that answer. Check your connection and try again.');
+      return false;
+    } finally {
+      setAnsweringId(null);
+    }
+  };
 
   const loadPage = async (pageUrl: string): Promise<File> => {
     const saved = pages.current.get(pageUrl);
@@ -127,6 +192,22 @@ export default function SavedHeadshots({
       <p className={styles.intro}>
         These were cropped from a photo of a page. Adjust any that need it.
       </p>
+      <MatchCheck
+        checks={matchChecks}
+        isChecking={isChecking}
+        openCount={openMatchCount}
+        includeRejected={includeRejected}
+        disabled={!!answeringId}
+        // A fresh check gets the saved answers from the server, including any to show again
+        onCheck={() => {
+          setDecisions({});
+          setMatchChecks((count) => count + 1);
+        }}
+        onIncludeRejectedChange={(include) => {
+          setDecisions({});
+          setIncludeRejected(include);
+        }}
+      />
       {error && (
         <p className={styles.error} role="alert">
           {error}
@@ -164,6 +245,28 @@ export default function SavedHeadshots({
               )}
             </Button>
             <span className={styles.savedName}>{member.nameAsBilled}</span>
+            <PersonMatchSuggestion
+              name={member.nameAsBilled}
+              {...getMatchProps(member)}
+              ownHeadshot={
+                <Headshot name={member.nameAsBilled} alt="" imageUrl={member.headshotUrl} size="lg" />
+              }
+              disabled={!!answeringId || !!loadingId}
+              linkNote="Here, “Same person” is saved right away, putting all of their shows under one performer."
+              onLink={async (match) => {
+                if (await saveAnswer(member, { personId: match.personId })) {
+                  toast({
+                    type: 'success',
+                    title: `Linked ${member.nameAsBilled} to their other shows`,
+                  });
+                }
+              }}
+              onReject={async (match) => {
+                if (await saveAnswer(member, { rejectedPersonIds: [match.personId] })) {
+                  setDecisions((current) => rejectPerson(current, member.nameAsBilled, match));
+                }
+              }}
+            />
             <div className={styles.tileActions}>
               <Button
                 type="button"

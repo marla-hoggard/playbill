@@ -17,8 +17,22 @@ import { type ProgressStep, useProgressSteps } from '@/components/ui/ProgressSte
 import { useToast } from '@/components/ui/Toast/toast';
 import { confirmLeaving, useWarnBeforeLeaving } from '@/components/layout/unsaved-changes';
 import EditTitle from '@/components/performances/edit-title/edit-title';
+import {
+  getDecision,
+  getLinkedElsewhere,
+  getOpenMatches,
+  linkPerson,
+  type MatchDecisions,
+  rejectPerson,
+  renameDecision,
+  toPersonFields,
+  unlinkPerson,
+  unrejectPerson,
+} from '@/components/performances/person-match/match-decisions';
+import PersonMatchSuggestion from '@/components/performances/person-match/person-match';
+import { usePossibleMatches } from '@/components/performances/person-match/use-possible-matches';
 import { createStraightShape, insetShape, readPixels } from '@/lib/crop-image';
-import { getNameKey } from '@/lib/match-names';
+import { findByName, getNameKey } from '@/lib/match-names';
 import { postForm } from '@/lib/post-form';
 import { copyToMemory } from '@/lib/read-file';
 import { resizeImage } from '@/lib/resize-image';
@@ -27,6 +41,7 @@ import { uploadImage } from '@/lib/upload-image';
 import { ZFindHeadshotsResult } from '@/types/ai';
 import type { PerformanceCastMember } from '@/types/performance';
 import CropReview from './crop-review';
+import { LocalImage } from './crop-view';
 import HeadshotCropper, { renderHeadshots } from './headshot-cropper';
 import PageOverview from './page-overview';
 import type { ReviewHeadshot } from './review-headshot';
@@ -116,6 +131,8 @@ export default function HeadshotImport({
   const [hasSaved, setHasSaved] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [showNameErrors, setShowNameErrors] = useState(false);
+  /** What the user said about people from other shows each new name may be, saved with them */
+  const [decisions, setDecisions] = useState<MatchDecisions>({});
   const request = useRef<AbortController>(null);
   // Next hides the page rather than unmounting it when the user leaves. This stops the server
   // asking the AI for headshots they're no longer waiting for.
@@ -136,6 +153,7 @@ export default function HeadshotImport({
     setHeadshots([]);
     setStatus({ type: 'idle' });
     setShowNameErrors(false);
+    setDecisions({});
   };
 
   const startRequest = (): AbortSignal => {
@@ -246,6 +264,51 @@ export default function HeadshotImport({
 
   const update = (key: string, changes: Partial<ReviewHeadshot>) =>
     setHeadshots((current) => current.map((h) => (h.key === key ? { ...h, ...changes } : h)));
+  const rename = (key: string, name: string) => {
+    const oldName = headshots.find((h) => h.key === key)?.name ?? '';
+    setDecisions((current) => renameDecision(current, oldName, name));
+    update(key, { name });
+  };
+
+  /**
+   * Only names that aren't in this cast are asked about. Someone already in it has their person,
+   * and linking a different one would merge the two, which isn't what reviewing a page is for.
+   */
+  const isNewName = (name: string) => !!name.trim() && !findByName(name, castMembers);
+  const { getMatches } = usePossibleMatches(
+    performanceId,
+    step ? headshots.filter(({ name }) => isNewName(name)).map(({ name }) => ({ name })) : [],
+  );
+  const getMatchProps = (name: string) => {
+    const decision = getDecision(decisions, name);
+    const linkedElsewhere = getLinkedElsewhere(
+      decisions,
+      name,
+      headshots.map((h) => h.name),
+    );
+    const matches = getMatches(name);
+    return { matches, decision, linkedElsewhere };
+  };
+  const namesWithOpenMatches = headshots.filter(({ name }) => {
+    if (!isNewName(name)) return false;
+    const { matches, decision, linkedElsewhere } = getMatchProps(name);
+    return getOpenMatches(matches, decision, linkedElsewhere).length > 0;
+  }).length;
+
+  const renderMatch = ({ key, name, image }: ReviewHeadshot) =>
+    isNewName(name) && (
+      <PersonMatchSuggestion
+        name={name}
+        {...getMatchProps(name)}
+        ownHeadshot={image && <LocalImage image={image} className={styles.preview} />}
+        disabled={isBusy}
+        onLink={(match) => setDecisions((current) => linkPerson(current, name, match))}
+        onUnlink={() => setDecisions((current) => unlinkPerson(current, name))}
+        onReject={(match) => setDecisions((current) => rejectPerson(current, name, match))}
+        onUnreject={(personId) => setDecisions((current) => unrejectPerson(current, name, personId))}
+        onRename={(newName) => rename(key, newName)}
+      />
+    );
   const remove = (key: string) =>
     setHeadshots((current) => current.filter((h) => h.key !== key));
 
@@ -309,6 +372,7 @@ export default function HeadshotImport({
           nameAsBilled: name.trim(),
           // The user has reviewed every name, including the ones marked New
           isConfirmedNew: true,
+          ...(isNewName(name) && toPersonFields(decisions, name)),
           headshotUrl: headshotUrls[i],
           headshotSource: { version: 1, pageUrl, shape },
         })),
@@ -398,6 +462,14 @@ export default function HeadshotImport({
             step === 'crops' &&
             'Check each crop, and adjust any that need it.'}
         </div>
+        {step && namesWithOpenMatches > 0 && (
+          <p className={styles.notice}>
+            {namesWithOpenMatches === 1
+              ? '1 name may be someone from another show.'
+              : `${namesWithOpenMatches} names may be people from other shows.`}{' '}
+            Check the ones marked “Seen before?”, or save without deciding.
+          </p>
+        )}
         {error && (
           <p className={styles.error} role="alert">
             {error}
@@ -437,7 +509,8 @@ export default function HeadshotImport({
               castMembers={castMembers}
               nameErrors={showNameErrors ? nameErrors : {}}
               disabled={isBusy}
-              onRename={(key, name) => update(key, { name })}
+              renderMatch={renderMatch}
+              onRename={rename}
               onRemove={remove}
             />
             <div className={styles.actions}>
@@ -461,7 +534,8 @@ export default function HeadshotImport({
               castMembers={castMembers}
               nameErrors={showNameErrors ? nameErrors : {}}
               disabled={isBusy}
-              onRename={(key, name) => update(key, { name })}
+              renderMatch={renderMatch}
+              onRename={rename}
               onAdjust={(key) => setEditing({ key })}
               onRemove={remove}
             />

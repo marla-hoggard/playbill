@@ -21,6 +21,12 @@ export type DbCastCredit = z.infer<typeof ZDbCastCredit>;
 
 const ZNameAsBilled = z.string().trim().min(1, 'Name as billed is required');
 
+/**
+ * People the user said are not this member, from the suggested matches. Saved as distinctions once
+ * the member's own person is known, so they aren't suggested again.
+ */
+const ZRejectedPersonIds = z.array(z.string().min(1)).optional();
+
 const ZRoleFields = z.object({
   role: z.string().trim().min(1, 'Role is required'),
   isUnderstudy: z.boolean(),
@@ -29,8 +35,14 @@ const ZRoleFields = z.object({
 
 export const ZWriteCastMember = z.object({
   id: z.string().min(1).optional(), // Included if editing an existing member
-  // Links to an existing person. If omitted, an existing member keeps theirs, and a new member gets a new person
+  /**
+   * Links to an existing person. If omitted, an existing member keeps theirs, and a new member gets
+   * a new person. If editing an existing member, providing a new personId here
+   * serves as a "merge" action, combining the old and new person into one.
+   * The value here is the personId to keep, while the previous value will be removed/converted everywhere.
+   */
   personId: z.string().min(1).optional(),
+  rejectedPersonIds: ZRejectedPersonIds,
   nameAsBilled: ZNameAsBilled,
   // Null removes the headshot or bio. If omitted, an existing member keeps theirs
   headshotUrl: z.string().nullable().optional(),
@@ -108,6 +120,10 @@ export const ZImportCastMembersPayload = z.object({
   performanceId: z.string().min(1),
   members: z.array(
     ZImportedName.extend({
+      /** Links to an existing person. If editing an existing member, providing a different personId here
+       * serves as a "merge" action, combining the old and new person into the provided personId. */
+      personId: z.string().min(1).optional(),
+      rejectedPersonIds: ZRejectedPersonIds,
       // An import only ever adds or replaces a headshot, so there's no null to remove it
       headshotUrl: z.string().min(1).optional(),
       /** Where `headshotUrl` was cropped from. Only with `headshotUrl`, which replaces any old one */
@@ -117,10 +133,13 @@ export const ZImportCastMembersPayload = z.object({
        * were checking. If omitted, the member keeps theirs.
        */
       bio: z.string().trim().nullable().optional(),
-    }).refine(({ headshotUrl, headshotSource }) => !headshotSource || headshotUrl, {
-      message: 'A headshot source needs its headshot',
-      path: ['headshotSource'],
-    }),
+    }).refine(
+      ({ headshotUrl, headshotSource }) => !headshotSource || headshotUrl,
+      {
+        message: 'A headshot source needs its headshot',
+        path: ['headshotSource'],
+      },
+    ),
   ),
 });
 export type ImportCastMembersPayload = z.infer<

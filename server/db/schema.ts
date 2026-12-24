@@ -13,6 +13,7 @@ import {
   check,
   pgEnum,
   jsonb,
+  primaryKey,
 } from 'drizzle-orm/pg-core';
 import type { HeadshotSource } from '@/types/image';
 
@@ -164,6 +165,34 @@ export const people = pgTable('people', {
     .notNull(),
 });
 
+/**
+ * Two people the user said are not the same person, so neither is suggested as a match for the
+ * other again. Each pair is stored once, with the smaller id first.
+ */
+export const personDistinctions = pgTable(
+  'person_distinctions',
+  {
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    otherPersonId: text('other_person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.personId, t.otherPersonId] }),
+    check(
+      'person_distinctions_ordered',
+      sql`${t.personId} < ${t.otherPersonId}`,
+    ),
+    // The primary key covers lookups by personId
+    index('person_distinctions_other_person_idx').on(t.otherPersonId),
+  ],
+);
+
 /** A single record per person per performance, holding their name, headshot, and bio */
 export const castMembers = pgTable(
   'cast_members',
@@ -199,9 +228,12 @@ export const castMembers = pgTable(
       sql`lower(${t.nameAsBilled})`,
     ),
     index('cast_members_person_idx').on(t.personId),
-    index('cast_members_name_trgm_idx').using(
+    // Finds people by any word of a name they were billed as, ignoring accents. Postgres only uses
+    // it for this exact expression, so queries must say `immutable_unaccent(name_as_billed)` too.
+    // The function is created in migration 0009, since Drizzle doesn't manage functions.
+    index('cast_members_name_unaccent_trgm_idx').using(
       'gin',
-      t.nameAsBilled.op('gin_trgm_ops'),
+      sql`immutable_unaccent(${t.nameAsBilled}) gin_trgm_ops`,
     ),
   ],
 );

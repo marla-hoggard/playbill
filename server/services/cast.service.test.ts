@@ -345,7 +345,8 @@ describe('Cast Service - saveCast', () => {
           performanceId,
           members: [
             { ...memberA, nameAsBilled: 'Renamed' },
-            { ...memberB, personId: memberA.personId },
+            memberB,
+            { nameAsBilled: 'New member', personId: memberA.personId },
           ],
           roles: [],
         }),
@@ -1316,5 +1317,467 @@ describe('Cast Service - getCastNames', () => {
 
   it('should throw for a performance that does not exist', async () => {
     await expect(CastService.getCastNames('missing')).rejects.toThrow(NotFoundError);
+  });
+});
+
+describe('Cast Service - linking and merging people', () => {
+  let performanceId: string;
+
+  beforeEach(async () => {
+    performanceId = (await addShow()).id;
+  });
+
+  /** Saves a show whose cast is these names, returning each member's person */
+  async function addCast(show: string, ...names: string[]) {
+    const { castMembers } = await CastService.saveCast({
+      performanceId: (await addShow(show)).id,
+      ...toCast(...names),
+    });
+    return castMembers;
+  }
+
+  async function getDistinctions() {
+    const rows = await testDb.select().from(schema.personDistinctions);
+    return rows.map(({ personId, otherPersonId }) => [personId, otherPersonId]);
+  }
+
+  const sorted = (a: string, b: string) => [a, b].sort();
+
+  describe('saveCast', () => {
+    it('should move every member of the old person when a saved member is linked to another', async () => {
+      const [jane] = await addCast('Macbeth', 'Jane Doe');
+      const [duplicate] = await addCast('Othello', 'Jane Doh');
+      const { castMembers } = await CastService.saveCast({
+        performanceId,
+        members: [{ nameAsBilled: 'Jane Doh', personId: duplicate.personId }],
+        roles: [],
+      });
+
+      const result = await CastService.saveCast({
+        performanceId,
+        members: [{ ...castMembers[0], personId: jane.personId }],
+        roles: [],
+      });
+
+      expect(result.castMembers[0].personId).toBe(jane.personId);
+      expect(await getPersonIds()).toEqual([jane.personId]);
+      const performer = await CastService.getPerformerById(jane.personId);
+      expect(performer.performances.map(({ name }) => name).sort()).toEqual([
+        'Hamlet',
+        'Macbeth',
+        'Othello',
+      ]);
+    });
+
+    it('should keep who the old person was marked as different from', async () => {
+      const [jane, sam, other] = await addCast(
+        'Macbeth',
+        'Jane Doe',
+        'Sam Smith',
+        'Pat Lee',
+      );
+      const [duplicate] = await CastService.saveCast({
+        performanceId,
+        members: [
+          {
+            nameAsBilled: 'Jane Doh',
+            rejectedPersonIds: [sam.personId, jane.personId],
+          },
+        ],
+        roles: [],
+      }).then(({ castMembers }) => castMembers);
+      // Marked as different from Pat Lee too, from Jane's side
+      await CastService.saveCast({
+        performanceId: (await addShow('Othello')).id,
+        members: [
+          {
+            nameAsBilled: 'Jane Doe',
+            personId: jane.personId,
+            rejectedPersonIds: [other.personId],
+          },
+        ],
+        roles: [],
+      });
+
+      await CastService.saveCast({
+        performanceId,
+        members: [{ ...duplicate, personId: jane.personId }],
+        roles: [],
+      });
+
+      // The pair of Jane with her own duplicate is dropped
+      expect((await getDistinctions()).sort()).toEqual(
+        [
+          sorted(jane.personId, sam.personId),
+          sorted(jane.personId, other.personId),
+        ].sort(),
+      );
+    });
+
+    it('should keep the smaller id first when a merge reverses a pair', async () => {
+      // Ids chosen so that "b" and "c" are stored as (b, c), and merging c into a makes (a, b)
+      const people = ['a', 'b', 'c'].map((id) =>
+        createTestPerson({ id, canonicalName: `Person ${id}` }),
+      );
+      await testDb.insert(schema.people).values(people);
+      const shows = await Promise.all(['Macbeth', 'Othello'].map(addShow));
+      const [memberC] = await testDb
+        .insert(schema.castMembers)
+        .values([
+          createTestCastMember(shows[0].id, 'a', { nameAsBilled: 'Jane Doe' }),
+          createTestCastMember(shows[1].id, 'b', { nameAsBilled: 'Sam Smith' }),
+          createTestCastMember(performanceId, 'c', { nameAsBilled: 'Jane Doh' }),
+        ])
+        .returning()
+        .then((rows) => rows.slice(2));
+      await testDb
+        .insert(schema.personDistinctions)
+        .values({ personId: 'b', otherPersonId: 'c' });
+
+      await CastService.saveCast({
+        performanceId,
+        members: [{ id: memberC.id, nameAsBilled: 'Jane Doh', personId: 'a' }],
+        roles: [],
+      });
+
+      expect(await getDistinctions()).toEqual([['a', 'b']]);
+    });
+
+    it('should refuse to merge people who are both in another cast, and change nothing', async () => {
+      const [jane, duplicate] = await addCast('Macbeth', 'Jane Doe', 'Jane Doh');
+      const initial = await CastService.saveCast({
+        performanceId,
+        members: [{ nameAsBilled: 'Jane Doh', personId: duplicate.personId }],
+        roles: [],
+      });
+
+      const save = CastService.saveCast({
+        performanceId,
+        members: [{ ...initial.castMembers[0], personId: jane.personId }],
+        roles: [],
+      });
+
+      await expect(save).rejects.toBeInstanceOf(DuplicateResourceError);
+      await expect(save).rejects.toThrow(
+        'both in the cast of Macbeth (Jan 15, 2024)',
+      );
+      expect(await PerformanceService.getPerformanceById(performanceId)).toEqual(
+        initial,
+      );
+    });
+
+    it('should save who a member was marked as different from, once they have a person', async () => {
+      const [jane, sam] = await addCast('Macbeth', 'Jane Doe', 'Sam Smith');
+
+      const { castMembers } = await CastService.saveCast({
+        performanceId,
+        members: [
+          {
+            nameAsBilled: 'Jane Doh',
+            rejectedPersonIds: [jane.personId, 'missing'],
+          },
+          {
+            nameAsBilled: 'Sam Smith',
+            personId: sam.personId,
+            // Contradicts the link, so there's nothing to save
+            rejectedPersonIds: [sam.personId],
+          },
+        ],
+        roles: [],
+      });
+
+      expect(await getDistinctions()).toEqual([
+        sorted(castMembers[0].personId, jane.personId),
+      ]);
+    });
+  });
+
+  describe('importCastMembers', () => {
+    it('should link a new member to an existing person', async () => {
+      const [jane] = await addCast('Macbeth', 'Jane Doe');
+
+      const result = await CastService.importCastMembers({
+        performanceId,
+        members: [
+          { nameAsBilled: 'Jane Doe', personId: jane.personId, headshotUrl: 'jane.jpg' },
+          { nameAsBilled: 'Sam Smith' },
+        ],
+      });
+
+      assert(result.saved);
+      expect(result.performance.castMembers.map((m) => m.personId)).toEqual([
+        jane.personId,
+        expect.not.stringMatching(jane.personId),
+      ]);
+    });
+
+    it('should merge the person of a member already in the cast', async () => {
+      const [jane] = await addCast('Macbeth', 'Jane Doe');
+      await CastService.importCastMembers({
+        performanceId,
+        members: [{ nameAsBilled: 'Jane Doe' }],
+      });
+
+      const result = await CastService.importCastMembers({
+        performanceId,
+        members: [{ nameAsBilled: 'Jane Doe', personId: jane.personId }],
+      });
+
+      assert(result.saved);
+      expect(result.performance.castMembers[0].personId).toBe(jane.personId);
+      expect(await getPersonIds()).toEqual([jane.personId]);
+    });
+
+    it('should save who a new member was marked as different from', async () => {
+      const [jane] = await addCast('Macbeth', 'Jane Doe');
+
+      const result = await CastService.importCastMembers({
+        performanceId,
+        members: [{ nameAsBilled: 'Jane Doe', rejectedPersonIds: [jane.personId] }],
+      });
+
+      assert(result.saved);
+      expect(await getDistinctions()).toEqual([
+        sorted(result.performance.castMembers[0].personId, jane.personId),
+      ]);
+    });
+
+    it('should throw NotFoundError for a person who does not exist', async () => {
+      await expect(
+        CastService.importCastMembers({
+          performanceId,
+          members: [{ nameAsBilled: 'Jane Doe', personId: 'missing' }],
+        }),
+      ).rejects.toBeInstanceOf(NotFoundError);
+    });
+  });
+});
+
+describe('Cast Service - findPossibleMatches', () => {
+  let performanceId: string;
+
+  beforeEach(async () => {
+    performanceId = (await addShow()).id;
+  });
+
+  /** Adds a performance with these members, each with one role */
+  async function addCast(
+    name: string,
+    datePerformed: string,
+    members: { nameAsBilled: string; personId?: string; headshotUrl?: string }[],
+  ) {
+    const show = await PerformanceService.createPerformance({
+      name,
+      city: 'New York',
+      state: 'NY',
+      country: 'USA',
+      datePerformed,
+      seenBy: [],
+    });
+    const { castMembers } = await CastService.saveCast({
+      performanceId: show.id,
+      members,
+      roles: members.map(({ nameAsBilled }) => toRole(nameAsBilled, `${name} role`)),
+    });
+    return castMembers;
+  }
+
+  const find = (...names: (string | { name: string; personId?: string })[]) =>
+    CastService.findPossibleMatches({
+      performanceId,
+      names: names.map((name) => (typeof name === 'string' ? { name } : name)),
+    });
+
+  /** Each name's matches, as the name they were last billed as and how strongly it matched */
+  const summarize = (results: Awaited<ReturnType<typeof find>>) =>
+    results.map(({ matches }) =>
+      matches.map(({ strength, appearances }) => [
+        appearances[0].nameAsBilled,
+        strength,
+      ]),
+    );
+
+  it('should return nothing when given no names', async () => {
+    expect(await find()).toEqual([]);
+  });
+
+  it('should return every performance of a match, most recent first, with roles and headshots', async () => {
+    const [jane] = await addCast('Othello', '2022-03-01', [
+      { nameAsBilled: 'Jane A. Doe', headshotUrl: 'old.jpg' },
+    ]);
+    await addCast('Macbeth', '2023-05-01', [
+      { nameAsBilled: 'Jane Doe', personId: jane.personId, headshotUrl: 'new.jpg' },
+    ]);
+
+    const [result] = await find('Jane Doe');
+
+    expect(result).toEqual({
+      name: 'Jane Doe',
+      matches: [
+        {
+          personId: jane.personId,
+          strength: 'exact',
+          appearances: [
+            {
+              id: expect.any(String),
+              name: 'Macbeth',
+              datePerformed: '2023-05-01',
+              nameAsBilled: 'Jane Doe',
+              headshotUrl: 'new.jpg',
+              roles: [
+                {
+                  id: expect.any(String),
+                  role: 'Macbeth role',
+                  isUnderstudy: false,
+                  performed: null,
+                },
+              ],
+            },
+            expect.objectContaining({ name: 'Othello', headshotUrl: 'old.jpg' }),
+          ],
+        },
+      ],
+    });
+  });
+
+  it('should match names printed differently, including by accents on every word', async () => {
+    await addCast('Macbeth', '2023-05-01', [
+      { nameAsBilled: 'Chloë Jésus' },
+      { nameAsBilled: 'José Ellery-Vance' },
+      { nameAsBilled: 'Christopher Jefferson Lee' },
+      { nameAsBilled: 'Jen Gray Green' },
+      { nameAsBilled: 'Søren Kierkegaard' },
+    ]);
+
+    expect(
+      summarize(
+        await find(
+          'CHLOË JÉSUS',
+          'Chloe Jesus',
+          'Jose Ellery Vance',
+          'Chris Lee',
+          'Jennifer Grey',
+          'Soren Kierkegaard',
+        ),
+      ),
+    ).toEqual([
+      [['Chloë Jésus', 'exact']],
+      [['Chloë Jésus', 'loose']],
+      [['José Ellery-Vance', 'loose']],
+      [['Christopher Jefferson Lee', 'similar']],
+      [['Jen Gray Green', 'similar']],
+      [['Søren Kierkegaard', 'loose']],
+    ]);
+  });
+
+  it('should find a nickname even when the surname is misspelled', async () => {
+    // Neither word is close to "Bob Gray", so only the nickname finds them
+    await addCast('Macbeth', '2023-05-01', [{ nameAsBilled: 'Robert Grey' }]);
+
+    expect(summarize(await find('Bob Gray'))).toEqual([
+      [['Robert Grey', 'similar']],
+    ]);
+  });
+
+  it('should not match people who only share a last name, or no name at all', async () => {
+    await addCast('Macbeth', '2023-05-01', [
+      { nameAsBilled: 'Jane Smith' },
+      { nameAsBilled: 'Jennifer Green' },
+      { nameAsBilled: 'Robert Roe' },
+    ]);
+
+    expect(summarize(await find('John Smith', 'Jennifer Grey', 'Pat Lee'))).toEqual([
+      [],
+      [],
+      [],
+    ]);
+  });
+
+  it('should rank closer matches first, and return at most five', async () => {
+    await addCast('Macbeth', '2023-05-01', [
+      { nameAsBilled: 'Jonathan Smyth' },
+      { nameAsBilled: 'Jon Smyth' },
+      { nameAsBilled: 'Jon Smith' },
+      { nameAsBilled: 'Jön Smith' },
+    ]);
+    await addCast('Othello', '2022-05-01', [
+      { nameAsBilled: 'Jonathan Smith' },
+      { nameAsBilled: 'Jon Smith Jr.' },
+    ]);
+
+    const [{ matches }] = await find('Jon Smith');
+
+    expect(matches.map(({ appearances }) => appearances[0].nameAsBilled)).toEqual([
+      'Jon Smith',
+      'Jön Smith',
+      'Jon Smith Jr.',
+      'Jonathan Smith',
+      'Jon Smyth',
+    ]);
+  });
+
+  it('should use the closest of the names a person was billed as', async () => {
+    const [person] = await addCast('Othello', '2022-03-01', [
+      { nameAsBilled: 'Jane Doh' },
+    ]);
+    await addCast('Macbeth', '2023-05-01', [
+      { nameAsBilled: 'Jane Doe', personId: person.personId },
+    ]);
+
+    const [{ matches }] = await find('Jane Doe');
+
+    expect(matches.map(({ personId, strength }) => [personId, strength])).toEqual([
+      [person.personId, 'exact'],
+    ]);
+  });
+
+  it('should leave out anyone already in this cast', async () => {
+    const [jane] = await addCast('Macbeth', '2023-05-01', [{ nameAsBilled: 'Jane Doe' }]);
+    await CastService.saveCast({
+      performanceId,
+      members: [{ nameAsBilled: 'Jane Doe', personId: jane.personId }],
+      roles: [],
+    });
+
+    expect(summarize(await find('Jane Doe'))).toEqual([[]]);
+  });
+
+  it('should leave out people marked as different from a saved member, but not from a new name', async () => {
+    const [jane] = await addCast('Macbeth', '2023-05-01', [{ nameAsBilled: 'Jane Doe' }]);
+    const { castMembers } = await CastService.saveCast({
+      performanceId,
+      members: [{ nameAsBilled: 'Jane Doh', rejectedPersonIds: [jane.personId] }],
+      roles: [],
+    });
+
+    expect(
+      summarize(
+        await find(
+          { name: 'Jane Doe', personId: castMembers[0].personId },
+          'Jane Doe',
+        ),
+      ),
+    ).toEqual([[], [['Jane Doe', 'exact']]]);
+  });
+
+  it('should include people marked as different, marked as such, only when asked to', async () => {
+    const [jane] = await addCast('Macbeth', '2023-05-01', [{ nameAsBilled: 'Jane Doe' }]);
+    const [jan] = await addCast('Othello', '2022-03-01', [{ nameAsBilled: 'Jan Doe' }]);
+    const { castMembers } = await CastService.saveCast({
+      performanceId,
+      members: [{ nameAsBilled: 'Jane Doh', rejectedPersonIds: [jane.personId] }],
+      roles: [],
+    });
+
+    const [{ matches }] = await CastService.findPossibleMatches({
+      performanceId,
+      names: [{ name: 'Jane Doe', personId: castMembers[0].personId }],
+      includeRejected: true,
+    });
+
+    expect(matches.map(({ personId, wasRejected }) => [personId, wasRejected])).toEqual([
+      [jane.personId, true],
+      [jan.personId, undefined],
+    ]);
   });
 });

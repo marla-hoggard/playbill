@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Trash2 as TrashIcon } from 'lucide-react';
 import type { CastMemberErrors } from '@/actions/cast';
 import Badge from '@/components/ui/Badge/badge';
@@ -16,6 +17,8 @@ interface MemberRowProps {
   isNew: boolean;
   onChange: (changes: Partial<MemberRowState>) => void;
   onDelete: () => void;
+  /** Shown under the name, such as people from other shows this may be */
+  children?: ReactNode;
 }
 
 export function MemberRow({
@@ -25,6 +28,7 @@ export function MemberRow({
   isNew,
   onChange,
   onDelete,
+  children,
 }: MemberRowProps) {
   const fieldId = (field: string) => `${row.key}-${field}`;
   const rowName = row.nameAsBilled.trim() || 'unnamed cast member';
@@ -72,6 +76,7 @@ export function MemberRow({
             </Button>
           )}
         </div>
+        {children}
         {row.bio !== null && (
           <Textarea
             id={fieldId('bio')}

@@ -1,3 +1,7 @@
+import {
+  type MatchDecisions,
+  toPersonFields,
+} from '@/components/performances/person-match/match-decisions';
 import { findByName } from '@/lib/match-names';
 import type { ImportCastMembersPayload } from '@/types/cast';
 import type { FoundBio } from '@/types/ai';
@@ -123,13 +127,14 @@ export function getOtherErrors(others: OtherBio[], rows: BioRow[]): Record<strin
 
 /**
  * The changes to save, for `importBios`: each changed bio, with an emptied one as null, which
- * removes it, and each person the user added to the cast. Nobody else is included, so nobody else
- * changes.
+ * removes it, and each person the user added to the cast, with what the user said about the people
+ * from other shows they may be. Nobody else is included, so nobody else changes.
  */
 export function toImportPayload(
   performanceId: string,
   rows: BioRow[],
   others: OtherBio[],
+  decisions: MatchDecisions = {},
 ): ImportCastMembersPayload {
   return {
     performanceId,
@@ -145,6 +150,7 @@ export function toImportPayload(
           nameAsBilled: name.trim(),
           isConfirmedNew: true,
           bio: bio.trim() || null,
+          ...toPersonFields(decisions, name),
         })),
     ],
   };

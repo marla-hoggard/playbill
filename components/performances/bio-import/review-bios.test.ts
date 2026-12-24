@@ -1,4 +1,8 @@
 import { describe, it, expect } from 'vitest';
+import {
+  linkPerson,
+  rejectPerson,
+} from '@/components/performances/person-match/match-decisions';
 import type { FoundBio } from '@/types/ai';
 import {
   applyReadBios,
@@ -137,5 +141,24 @@ describe('toImportPayload', () => {
         { nameAsBilled: 'Ingrid Michaelson', isConfirmedNew: true, bio: 'Ingrid bio' },
       ],
     });
+  });
+});
+
+describe('toImportPayload with people from other shows', () => {
+  it('links or rules out people only for those added to the cast', () => {
+    const others = [
+      { key: 'a', name: 'Ingrid Michaelson', role: '', bio: '', target: { type: 'new' as const } },
+      { key: 'b', name: 'Sam Smith', role: '', bio: '', target: { type: 'new' as const } },
+      { key: 'c', name: 'Bekah Brunstetter', role: '', bio: '', target: { type: 'none' as const } },
+    ];
+    const match = { personId: 'ingrid', strength: 'exact' as const, appearances: [] };
+    let decisions = linkPerson({}, 'Ingrid Michaelson', match);
+    decisions = rejectPerson(decisions, 'Sam Smith', { ...match, personId: 'other-sam' });
+    decisions = linkPerson(decisions, 'Bekah Brunstetter', { ...match, personId: 'bekah' });
+
+    expect(toImportPayload('show', createBioRows(members), others, decisions).members).toEqual([
+      { nameAsBilled: 'Ingrid Michaelson', isConfirmedNew: true, bio: null, personId: 'ingrid' },
+      { nameAsBilled: 'Sam Smith', isConfirmedNew: true, bio: null, rejectedPersonIds: ['other-sam'] },
+    ]);
   });
 });

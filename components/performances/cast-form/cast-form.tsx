@@ -16,7 +16,24 @@ import {
   useWarnBeforeLeaving,
 } from '@/components/layout/unsaved-changes';
 import EditTitle from '@/components/performances/edit-title/edit-title';
-import { findByName, parseNames } from '@/lib/match-names';
+import {
+  getDecision,
+  getLinkedElsewhere,
+  getOpenMatches,
+  hasAnswers,
+  linkPerson,
+  type MatchDecisions,
+  rejectPerson,
+  renameDecision,
+  toPersonFields,
+  unlinkPerson,
+  unrejectPerson,
+} from '@/components/performances/person-match/match-decisions';
+import MatchCheck from '@/components/performances/person-match/match-check';
+import PersonMatchSuggestion from '@/components/performances/person-match/person-match';
+import { usePossibleMatches } from '@/components/performances/person-match/use-possible-matches';
+import Headshot from '@/components/ui/Headshot/headshot';
+import { findByName, getNameKey, parseNames } from '@/lib/match-names';
 import type { FoundRole } from '@/types/ai';
 import type {
   PerformanceCastCredit,
@@ -86,6 +103,15 @@ export function CastForm({
   const [isReading, setIsReading] = useState(false);
   // Pairs of similar names that the user said are different people
   const [differentPeople, setDifferentPeople] = useState<string[]>([]);
+  /** What the user said about people from other shows each member may be, saved with them */
+  const [decisions, setDecisions] = useState<MatchDecisions>({});
+  /**
+   * How many times the user asked to check every saved member for people from other shows. Until
+   * they do, a saved member is only checked once renamed, since they were likely checked before.
+   */
+  const [savedChecks, setSavedChecks] = useState(0);
+  /** Whether those checks show people already marked "Not them" again, to catch a mistake */
+  const [includeRejected, setIncludeRejected] = useState(false);
   const [newNames, setNewNames] = useState('');
   const [unexpectedNames, setUnexpectedNames] = useState<string[]>([]);
   const [memberErrors, setMemberErrors] = useState<
@@ -95,6 +121,7 @@ export function CastForm({
     {},
   );
   const addedRowCount = useRef(0);
+  const form = useRef<HTMLFormElement>(null);
   const membersHeading = useRef<HTMLHeadingElement>(null);
   const rolesHeading = useRef<HTMLHeadingElement>(null);
 
@@ -115,16 +142,64 @@ export function CastForm({
     setCast(getSavedCast(castMembers, castList));
     setIsReading(false);
     setDifferentPeople([]);
+    setDecisions({});
+    setSavedChecks(0);
     setNewNames('');
     setUnexpectedNames([]);
     setMemberErrors({});
     setRoleErrors({});
   }
 
+  const savedById = new Map(castMembers.map((member) => [member.id, member]));
+  const personIdOf = (row: MemberRowState) => (row.id ? savedById.get(row.id)?.personId : undefined);
+  /**
+   * New members are always checked for people from other shows. A saved member is only checked
+   * once renamed, or when the user asks to check everyone, since they already have their person.
+   */
+  const isChecked = (row: MemberRowState) => {
+    const saved = row.id ? savedById.get(row.id) : undefined;
+    return (
+      !saved ||
+      savedChecks > 0 ||
+      getNameKey(saved.nameAsBilled) !== getNameKey(row.nameAsBilled)
+    );
+  };
+  const checkedRows = members.filter(isChecked);
+  const checkedNames = checkedRows.map(({ nameAsBilled }) => nameAsBilled);
+  const { getMatches, isChecking } = usePossibleMatches(
+    performanceId,
+    checkedRows.map((row) => ({ name: row.nameAsBilled, personId: personIdOf(row) })),
+    {
+      // Saving changes who's in which show, so everything is looked up again afterwards
+      version: `${formVersion}.${savedChecks}`,
+      // Only for a check the user asked for, not a rename or a new name
+      includeRejected: savedChecks > 0 && includeRejected,
+    },
+  );
+  // Nobody already in this cast is offered, since one person can only be in it once
+  const peopleInCast = castMembers.map(({ personId }) => personId);
+  const getMatchProps = (row: MemberRowState) => ({
+    matches: getMatches(row.nameAsBilled, personIdOf(row)),
+    decision: getDecision(decisions, row.nameAsBilled),
+    linkedElsewhere: new Set([
+      ...getLinkedElsewhere(decisions, row.nameAsBilled, checkedNames),
+      ...peopleInCast,
+    ]),
+  });
+  const rowsWithOpenMatches = checkedRows.filter((row) => {
+    const { matches, decision, linkedElsewhere } = getMatchProps(row);
+    return getOpenMatches(matches, decision, linkedElsewhere).length > 0;
+  });
+  // A new member's answers count as part of adding them, which is a change already
+  const hasUnsavedAnswers = members.some(
+    (row) => row.id && isChecked(row) && hasAnswers(getDecision(decisions, row.nameAsBilled)),
+  );
+
   // Compared by value, so changes that are undone don't count
   const hasUnsavedChanges =
     newNames.trim() !== '' ||
     isReading ||
+    hasUnsavedAnswers ||
     JSON.stringify(cast) !==
       JSON.stringify(getSavedCast(castMembers, castList));
   useWarnBeforeLeaving(hasUnsavedChanges);
@@ -169,6 +244,11 @@ export function CastForm({
   };
 
   const updateMember = (key: string, changes: Partial<MemberRowState>) => {
+    if (changes.nameAsBilled !== undefined) {
+      const oldName = members.find((row) => row.key === key)?.nameAsBilled ?? '';
+      const newName = changes.nameAsBilled;
+      setDecisions((current) => renameDecision(current, oldName, newName));
+    }
     setMembers((prev) =>
       prev.map((row) => (row.key === key ? { ...row, ...changes } : row)),
     );
@@ -221,6 +301,15 @@ export function CastForm({
     hasSavedCast ? members.filter(({ id }) => !id).map(({ key }) => key) : [],
   );
 
+  /** Scrolls to a member's name, which is where their suggestions are */
+  const jumpToMember = (key: string) => {
+    const input = form.current?.querySelector<HTMLInputElement>(
+      `#${CSS.escape(`${key}-nameAsBilled`)}`,
+    );
+    input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    input?.focus({ preventScroll: true });
+  };
+
   const memberKeysWithRoles = new Set(roles.map((row) => row.memberKey));
   const membersWithoutRoles = members.filter(
     ({ key }) => !memberKeysWithRoles.has(key),
@@ -244,7 +333,10 @@ export function CastForm({
     startTransition(async () => {
       const failure = await saveCast({
         performanceId,
-        members: members.map(memberFromRow),
+        members: members.map((row) => ({
+          ...memberFromRow(row),
+          ...(isChecked(row) && toPersonFields(decisions, row.nameAsBilled)),
+        })),
         roles: submittedRoles.map((row) => roleFromRow(row, members)),
       });
       setMemberErrors(
@@ -269,7 +361,7 @@ export function CastForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} className={styles.form} noValidate>
+    <form ref={form} onSubmit={handleSubmit} className={styles.form} noValidate>
       <header>
         <EditTitle
           title="Edit Cast"
@@ -361,9 +453,55 @@ export function CastForm({
                 isNew={newMemberKeys.has(row.key)}
                 onChange={(changes) => updateMember(row.key, changes)}
                 onDelete={() => deleteMember(row.key)}
-              />
+              >
+                {isChecked(row) && (
+                  <PersonMatchSuggestion
+                    name={row.nameAsBilled}
+                    {...getMatchProps(row)}
+                    ownHeadshot={
+                      row.headshotUrl && (
+                        <Headshot
+                          name={row.nameAsBilled}
+                          imageUrl={row.headshotUrl}
+                          alt=""
+                          size="lg"
+                        />
+                      )
+                    }
+                    disabled={isPending}
+                    onLink={(match) =>
+                      setDecisions((current) => linkPerson(current, row.nameAsBilled, match))
+                    }
+                    onUnlink={() =>
+                      setDecisions((current) => unlinkPerson(current, row.nameAsBilled))
+                    }
+                    onReject={(match) =>
+                      setDecisions((current) =>
+                        rejectPerson(current, row.nameAsBilled, match),
+                      )
+                    }
+                    onUnreject={(personId) =>
+                      setDecisions((current) =>
+                        unrejectPerson(current, row.nameAsBilled, personId),
+                      )
+                    }
+                    onRename={(nameAsBilled) => updateMember(row.key, { nameAsBilled })}
+                  />
+                )}
+              </MemberRow>
             ))}
           </ul>
+        )}
+        {hasSavedCast && (
+          <MatchCheck
+            checks={savedChecks}
+            isChecking={isChecking}
+            openCount={rowsWithOpenMatches.length}
+            includeRejected={includeRejected}
+            disabled={isPending}
+            onCheck={() => setSavedChecks((count) => count + 1)}
+            onIncludeRejectedChange={setIncludeRejected}
+          />
         )}
         <AddNames
           key={formVersion}
@@ -407,6 +545,30 @@ export function CastForm({
               setDifferentPeople((prev) => [...prev, key])
             }
           />
+          {rowsWithOpenMatches.length > 0 && (
+            <div className={styles.unexpected} role="status">
+              <p className={styles.unexpectedMessage}>
+                {rowsWithOpenMatches.length === 1
+                  ? 'This name may be someone from another show.'
+                  : `These ${rowsWithOpenMatches.length} names may be people from other shows.`}{' '}
+                Check them under Cast members, or save without deciding.
+              </p>
+              <ul className={styles.unexpectedList}>
+                {rowsWithOpenMatches.map(({ key, nameAsBilled }) => (
+                  <li key={key}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => jumpToMember(key)}
+                    >
+                      {nameAsBilled}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </CastListPhoto>
         {members.length > 0 && (
           <>
