@@ -1,5 +1,5 @@
 {
-  "id": "577ea131-8b26-4466-9fae-5606f4d05043",
+  "id": "58ad0719-068d-4208-9a08-b30a89208443",
   "prevId": "423b1bf6-0e28-4180-987a-7cda64591419",
   "version": "7",
   "dialect": "postgresql",
@@ -334,15 +334,14 @@
           "method": "btree",
           "with": {}
         },
-        "cast_members_name_trgm_idx": {
-          "name": "cast_members_name_trgm_idx",
+        "cast_members_name_unaccent_trgm_idx": {
+          "name": "cast_members_name_unaccent_trgm_idx",
           "columns": [
             {
-              "expression": "name_as_billed",
-              "isExpression": false,
+              "expression": "immutable_unaccent(\"name_as_billed\") gin_trgm_ops",
               "asc": true,
-              "nulls": "last",
-              "opclass": "gin_trgm_ops"
+              "isExpression": true,
+              "nulls": "last"
             }
           ],
           "isUnique": false,

@@ -228,9 +228,12 @@ export const castMembers = pgTable(
       sql`lower(${t.nameAsBilled})`,
     ),
     index('cast_members_person_idx').on(t.personId),
-    index('cast_members_name_trgm_idx').using(
+    // Finds people by any word of a name they were billed as, ignoring accents. Postgres only uses
+    // it for this exact expression, so queries must say `immutable_unaccent(name_as_billed)` too.
+    // The function is created in migration 0009, since Drizzle doesn't manage functions.
+    index('cast_members_name_unaccent_trgm_idx').using(
       'gin',
-      t.nameAsBilled.op('gin_trgm_ops'),
+      sql`immutable_unaccent(${t.nameAsBilled}) gin_trgm_ops`,
     ),
   ],
 );

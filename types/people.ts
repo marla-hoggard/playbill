@@ -75,7 +75,7 @@ export type FindPossibleMatchesPayload = z.infer<
 
 /**
  * How closely a suggested person's name matches: the same name ignoring case and spaces, the same
- * apart from accents and punctuation, or only a similar spelling
+ * apart from accents and punctuation, or by the word rules in `matchNames`
  */
 export const ZMatchStrength = z.enum(['exact', 'loose', 'similar']);
 export type MatchStrength = z.infer<typeof ZMatchStrength>;

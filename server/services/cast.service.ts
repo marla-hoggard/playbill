@@ -14,14 +14,20 @@ import {
 import {
   type FindPossibleMatchesPayload,
   type MatchAppearance,
-  type MatchStrength,
   type NameMatches,
   Performer,
   type PersonMatch,
   PerformerSummary,
   ZFindPossibleMatchesPayload,
 } from '@/types/people';
-import { findByName, getNameKey, isSimilarName } from '@/lib/match-names';
+import {
+  compareNameMatches,
+  findByName,
+  getNameKey,
+  getSearchWords,
+  matchNames,
+  type NameComparison,
+} from '@/lib/match-names';
 import { formatDate } from '@/lib/format';
 import { generateId } from '../db/id';
 import { classifyDbError } from '../db/errors';
@@ -39,13 +45,8 @@ import {
 type CastMemberRow = Omit<DbCastMember, 'createdAt'>;
 type CastCreditRow = Omit<DbCastCredit, 'createdAt'>;
 
-/**
- * How similar two names must be to suggest they're one person, as pg_trgm's `similarity`, from 0 to
- * 1. High enough to find "Chris Smith" for "Christopher Smith" and "Jon Smith" for "John Smith" while leaving out "Jane Smith" for "John Smith"
- */
-const MIN_NAME_SIMILARITY = 0.5;
-const MAX_MATCHES_PER_NAME = 3;
-const MATCH_STRENGTH_ORDER: MatchStrength[] = ['exact', 'loose', 'similar'];
+/** More than one, better to check a few unlikely people than miss the right one */
+const MAX_MATCHES_PER_NAME = 5;
 
 /** Nothing is saved until every name is matched to a member or confirmed as new */
 export type ImportCastResult =
@@ -313,86 +314,42 @@ function createCastService(db: Db) {
      * they've been billed as, for the user to link or mark as different. Anyone already in this
      * performance's cast is left out, and so is anyone marked as different from a name's `personId`.
      *
+     * Postgres finds every saved name that shares a close word with a name (see `getSearchWords`),
+     * and `matchNames` decides which of them may be the same person.
+     *
      * Returns each name with its matches, in the order the names were given.
      */
     async findPossibleMatches(
       data: FindPossibleMatchesPayload,
     ): Promise<NameMatches[]> {
       const { performanceId, names } = ZFindPossibleMatchesPayload.parse(data);
-      if (!names.length) return [];
-
-      // `%` finds names above pg_trgm's default threshold using the trigram index, and the
-      // similarity check then narrows them down. Both ignore case and punctuation, but not accents.
-      const nameList = sql.join(
-        names.map(({ name }) => sql`${name}`),
-        sql`, `,
+      const searches = names.flatMap(({ name, personId }, index) =>
+        getSearchWords(name).map((word) => ({
+          index,
+          word,
+          personId: personId ?? null,
+        })),
       );
-      const { rows: found } = await db.execute<{
-        index: number;
-        personId: string;
-        nameAsBilled: string;
-        similarity: number;
-      }>(sql`
-        select
-          (n.ordinality - 1)::int as "index",
-          m.person_id as "personId",
-          m.name_as_billed as "nameAsBilled",
-          similarity(m.name_as_billed, n.name) as "similarity"
-        from unnest(array[${nameList}]::text[]) with ordinality as n(name, ordinality)
-        join ${schema.castMembers} m on m.name_as_billed % n.name
-        where similarity(m.name_as_billed, n.name) >= ${MIN_NAME_SIMILARITY}
-          and not exists (
-            select 1 from ${schema.castMembers} here
-            where here.performance_id = ${performanceId}
-              and here.person_id = m.person_id
-          )
-      `);
 
-      const checkedPersonIds = names.flatMap(({ personId }) =>
-        personId ? [personId] : [],
-      );
-      const distinctions = checkedPersonIds.length
-        ? await db
-            .select()
-            .from(schema.personDistinctions)
-            .where(
-              or(
-                inArray(schema.personDistinctions.personId, checkedPersonIds),
-                inArray(
-                  schema.personDistinctions.otherPersonId,
-                  checkedPersonIds,
-                ),
-              ),
-            )
+      const found = searches.length
+        ? await findCandidateNames(db, performanceId, searches)
         : [];
-      const areDistinct = (a: string, b: string) =>
-        distinctions.some(
-          ({ personId, otherPersonId }) =>
-            (personId === a && otherPersonId === b) ||
-            (personId === b && otherPersonId === a),
-        );
 
       // Each person's best match for each name, since they may have been billed several ways
-      const bestByName = names.map(({ name, personId: checkedId }, index) => {
-        const best = new Map<
-          string,
-          { strength: MatchStrength; similarity: number }
-        >();
+      const bestByName = names.map(({ name }, index) => {
+        const best = new Map<string, NameComparison>();
         for (const row of found) {
           if (row.index !== index) continue;
-          if (checkedId && areDistinct(checkedId, row.personId)) continue;
-          const match = {
-            strength: getMatchStrength(name, row.nameAsBilled),
-            similarity: row.similarity,
-          };
+          const match = matchNames(name, row.nameAsBilled);
+          if (!match) continue;
           const previous = best.get(row.personId);
-          if (!previous || compareMatches(match, previous) < 0) {
+          if (!previous || compareNameMatches(match, previous) < 0) {
             best.set(row.personId, match);
           }
         }
         return [...best]
           .map(([personId, match]) => ({ personId, ...match }))
-          .sort(compareMatches)
+          .sort(compareNameMatches)
           .slice(0, MAX_MATCHES_PER_NAME);
       });
 
@@ -678,20 +635,67 @@ async function fetchExistingPersonIds(
   return new Set(existingPeople.map(({ id }) => id));
 }
 
-function getMatchStrength(name: string, match: string): MatchStrength {
-  if (getNameKey(name) === getNameKey(match)) return 'exact';
-  return isSimilarName(name, match) ? 'loose' : 'similar';
-}
+/** An array of values for a query, as `array[$1, $2]::type`, since Drizzle can't pass one as a parameter */
+const toSqlArray = (values: (string | number | null)[], type: string) =>
+  sql`array[${sql.join(
+    values.map((value) => sql`${value}`),
+    sql`, `,
+  )}]::${sql.raw(type)}`;
 
-/** Sorts the stronger match first, then the more similar spelling */
-function compareMatches(
-  a: { strength: MatchStrength; similarity: number },
-  b: { strength: MatchStrength; similarity: number },
-): number {
-  return (
-    MATCH_STRENGTH_ORDER.indexOf(a.strength) -
-      MATCH_STRENGTH_ORDER.indexOf(b.strength) || b.similarity - a.similarity
-  );
+/**
+ * Every saved name in other performances with a word close to one of the search words, by
+ * pg_trgm's word similarity, so "jen" finds "Jennifer Grey". Leaves out people already in this cast,
+ * and anyone marked as different from the person being checked, if there is one.
+ */
+async function findCandidateNames(
+  db: Db,
+  performanceId: string,
+  searches: { index: number; word: string; personId: string | null }[],
+) {
+  // Postgres only uses the trigram index for this exact expression, `immutable_unaccent(name_as_billed)`.
+  // Search words have no accents already: see `getSearchWords`.
+  const { rows } = await db.execute<{
+    index: number;
+    personId: string;
+    nameAsBilled: string;
+  }>(sql`
+    select distinct
+      n.index as "index",
+      m.person_id as "personId",
+      m.name_as_billed as "nameAsBilled"
+    from unnest(
+      ${toSqlArray(
+        searches.map(({ index }) => index),
+        'int[]',
+      )},
+      ${toSqlArray(
+        searches.map(({ word }) => word),
+        'text[]',
+      )},
+      ${toSqlArray(
+        searches.map(({ personId }) => personId),
+        'text[]',
+      )}
+    ) as n(index, word, checked_person_id)
+    join ${schema.castMembers} m
+      on n.word <% immutable_unaccent(m.name_as_billed)
+    where not exists (
+        select 1 from ${schema.castMembers} here
+        where here.performance_id = ${performanceId}
+          and here.person_id = m.person_id
+      )
+      -- Pairs are stored with the smaller id first. least() and greatest() skip nulls, so a name
+      -- that isn't saved yet, without a person, must be left out of this check
+      and not (
+        n.checked_person_id is not null
+        and exists (
+          select 1 from ${schema.personDistinctions} d
+          where d.person_id = least(n.checked_person_id, m.person_id)
+            and d.other_person_id = greatest(n.checked_person_id, m.person_id)
+        )
+      )
+  `);
+  return rows;
 }
 
 /** Every performance each person is in, most recent first, with their roles in billing order */

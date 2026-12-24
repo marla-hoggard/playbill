@@ -1414,6 +1414,35 @@ describe('Cast Service - linking and merging people', () => {
       );
     });
 
+    it('should keep the smaller id first when a merge reverses a pair', async () => {
+      // Ids chosen so that "b" and "c" are stored as (b, c), and merging c into a makes (a, b)
+      const people = ['a', 'b', 'c'].map((id) =>
+        createTestPerson({ id, canonicalName: `Person ${id}` }),
+      );
+      await testDb.insert(schema.people).values(people);
+      const shows = await Promise.all(['Macbeth', 'Othello'].map(addShow));
+      const [memberC] = await testDb
+        .insert(schema.castMembers)
+        .values([
+          createTestCastMember(shows[0].id, 'a', { nameAsBilled: 'Jane Doe' }),
+          createTestCastMember(shows[1].id, 'b', { nameAsBilled: 'Sam Smith' }),
+          createTestCastMember(performanceId, 'c', { nameAsBilled: 'Jane Doh' }),
+        ])
+        .returning()
+        .then((rows) => rows.slice(2));
+      await testDb
+        .insert(schema.personDistinctions)
+        .values({ personId: 'b', otherPersonId: 'c' });
+
+      await CastService.saveCast({
+        performanceId,
+        members: [{ id: memberC.id, nameAsBilled: 'Jane Doh', personId: 'a' }],
+        roles: [],
+      });
+
+      expect(await getDistinctions()).toEqual([['a', 'b']]);
+    });
+
     it('should refuse to merge people who are both in another cast, and change nothing', async () => {
       const [jane, duplicate] = await addCast('Macbeth', 'Jane Doe', 'Jane Doh');
       const initial = await CastService.saveCast({
@@ -1611,53 +1640,79 @@ describe('Cast Service - findPossibleMatches', () => {
     });
   });
 
-  it('should match names that differ by case, accents, punctuation, or a typo', async () => {
+  it('should match names printed differently, including by accents on every word', async () => {
     await addCast('Macbeth', '2023-05-01', [
-      { nameAsBilled: 'Chloë Cheers' },
+      { nameAsBilled: 'Chloë Jésus' },
       { nameAsBilled: 'José Ellery-Vance' },
-      { nameAsBilled: 'Jon Smith' },
-      { nameAsBilled: 'Christopher Lee' },
+      { nameAsBilled: 'Christopher Jefferson Lee' },
+      { nameAsBilled: 'Jen Gray Green' },
+      { nameAsBilled: 'Søren Kierkegaard' },
     ]);
 
     expect(
       summarize(
-        await find('CHLOË CHEERS', 'Chloe Cheers', 'Jose Ellery Vance', 'John Smith', 'Chris Lee'),
+        await find(
+          'CHLOË JÉSUS',
+          'Chloe Jesus',
+          'Jose Ellery Vance',
+          'Chris Lee',
+          'Jennifer Grey',
+          'Soren Kierkegaard',
+        ),
       ),
     ).toEqual([
-      [['Chloë Cheers', 'exact']],
-      [['Chloë Cheers', 'loose']],
+      [['Chloë Jésus', 'exact']],
+      [['Chloë Jésus', 'loose']],
       [['José Ellery-Vance', 'loose']],
-      [['Jon Smith', 'similar']],
-      [['Christopher Lee', 'similar']],
+      [['Christopher Jefferson Lee', 'similar']],
+      [['Jen Gray Green', 'similar']],
+      [['Søren Kierkegaard', 'loose']],
+    ]);
+  });
+
+  it('should find a nickname even when the surname is misspelled', async () => {
+    // Neither word is close to "Bob Gray", so only the nickname finds them
+    await addCast('Macbeth', '2023-05-01', [{ nameAsBilled: 'Robert Grey' }]);
+
+    expect(summarize(await find('Bob Gray'))).toEqual([
+      [['Robert Grey', 'similar']],
     ]);
   });
 
   it('should not match people who only share a last name, or no name at all', async () => {
     await addCast('Macbeth', '2023-05-01', [
       { nameAsBilled: 'Jane Smith' },
+      { nameAsBilled: 'Jennifer Green' },
       { nameAsBilled: 'Robert Roe' },
     ]);
 
-    expect(summarize(await find('John Smith', 'Pat Lee'))).toEqual([[], []]);
+    expect(summarize(await find('John Smith', 'Jennifer Grey', 'Pat Lee'))).toEqual([
+      [],
+      [],
+      [],
+    ]);
   });
 
-  it('should rank stronger matches first, and return at most three', async () => {
+  it('should rank closer matches first, and return at most five', async () => {
     await addCast('Macbeth', '2023-05-01', [
+      { nameAsBilled: 'Jonathan Smyth' },
       { nameAsBilled: 'Jon Smyth' },
       { nameAsBilled: 'Jon Smith' },
       { nameAsBilled: 'Jön Smith' },
     ]);
     await addCast('Othello', '2022-05-01', [
-      { nameAsBilled: 'Jon Smith' },
+      { nameAsBilled: 'Jonathan Smith' },
       { nameAsBilled: 'Jon Smith Jr.' },
     ]);
 
     const [{ matches }] = await find('Jon Smith');
 
-    expect(matches.map(({ strength }) => strength)).toEqual([
-      'exact',
-      'exact',
-      'loose',
+    expect(matches.map(({ appearances }) => appearances[0].nameAsBilled)).toEqual([
+      'Jon Smith',
+      'Jön Smith',
+      'Jon Smith Jr.',
+      'Jonathan Smith',
+      'Jon Smyth',
     ]);
   });
 
