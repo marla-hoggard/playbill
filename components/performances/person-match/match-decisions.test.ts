@@ -4,6 +4,7 @@ import {
   getDecision,
   getLinkedElsewhere,
   getOpenMatches,
+  hasAnswers,
   linkPerson,
   type MatchDecisions,
   rejectPerson,
@@ -30,6 +31,14 @@ describe('match decisions', () => {
     expect(toPersonFields(unlinkPerson(decisions, 'Jane Doe'), 'Jane Doe')).toEqual({
       rejectedPersonIds: ['sam'],
     });
+  });
+
+  it('should count a link or a "Not them" as an answer, and nothing else', () => {
+    expect(hasAnswers(getDecision({}, 'Jane Doe'))).toBe(false);
+    expect(hasAnswers(getDecision(rejectPerson({}, 'Jane Doe', 'sam'), 'Jane Doe'))).toBe(true);
+    const linked = linkPerson({}, 'Jane Doe', person('jane'));
+    expect(hasAnswers(getDecision(linked, 'Jane Doe'))).toBe(true);
+    expect(hasAnswers(getDecision(unlinkPerson(linked, 'Jane Doe'), 'Jane Doe'))).toBe(false);
   });
 
   it('should unlink a person who is then marked as different', () => {

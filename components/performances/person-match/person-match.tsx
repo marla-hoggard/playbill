@@ -37,17 +37,20 @@ interface PersonMatchProps {
   /** This member's own headshot, shown beside the others to compare */
   ownHeadshot?: ReactNode;
   disabled?: boolean;
+  /** What "Same person" does, when it's saved right away rather than with the form */
+  linkNote?: string;
   onLink: (match: PersonMatch) => void;
-  onUnlink: () => void;
+  /** Leave out where a link is saved right away, so it can't be undone here */
+  onUnlink?: () => void;
   onReject: (personId: string) => void;
   /** Changes the name in the form, to use the spelling of the person it's linked to */
-  onRename: (name: string) => void;
+  onRename?: (name: string) => void;
 }
 
 /**
- * Asks whether a new name is someone from another show. Shows who it's linked to once the user
- * says so, and otherwise a button that opens the people to compare. Nothing is saved until the
- * form is, so the user can decide in any order, or not at all.
+ * Asks whether a name is someone from another show. Shows who it's linked to once the user says
+ * so, and otherwise a button that opens the people to compare. In a form, nothing is saved until
+ * the form is, so the user can decide in any order, or not at all.
  */
 export default function PersonMatchSuggestion({
   name,
@@ -56,6 +59,7 @@ export default function PersonMatchSuggestion({
   linkedElsewhere,
   ownHeadshot,
   disabled,
+  linkNote,
   onLink,
   onUnlink,
   onReject,
@@ -71,7 +75,7 @@ export default function PersonMatchSuggestion({
         <Badge variant="success">
           <UserCheckIcon size={12} aria-hidden /> Same person as {linkedName}
         </Badge>
-        {linkedName && linkedName !== name.trim() && (
+        {onRename && linkedName && linkedName !== name.trim() && (
           <Button
             type="button"
             variant="ghost"
@@ -82,16 +86,18 @@ export default function PersonMatchSuggestion({
             Use “{linkedName}”
           </Button>
         )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={disabled}
-          aria-label={`Undo linking ${name} to ${linkedName}`}
-          onClick={onUnlink}
-        >
-          Undo
-        </Button>
+        {onUnlink && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={disabled}
+            aria-label={`Undo linking ${name} to ${linkedName}`}
+            onClick={onUnlink}
+          >
+            Undo
+          </Button>
+        )}
       </div>
     );
   }
@@ -127,7 +133,7 @@ export default function PersonMatchSuggestion({
           </header>
           <p className={styles.hint}>
             Compare the headshots. “Not them” stops suggesting that person for {name.trim()}. Anyone
-            you don’t answer about is suggested again next time.
+            you don’t answer about is suggested again next time.{linkNote && ` ${linkNote}`}
           </p>
 
           <div className={styles.compare}>
@@ -142,6 +148,7 @@ export default function PersonMatchSuggestion({
                 <Candidate
                   key={match.personId}
                   match={match}
+                  disabled={disabled}
                   onLink={() => {
                     onLink(match);
                     setIsOpen(false);
@@ -168,12 +175,13 @@ export default function PersonMatchSuggestion({
 
 interface CandidateProps {
   match: PersonMatch;
+  disabled?: boolean;
   onLink: () => void;
   onReject: () => void;
 }
 
 /** One suggested person, with every show they're in, to compare their headshots */
-function Candidate({ match, onLink, onReject }: CandidateProps) {
+function Candidate({ match, disabled, onLink, onReject }: CandidateProps) {
   const latestName = getLatestName(match);
   return (
     <li className={styles.candidate}>
@@ -211,10 +219,10 @@ function Candidate({ match, onLink, onReject }: CandidateProps) {
         ))}
       </ul>
       <div className={styles.actions}>
-        <Button type="button" size="sm" onClick={onLink}>
+        <Button type="button" size="sm" disabled={disabled} onClick={onLink}>
           Same person
         </Button>
-        <Button type="button" variant="secondary" size="sm" onClick={onReject}>
+        <Button type="button" variant="secondary" size="sm" disabled={disabled} onClick={onReject}>
           Not them
         </Button>
       </div>

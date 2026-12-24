@@ -274,9 +274,9 @@ export default function HeadshotImport({
    * and linking a different one would merge the two, which isn't what reviewing a page is for.
    */
   const isNewName = (name: string) => !!name.trim() && !findByName(name, castMembers);
-  const matchesByName = usePossibleMatches(
+  const { getMatches } = usePossibleMatches(
     performanceId,
-    step ? headshots.map(({ name }) => name).filter(isNewName) : [],
+    step ? headshots.filter(({ name }) => isNewName(name)).map(({ name }) => ({ name })) : [],
   );
   const getMatchProps = (name: string) => {
     const decision = getDecision(decisions, name);
@@ -285,7 +285,7 @@ export default function HeadshotImport({
       name,
       headshots.map((h) => h.name),
     );
-    const matches = matchesByName[getNameKey(name)] ?? [];
+    const matches = getMatches(name);
     return { matches, decision, linkedElsewhere };
   };
   const namesWithOpenMatches = headshots.filter(({ name }) => {

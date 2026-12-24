@@ -8,54 +8,76 @@ import type { PersonMatch } from '@/types/people';
 /** Waits for typing to pause, so a name is only looked up once it's written */
 const DEBOUNCE_MS = 400;
 
+/** A name to look up, and the person of the saved member it belongs to, if any */
+export interface MatchQuery {
+  name: string;
+  /** Leaves out the people this person was marked as different from */
+  personId?: string;
+}
+
+export interface PossibleMatches {
+  /** The people who may be this name, or none until they've arrived */
+  getMatches: (name: string, personId?: string) => PersonMatch[];
+  /** True while any of the names is still being looked up */
+  isChecking: boolean;
+}
+
+// The version is part of the key, so answers from before a recheck are never read again
+const getQueryKey = (version: string | number, name: string, personId?: string) =>
+  JSON.stringify([version, personId ?? '', getNameKey(name)]);
+
 /**
  * Looks up the people in other performances who may be each of these names, a batch at a time.
  * Each name is only looked up once, so going back and forth between steps, or reading a page again,
- * doesn't ask again. Returns the matches by name, as `getNameKey` gives it, once they've arrived.
+ * doesn't ask again. A new `version` looks every name up again, as when the user asks for a
+ * recheck, since the people in other performances may have changed.
  */
 export function usePossibleMatches(
   performanceId: string,
-  names: string[],
-): Record<string, PersonMatch[]> {
+  queries: MatchQuery[],
+  version: string | number = 0,
+): PossibleMatches {
   const [found, setFound] = useState<Record<string, PersonMatch[]>>({});
-  /** Names already asked about, including any still waiting for an answer */
+  /** Queries already asked about, including any still waiting for an answer */
   const requested = useRef(new Set<string>());
 
   const unknown = [
     ...new Map(
-      names
-        .map((name) => name.trim())
-        .filter((name) => name && !(getNameKey(name) in found))
-        .map((name) => [getNameKey(name), name]),
+      queries
+        .map(({ name, personId }) => ({ name: name.trim(), personId }))
+        .filter(({ name, personId }) => name && !(getQueryKey(version, name, personId) in found))
+        .map((query) => [getQueryKey(version, query.name, query.personId), query]),
     ).values(),
   ];
   // A string, so the effect only runs again when the names to look up change
-  const unknownNames = JSON.stringify(unknown);
+  const unknownQueries = JSON.stringify(unknown);
 
   useEffect(() => {
+    const keyOf = ({ name, personId }: MatchQuery) => getQueryKey(version, name, personId);
     const timer = setTimeout(async () => {
-      const toRequest = (JSON.parse(unknownNames) as string[]).filter(
-        (name) => !requested.current.has(getNameKey(name)),
+      const toRequest = (JSON.parse(unknownQueries) as MatchQuery[]).filter(
+        (query) => !requested.current.has(keyOf(query)),
       );
       if (!toRequest.length) return;
-      toRequest.forEach((name) => requested.current.add(getNameKey(name)));
+      toRequest.forEach((query) => requested.current.add(keyOf(query)));
       try {
-        const results = await findPossibleMatches({
-          performanceId,
-          names: toRequest.map((name) => ({ name })),
-        });
+        const results = await findPossibleMatches({ performanceId, names: toRequest });
+        // Answered in the order asked, so each answer goes with its query
         setFound((current) => ({
           ...current,
-          ...Object.fromEntries(results.map(({ name, matches }) => [getNameKey(name), matches])),
+          ...Object.fromEntries(results.map(({ matches }, i) => [keyOf(toRequest[i]), matches])),
         }));
       } catch (error) {
         // Suggestions only help, so the user carries on without them. Asked again on the next change.
         console.error('Could not look for people from other shows:', error);
-        toRequest.forEach((name) => requested.current.delete(getNameKey(name)));
+        toRequest.forEach((query) => requested.current.delete(keyOf(query)));
       }
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [performanceId, unknownNames]);
+  }, [performanceId, unknownQueries, version]);
 
-  return found;
+  return {
+    getMatches: (name, personId) => found[getQueryKey(version, name.trim(), personId)] ?? [],
+    isChecking: unknown.length > 0,
+  };
 }

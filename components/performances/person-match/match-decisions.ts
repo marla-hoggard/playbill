@@ -29,6 +29,10 @@ const setDecision = (
   return { ...decisions, [key]: update(decisions[key] ?? EMPTY) };
 };
 
+/** True once the user has said who a name is, or isn't */
+export const hasAnswers = ({ linked, rejectedPersonIds }: MatchDecision): boolean =>
+  !!linked || rejectedPersonIds.length > 0;
+
 export const linkPerson = (decisions: MatchDecisions, name: string, match: PersonMatch) =>
   setDecision(decisions, name, (decision) => ({
     linked: match,

@@ -95,6 +95,20 @@ export async function importBios(
   });
 }
 
+/**
+ * Saves what the user said about the people from other shows a saved member may be, right away
+ * rather than with a form: a `personId` merges the member's person into that one, and
+ * `rejectedPersonIds` stops suggesting those people for them.
+ */
+export async function savePersonMatch(
+  data: ImportCastMembersPayload,
+): Promise<ImportMembersResult> {
+  return importMembers(data, {
+    invalidMessage: 'Could not save that answer',
+    failedMessage: 'Could not save that answer',
+  });
+}
+
 /** Adds what one page of a playbill says about each person to the cast, then refreshes its pages */
 async function importMembers(
   data: ImportCastMembersPayload,

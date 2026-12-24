@@ -12,6 +12,7 @@ import {
   importBios,
   importHeadshots,
   saveCast,
+  savePersonMatch,
 } from '@/actions/cast';
 import { createStraightShape } from '@/lib/crop-image';
 import type { SaveCastPayload } from '@/types/cast';
@@ -266,5 +267,106 @@ describe('findPossibleMatches', () => {
     const [{ matches }] = await query();
 
     expect(matches.map(({ appearances }) => appearances[0].id)).toEqual([otherId]);
+  });
+});
+
+describe('savePersonMatch', () => {
+  let otherId: string;
+  let janeId: string;
+  let janePersonId: string;
+  let otherPersonId: string;
+  let otherMemberId: string;
+
+  beforeEach(async () => {
+    vi.mocked(headers).mockResolvedValue(await signUpTestUser(testDb));
+    const show = { city: 'Durham', state: 'NC', country: 'USA', seenBy: [] };
+    ({ id: performanceId } = await PerformanceService.createPerformance({
+      ...show,
+      name: 'Hamlet',
+      datePerformed: '2024-01-15',
+    }));
+    ({ id: otherId } = await PerformanceService.createPerformance({
+      ...show,
+      name: 'Macbeth',
+      datePerformed: '2023-05-01',
+    }));
+    const CastService = createCastService(testDb);
+    await CastService.saveCast({ performanceId, members: [{ nameAsBilled: 'Jane Doe' }], roles: [] });
+    await CastService.saveCast({
+      performanceId: otherId,
+      members: [{ nameAsBilled: 'Jane Q. Doe' }],
+      roles: [],
+    });
+    [{ id: janeId, personId: janePersonId }] = await findCastMembers();
+    [{ id: otherMemberId, personId: otherPersonId }] = await testDb
+      .select()
+      .from(schema.castMembers)
+      .where(eq(schema.castMembers.performanceId, otherId));
+  });
+
+  const jane = { nameAsBilled: 'Jane Doe', castMemberId: '' };
+
+  it('redirects to sign in without saving anything when signed out', async () => {
+    vi.mocked(headers).mockResolvedValue(new Headers());
+
+    const url = await getRedirectUrl(
+      savePersonMatch({
+        performanceId,
+        members: [{ ...jane, castMemberId: janeId, personId: otherPersonId }],
+      }),
+    );
+
+    expect(url).toBe('/signin');
+    expect((await findCastMembers())[0].personId).toBe(janePersonId);
+  });
+
+  it('merges a saved member’s person into the one they were matched to', async () => {
+    const result = await savePersonMatch({
+      performanceId,
+      members: [{ ...jane, castMemberId: janeId, personId: otherPersonId }],
+    });
+
+    expect(result).toEqual({ saved: true });
+    expect((await findCastMembers())[0].personId).toBe(otherPersonId);
+    const people = await testDb.select().from(schema.people);
+    expect(people.map(({ id }) => id)).toEqual([otherPersonId]);
+  });
+
+  it('records the people a saved member isn’t, without changing their person', async () => {
+    const result = await savePersonMatch({
+      performanceId,
+      members: [{ ...jane, castMemberId: janeId, rejectedPersonIds: [otherPersonId] }],
+    });
+
+    expect(result).toEqual({ saved: true });
+    expect((await findCastMembers())[0].personId).toBe(janePersonId);
+    expect(await testDb.select().from(schema.personDistinctions)).toHaveLength(1);
+    const [{ matches }] = await findPossibleMatches({
+      performanceId,
+      names: [{ name: 'Jane Doe', personId: janePersonId }],
+    });
+    expect(matches).toEqual([]);
+  });
+
+  it('explains why two people in the same show can’t be merged', async () => {
+    await createCastService(testDb).saveCast({
+      performanceId: otherId,
+      members: [
+        { id: otherMemberId, nameAsBilled: 'Jane Q. Doe' },
+        { nameAsBilled: 'Jane Doe', personId: janePersonId },
+      ],
+      roles: [],
+    });
+
+    const result = await savePersonMatch({
+      performanceId,
+      members: [{ ...jane, castMemberId: janeId, personId: otherPersonId }],
+    });
+
+    expect(result).toEqual({
+      saved: false,
+      message: expect.stringContaining('they’re both in the cast of Macbeth'),
+    });
+    expect((await findCastMembers())[0].personId).toBe(janePersonId);
   });
 });
