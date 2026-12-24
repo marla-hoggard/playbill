@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useId, useState } from 'react';
+import { type ReactNode, useCallback, useId, useState } from 'react';
 import { clsx } from 'clsx';
 import { Trash2 as TrashIcon } from 'lucide-react';
 import Button from '@/components/ui/Button/button';
@@ -17,6 +17,8 @@ interface PageOverviewProps {
   /** By headshot key. Only passed once the user has tried to move on. */
   nameErrors: Record<string, string>;
   disabled: boolean;
+  /** What to show under a headshot's name about people from other shows it may be */
+  renderMatch: (headshot: ReviewHeadshot) => ReactNode;
   onRename: (key: string, name: string) => void;
   onRemove: (key: string) => void;
 }
@@ -31,6 +33,7 @@ export default function PageOverview({
   castMembers,
   nameErrors,
   disabled,
+  renderMatch,
   onRename,
   onRemove,
 }: PageOverviewProps) {
@@ -83,7 +86,9 @@ export default function PageOverview({
                 castMembers={castMembers}
                 error={nameErrors[headshot.key]}
                 onChange={(name) => onRename(headshot.key, name)}
-              />
+              >
+                {renderMatch(headshot)}
+              </NameField>
               <Button
                 type="button"
                 variant="ghost"

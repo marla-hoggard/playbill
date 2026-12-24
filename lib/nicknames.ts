@@ -4,7 +4,9 @@
  * "Ted" matches both Edward and Theodore, but Edward never matches Theodore.
  *
  * Only lists nicknames that aren't the start of the name, since `matchNames` already matches those:
- * Chris and Christopher, or Jen and Jennifer. Lowercase, without accents.
+ * i.e. Chris for Christopher, or Jen for Jennifer, don't need to be here.
+ * Each spelling of a name needs its own entry, since i.e. Nick isn't the start of Nicolas any more than Nicholas.
+ * Lowercase, without accents.
  */
 const NICKNAMES: string[][] = [
   // Men's names
@@ -43,6 +45,7 @@ const NICKNAMES: string[][] = [
   ['jesus', 'chuy'],
   ['john', 'jack'],
   ['jonathan', 'jonny', 'johnny'],
+  ['johnathan', 'jonny', 'johnny'],
   ['jose', 'pepe'],
   ['joseph', 'joe', 'joey'],
   ['kenneth', 'kenny'],
@@ -55,6 +58,9 @@ const NICKNAMES: string[][] = [
   ['nathan', 'nate'],
   ['nathaniel', 'nate'],
   ['nicholas', 'nick', 'nicky'],
+  ['nicolas', 'nick', 'nicky'],
+  ['nickolas', 'nicky'],
+  ['nikolas', 'nick', 'nicky'],
   ['patrick', 'paddy', 'patty'],
   ['richard', 'rick', 'ricky', 'richie', 'dick'],
   ['robert', 'bob', 'bobby', 'robbie', 'bert'],
@@ -95,6 +101,7 @@ const NICKNAMES: string[][] = [
   ['dorothy', 'dot', 'dottie', 'dolly'],
   ['eleanor', 'ellie', 'nell'],
   ['elizabeth', 'liz', 'lizzie', 'beth', 'betsy', 'betty', 'libby'],
+  ['elisabeth', 'liz', 'lizzie', 'beth', 'betsy', 'betty', 'libby'],
   ['emily', 'em'],
   ['emma', 'em'],
   ['frances', 'frankie', 'franny'],
@@ -113,6 +120,7 @@ const NICKNAMES: string[][] = [
   ['josephine', 'jo', 'josie'],
   ['judith', 'judy'],
   ['katherine', 'kate', 'katie', 'kathy'],
+  ['katharine', 'kate', 'katie', 'kathy'],
   ['kathryn', 'kate', 'katie', 'kathy'],
   ['lucinda', 'cindy', 'lucy'],
   ['madeline', 'maddie', 'maddy'],
@@ -130,6 +138,7 @@ const NICKNAMES: string[][] = [
   ['rebecca', 'becca', 'becky'],
   ['samantha', 'sammy'],
   ['sarah', 'sally', 'sadie'],
+  ['sara', 'sally', 'sadie'],
   ['susan', 'sue', 'susie', 'suzy'],
   ['teresa', 'terry', 'tess', 'tessa'],
   ['theresa', 'terry', 'tess', 'tessa'],

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { Crop as CropIcon, Trash2 as TrashIcon } from 'lucide-react';
 import Button from '@/components/ui/Button/button';
 import type { PerformanceCastMember } from '@/types/performance';
@@ -15,6 +15,8 @@ interface CropReviewProps {
   /** By headshot key. Only passed once the user has tried to move on. */
   nameErrors: Record<string, string>;
   disabled: boolean;
+  /** What to show under a headshot's name about people from other shows it may be */
+  renderMatch: (headshot: ReviewHeadshot) => ReactNode;
   onRename: (key: string, name: string) => void;
   onAdjust: (key: string) => void;
   onRemove: (key: string) => void;
@@ -26,6 +28,7 @@ export default function CropReview({
   castMembers,
   nameErrors,
   disabled,
+  renderMatch,
   onRename,
   onAdjust,
   onRemove,
@@ -44,7 +47,8 @@ export default function CropReview({
         edgesHint="The frame marks what will be saved. Check that it sits just inside each photo’s edges."
       />
       <ul className={styles.grid}>
-        {headshots.map(({ key, name, image, context }, i) => {
+        {headshots.map((headshot, i) => {
+          const { key, name, image, context } = headshot;
           const label = name || `headshot ${i + 1}`;
           const shown = view === 'edges' ? context : image;
           return (
@@ -76,7 +80,9 @@ export default function CropReview({
                 castMembers={castMembers}
                 error={nameErrors[key]}
                 onChange={(newName) => onRename(key, newName)}
-              />
+              >
+                {renderMatch(headshot)}
+              </NameField>
               <div className={styles.tileActions}>
                 <Button
                   type="button"

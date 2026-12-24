@@ -1,0 +1,94 @@
+import { describe, it, expect } from 'vitest';
+import type { PersonMatch } from '@/types/people';
+import {
+  getDecision,
+  getLinkedElsewhere,
+  getOpenMatches,
+  linkPerson,
+  type MatchDecisions,
+  rejectPerson,
+  renameDecision,
+  toPersonFields,
+  unlinkPerson,
+} from './match-decisions';
+
+const person = (personId: string): PersonMatch => ({
+  personId,
+  strength: 'exact',
+  appearances: [],
+});
+
+describe('match decisions', () => {
+  it('should link a person, and undo it without forgetting who was marked as different', () => {
+    let decisions = rejectPerson({}, 'Jane Doe', 'sam');
+    decisions = linkPerson(decisions, 'Jane Doe', person('jane'));
+
+    expect(toPersonFields(decisions, 'jane doe')).toEqual({
+      personId: 'jane',
+      rejectedPersonIds: ['sam'],
+    });
+    expect(toPersonFields(unlinkPerson(decisions, 'Jane Doe'), 'Jane Doe')).toEqual({
+      rejectedPersonIds: ['sam'],
+    });
+  });
+
+  it('should unlink a person who is then marked as different', () => {
+    const decisions = rejectPerson(linkPerson({}, 'Jane Doe', person('jane')), 'Jane Doe', 'jane');
+
+    expect(toPersonFields(decisions, 'Jane Doe')).toEqual({ rejectedPersonIds: ['jane'] });
+  });
+
+  it('should save nothing for a name without decisions', () => {
+    expect(toPersonFields({}, 'Jane Doe')).toEqual({});
+  });
+
+  describe('renameDecision', () => {
+    const decisions = linkPerson({}, 'Jane Doh', person('jane'));
+
+    it('should move a decision to the new spelling', () => {
+      const renamed = renameDecision(decisions, 'Jane Doh', 'Jane Doe');
+
+      expect(getDecision(renamed, 'Jane Doe').linked?.personId).toBe('jane');
+      expect(getDecision(renamed, 'Jane Doh')).toEqual({ rejectedPersonIds: [] });
+    });
+
+    it('should keep a decision already made for the new spelling', () => {
+      const both = rejectPerson(decisions, 'Jane Doe', 'sam');
+
+      expect(renameDecision(both, 'Jane Doh', 'Jane Doe')).toEqual({
+        'jane doe': { rejectedPersonIds: ['sam'] },
+      });
+    });
+
+    it('should change nothing when only the case or spaces change', () => {
+      expect(renameDecision(decisions, 'Jane Doh', ' JANE DOH ')).toBe(decisions);
+    });
+
+    it('should drop the decision when the name is cleared', () => {
+      expect(renameDecision(decisions, 'Jane Doh', '')).toEqual({});
+    });
+  });
+
+  describe('getOpenMatches', () => {
+    const matches = [person('jane'), person('sam'), person('pat')];
+
+    it('should leave out people marked as different, and people linked to another name', () => {
+      let decisions: MatchDecisions = rejectPerson({}, 'Jane Doe', 'sam');
+      decisions = linkPerson(decisions, 'Pat Lee', person('pat'));
+
+      const open = getOpenMatches(
+        matches,
+        getDecision(decisions, 'Jane Doe'),
+        getLinkedElsewhere(decisions, 'Jane Doe'),
+      );
+
+      expect(open.map(({ personId }) => personId)).toEqual(['jane']);
+    });
+
+    it('should have nothing to ask about once a name is linked', () => {
+      const decisions = linkPerson({}, 'Jane Doe', person('jane'));
+
+      expect(getOpenMatches(matches, getDecision(decisions, 'Jane Doe'), new Set())).toEqual([]);
+    });
+  });
+});

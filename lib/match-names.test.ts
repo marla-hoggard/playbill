@@ -127,6 +127,7 @@ describe('matchNames', () => {
     ['Sara Lee', 'Sarah Lee'],
     // A nickname, listed or quoted
     ['Bob Smith', 'Robert Smith'],
+    ['Nick Smith', 'Nicolas Smith'],
     ['Ted Lasso', 'Edward Lasso'],
     ['Ted Lasso', 'Theodore Lasso'],
     ['Tiki Hopson', 'Takia “Tiki” Hopson'],
