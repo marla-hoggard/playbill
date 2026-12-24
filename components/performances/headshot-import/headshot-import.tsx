@@ -280,7 +280,11 @@ export default function HeadshotImport({
   );
   const getMatchProps = (name: string) => {
     const decision = getDecision(decisions, name);
-    const linkedElsewhere = getLinkedElsewhere(decisions, name);
+    const linkedElsewhere = getLinkedElsewhere(
+      decisions,
+      name,
+      headshots.map((h) => h.name),
+    );
     const matches = matchesByName[getNameKey(name)] ?? [];
     return { matches, decision, linkedElsewhere };
   };

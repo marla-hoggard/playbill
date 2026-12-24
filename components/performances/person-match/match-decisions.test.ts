@@ -79,10 +79,16 @@ describe('match decisions', () => {
       const open = getOpenMatches(
         matches,
         getDecision(decisions, 'Jane Doe'),
-        getLinkedElsewhere(decisions, 'Jane Doe'),
+        getLinkedElsewhere(decisions, 'Jane Doe', ['Jane Doe', 'Pat Lee']),
       );
 
       expect(open.map(({ personId }) => personId)).toEqual(['jane']);
+    });
+
+    it('should offer a person again once the name linked to them is removed', () => {
+      const decisions = linkPerson({}, 'Pat Lee', person('pat'));
+
+      expect(getLinkedElsewhere(decisions, 'Jane Doe', ['Jane Doe'])).toEqual(new Set());
     });
 
     it('should have nothing to ask about once a name is linked', () => {

@@ -76,13 +76,22 @@ export function getOpenMatches(
   );
 }
 
-/** The people linked to every name but this one */
-export function getLinkedElsewhere(decisions: MatchDecisions, name: string): Set<string> {
+/**
+ * The people linked to the other names in the form. Only names still in it count, since a removed
+ * row's decision is kept in case its name comes back.
+ */
+export function getLinkedElsewhere(
+  decisions: MatchDecisions,
+  name: string,
+  names: string[],
+): Set<string> {
   const key = getNameKey(name);
   return new Set(
-    Object.entries(decisions).flatMap(([otherKey, { linked }]) =>
-      otherKey !== key && linked ? [linked.personId] : [],
-    ),
+    names.flatMap((other) => {
+      const otherKey = getNameKey(other);
+      const linked = otherKey !== key && decisions[otherKey]?.linked;
+      return linked ? [linked.personId] : [];
+    }),
   );
 }
 

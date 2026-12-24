@@ -16,7 +16,21 @@ import {
   useWarnBeforeLeaving,
 } from '@/components/layout/unsaved-changes';
 import EditTitle from '@/components/performances/edit-title/edit-title';
-import { findByName, parseNames } from '@/lib/match-names';
+import {
+  getDecision,
+  getLinkedElsewhere,
+  getOpenMatches,
+  linkPerson,
+  type MatchDecisions,
+  rejectPerson,
+  renameDecision,
+  toPersonFields,
+  unlinkPerson,
+} from '@/components/performances/person-match/match-decisions';
+import PersonMatchSuggestion from '@/components/performances/person-match/person-match';
+import { usePossibleMatches } from '@/components/performances/person-match/use-possible-matches';
+import Headshot from '@/components/ui/Headshot/headshot';
+import { findByName, getNameKey, parseNames } from '@/lib/match-names';
 import type { FoundRole } from '@/types/ai';
 import type {
   PerformanceCastCredit,
@@ -86,6 +100,8 @@ export function CastForm({
   const [isReading, setIsReading] = useState(false);
   // Pairs of similar names that the user said are different people
   const [differentPeople, setDifferentPeople] = useState<string[]>([]);
+  /** What the user said about people from other shows each new member may be, saved with them */
+  const [decisions, setDecisions] = useState<MatchDecisions>({});
   const [newNames, setNewNames] = useState('');
   const [unexpectedNames, setUnexpectedNames] = useState<string[]>([]);
   const [memberErrors, setMemberErrors] = useState<
@@ -95,6 +111,7 @@ export function CastForm({
     {},
   );
   const addedRowCount = useRef(0);
+  const form = useRef<HTMLFormElement>(null);
   const membersHeading = useRef<HTMLHeadingElement>(null);
   const rolesHeading = useRef<HTMLHeadingElement>(null);
 
@@ -115,6 +132,7 @@ export function CastForm({
     setCast(getSavedCast(castMembers, castList));
     setIsReading(false);
     setDifferentPeople([]);
+    setDecisions({});
     setNewNames('');
     setUnexpectedNames([]);
     setMemberErrors({});
@@ -169,6 +187,11 @@ export function CastForm({
   };
 
   const updateMember = (key: string, changes: Partial<MemberRowState>) => {
+    if (changes.nameAsBilled !== undefined) {
+      const oldName = members.find((row) => row.key === key)?.nameAsBilled ?? '';
+      const newName = changes.nameAsBilled;
+      setDecisions((current) => renameDecision(current, oldName, newName));
+    }
     setMembers((prev) =>
       prev.map((row) => (row.key === key ? { ...row, ...changes } : row)),
     );
@@ -221,6 +244,29 @@ export function CastForm({
     hasSavedCast ? members.filter(({ id }) => !id).map(({ key }) => key) : [],
   );
 
+  // Only members who aren't saved yet are asked about: a saved member already has their person
+  const newRows = members.filter(({ id }) => !id);
+  const newMemberNames = newRows.map(({ nameAsBilled }) => nameAsBilled);
+  const matchesByName = usePossibleMatches(performanceId, newMemberNames);
+  const getMatchProps = (name: string) => ({
+    matches: matchesByName[getNameKey(name)] ?? [],
+    decision: getDecision(decisions, name),
+    linkedElsewhere: getLinkedElsewhere(decisions, name, newMemberNames),
+  });
+  const rowsWithOpenMatches = newRows.filter(({ nameAsBilled }) => {
+    const { matches, decision, linkedElsewhere } = getMatchProps(nameAsBilled);
+    return getOpenMatches(matches, decision, linkedElsewhere).length > 0;
+  });
+
+  /** Scrolls to a member's name, which is where their suggestions are */
+  const jumpToMember = (key: string) => {
+    const input = form.current?.querySelector<HTMLInputElement>(
+      `#${CSS.escape(`${key}-nameAsBilled`)}`,
+    );
+    input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    input?.focus({ preventScroll: true });
+  };
+
   const memberKeysWithRoles = new Set(roles.map((row) => row.memberKey));
   const membersWithoutRoles = members.filter(
     ({ key }) => !memberKeysWithRoles.has(key),
@@ -244,7 +290,10 @@ export function CastForm({
     startTransition(async () => {
       const failure = await saveCast({
         performanceId,
-        members: members.map(memberFromRow),
+        members: members.map((row) => ({
+          ...memberFromRow(row),
+          ...(!row.id && toPersonFields(decisions, row.nameAsBilled)),
+        })),
         roles: submittedRoles.map((row) => roleFromRow(row, members)),
       });
       setMemberErrors(
@@ -269,7 +318,7 @@ export function CastForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} className={styles.form} noValidate>
+    <form ref={form} onSubmit={handleSubmit} className={styles.form} noValidate>
       <header>
         <EditTitle
           title="Edit Cast"
@@ -361,7 +410,37 @@ export function CastForm({
                 isNew={newMemberKeys.has(row.key)}
                 onChange={(changes) => updateMember(row.key, changes)}
                 onDelete={() => deleteMember(row.key)}
-              />
+              >
+                {!row.id && (
+                  <PersonMatchSuggestion
+                    name={row.nameAsBilled}
+                    {...getMatchProps(row.nameAsBilled)}
+                    ownHeadshot={
+                      row.headshotUrl && (
+                        <Headshot
+                          name={row.nameAsBilled}
+                          imageUrl={row.headshotUrl}
+                          alt=""
+                          size="lg"
+                        />
+                      )
+                    }
+                    disabled={isPending}
+                    onLink={(match) =>
+                      setDecisions((current) => linkPerson(current, row.nameAsBilled, match))
+                    }
+                    onUnlink={() =>
+                      setDecisions((current) => unlinkPerson(current, row.nameAsBilled))
+                    }
+                    onReject={(personId) =>
+                      setDecisions((current) =>
+                        rejectPerson(current, row.nameAsBilled, personId),
+                      )
+                    }
+                    onRename={(nameAsBilled) => updateMember(row.key, { nameAsBilled })}
+                  />
+                )}
+              </MemberRow>
             ))}
           </ul>
         )}
@@ -407,6 +486,30 @@ export function CastForm({
               setDifferentPeople((prev) => [...prev, key])
             }
           />
+          {rowsWithOpenMatches.length > 0 && (
+            <div className={styles.unexpected} role="status">
+              <p className={styles.unexpectedMessage}>
+                {rowsWithOpenMatches.length === 1
+                  ? 'This new name may be someone from another show.'
+                  : `These ${rowsWithOpenMatches.length} new names may be people from other shows.`}{' '}
+                Check them under Cast members, or save without deciding.
+              </p>
+              <ul className={styles.unexpectedList}>
+                {rowsWithOpenMatches.map(({ key, nameAsBilled }) => (
+                  <li key={key}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => jumpToMember(key)}
+                    >
+                      {nameAsBilled}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </CastListPhoto>
         {members.length > 0 && (
           <>
