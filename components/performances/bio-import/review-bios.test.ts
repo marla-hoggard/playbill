@@ -153,7 +153,7 @@ describe('toImportPayload with people from other shows', () => {
     ];
     const match = { personId: 'ingrid', strength: 'exact' as const, appearances: [] };
     let decisions = linkPerson({}, 'Ingrid Michaelson', match);
-    decisions = rejectPerson(decisions, 'Sam Smith', 'other-sam');
+    decisions = rejectPerson(decisions, 'Sam Smith', { ...match, personId: 'other-sam' });
     decisions = linkPerson(decisions, 'Bekah Brunstetter', { ...match, personId: 'bekah' });
 
     expect(toImportPayload('show', createBioRows(members), others, decisions).members).toEqual([

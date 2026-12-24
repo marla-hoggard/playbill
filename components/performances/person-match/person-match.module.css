@@ -9,6 +9,24 @@
   }
 }
 
+.ruledOut {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  font-size: 0.875rem;
+  color: #64748b;
+  list-style: none;
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    align-items: center;
+  }
+}
+
 .openButton {
   align-self: flex-start;
 
@@ -155,4 +173,17 @@
 .footer {
   display: flex;
   justify-content: flex-end;
+}
+
+.matchCheck {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+
+  .matchCheckControls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+  }
 }

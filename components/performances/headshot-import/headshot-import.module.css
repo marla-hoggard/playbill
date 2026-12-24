@@ -265,17 +265,6 @@
     overflow-wrap: anywhere;
   }
 
-  .matchCheck {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem 1rem;
-
-    .matchCheckResult {
-      margin: 0;
-    }
-  }
-
   .tileActions {
     display: flex;
     gap: 0.25rem;

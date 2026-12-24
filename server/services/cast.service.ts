@@ -322,7 +322,8 @@ function createCastService(db: Db) {
     async findPossibleMatches(
       data: FindPossibleMatchesPayload,
     ): Promise<NameMatches[]> {
-      const { performanceId, names } = ZFindPossibleMatchesPayload.parse(data);
+      const { performanceId, names, includeRejected = false } =
+        ZFindPossibleMatchesPayload.parse(data);
       const searches = names.flatMap(({ name, personId }, index) =>
         getSearchWords(name).map((word) => ({
           index,
@@ -332,14 +333,16 @@ function createCastService(db: Db) {
       );
 
       const found = searches.length
-        ? await findCandidateNames(db, performanceId, searches)
+        ? await findCandidateNames(db, performanceId, searches, includeRejected)
         : [];
 
       // Each person's best match for each name, since they may have been billed several ways
       const bestByName = names.map(({ name }, index) => {
         const best = new Map<string, NameComparison>();
+        const rejected = new Set<string>();
         for (const row of found) {
           if (row.index !== index) continue;
+          if (row.wasRejected) rejected.add(row.personId);
           const match = matchNames(name, row.nameAsBilled);
           if (!match) continue;
           const previous = best.get(row.personId);
@@ -348,7 +351,11 @@ function createCastService(db: Db) {
           }
         }
         return [...best]
-          .map(([personId, match]) => ({ personId, ...match }))
+          .map(([personId, match]) => ({
+            personId,
+            ...match,
+            wasRejected: rejected.has(personId),
+          }))
           .sort(compareNameMatches)
           .slice(0, MAX_MATCHES_PER_NAME);
       });
@@ -359,10 +366,11 @@ function createCastService(db: Db) {
       return names.map(({ name }, index) => ({
         name,
         matches: bestByName[index].map(
-          ({ personId, strength }): PersonMatch => ({
+          ({ personId, strength, wasRejected }): PersonMatch => ({
             personId,
             strength,
             appearances: appearancesByPerson.get(personId) ?? [],
+            ...(wasRejected && { wasRejected }),
           }),
         ),
       }));
@@ -645,12 +653,14 @@ const toSqlArray = (values: (string | number | null)[], type: string) =>
 /**
  * Every saved name in other performances with a word close to one of the search words, by
  * pg_trgm's word similarity, so "jen" finds "Jennifer Grey". Leaves out people already in this cast,
- * and anyone marked as different from the person being checked, if there is one.
+ * and anyone marked as different from the person being checked, if there is one, unless asked to
+ * include them, marked `wasRejected`.
  */
 async function findCandidateNames(
   db: Db,
   performanceId: string,
   searches: { index: number; word: string; personId: string | null }[],
+  includeRejected: boolean,
 ) {
   // Postgres only uses the trigram index for this exact expression, `immutable_unaccent(name_as_billed)`.
   // Search words have no accents already: see `getSearchWords`.
@@ -658,11 +668,13 @@ async function findCandidateNames(
     index: number;
     personId: string;
     nameAsBilled: string;
+    wasRejected: boolean;
   }>(sql`
     select distinct
       n.index as "index",
       m.person_id as "personId",
-      m.name_as_billed as "nameAsBilled"
+      m.name_as_billed as "nameAsBilled",
+      r.was_rejected as "wasRejected"
     from unnest(
       ${toSqlArray(
         searches.map(({ index }) => index),
@@ -679,21 +691,21 @@ async function findCandidateNames(
     ) as n(index, word, checked_person_id)
     join ${schema.castMembers} m
       on n.word <% immutable_unaccent(m.name_as_billed)
+    -- Pairs are stored with the smaller id first. least() and greatest() skip nulls, so a name
+    -- that isn't saved yet, without a person, must be left out of this check
+    cross join lateral (
+      select n.checked_person_id is not null and exists (
+        select 1 from ${schema.personDistinctions} d
+        where d.person_id = least(n.checked_person_id, m.person_id)
+          and d.other_person_id = greatest(n.checked_person_id, m.person_id)
+      ) as was_rejected
+    ) r
     where not exists (
         select 1 from ${schema.castMembers} here
         where here.performance_id = ${performanceId}
           and here.person_id = m.person_id
       )
-      -- Pairs are stored with the smaller id first. least() and greatest() skip nulls, so a name
-      -- that isn't saved yet, without a person, must be left out of this check
-      and not (
-        n.checked_person_id is not null
-        and exists (
-          select 1 from ${schema.personDistinctions} d
-          where d.person_id = least(n.checked_person_id, m.person_id)
-            and d.other_person_id = greatest(n.checked_person_id, m.person_id)
-        )
-      )
+      and (${includeRejected} or not r.was_rejected)
   `);
   return rows;
 }

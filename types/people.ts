@@ -68,6 +68,11 @@ export const ZFindPossibleMatchesPayload = z.object({
       }),
     )
     .max(200),
+  /**
+   * Also suggests the people each saved member was marked as different from, marked `wasRejected`,
+   * for the user to look at again
+   */
+  includeRejected: z.boolean().optional(),
 });
 export type FindPossibleMatchesPayload = z.infer<
   typeof ZFindPossibleMatchesPayload
@@ -97,6 +102,8 @@ export const ZPersonMatch = z.object({
   strength: ZMatchStrength,
   /** Every performance they're in, most recent first */
   appearances: z.array(ZMatchAppearance),
+  /** The user marked them as different before. Only sent when asked to include them. */
+  wasRejected: z.boolean().optional(),
 });
 export type PersonMatch = z.infer<typeof ZPersonMatch>;
 

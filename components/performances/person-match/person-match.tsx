@@ -42,7 +42,12 @@ interface PersonMatchProps {
   onLink: (match: PersonMatch) => void;
   /** Leave out where a link is saved right away, so it can't be undone here */
   onUnlink?: () => void;
-  onReject: (personId: string) => void;
+  onReject: (match: PersonMatch) => void;
+  /**
+   * Takes back a "Not them" that hasn't been saved. Leave out where each answer is saved right
+   * away, so it can't be undone here.
+   */
+  onUnreject?: (personId: string) => void;
   /** Changes the name in the form, to use the spelling of the person it's linked to */
   onRename?: (name: string) => void;
 }
@@ -63,10 +68,12 @@ export default function PersonMatchSuggestion({
   onLink,
   onUnlink,
   onReject,
+  onUnreject,
   onRename,
 }: PersonMatchProps) {
   const [isOpen, setIsOpen] = useState(false);
   const open = getOpenMatches(matches, decision, linkedElsewhere);
+  const ruledOut = onUnreject ? decision.rejected : [];
 
   if (decision.linked) {
     const linkedName = getLatestName(decision.linked);
@@ -101,21 +108,42 @@ export default function PersonMatchSuggestion({
       </div>
     );
   }
-  if (!open.length) return null;
+  if (!open.length && !ruledOut.length) return null;
 
   return (
     <>
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        className={styles.openButton}
-        disabled={disabled}
-        onClick={() => setIsOpen(true)}
-      >
-        <UsersIcon size={14} aria-hidden /> Seen before? {open.length} possible{' '}
-        {open.length === 1 ? 'match' : 'matches'}
-      </Button>
+      {open.length > 0 && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className={styles.openButton}
+          disabled={disabled}
+          onClick={() => setIsOpen(true)}
+        >
+          <UsersIcon size={14} aria-hidden /> Seen before? {open.length} possible{' '}
+          {open.length === 1 ? 'match' : 'matches'}
+        </Button>
+      )}
+      {onUnreject && ruledOut.length > 0 && (
+        <ul className={styles.ruledOut}>
+          {ruledOut.map((match) => (
+            <li key={match.personId}>
+              Not {getLatestName(match)}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={disabled}
+                aria-label={`Undo “Not them” for ${getLatestName(match)}`}
+                onClick={() => onUnreject(match.personId)}
+              >
+                Undo
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <Modal isOpen={isOpen} onClose={() => setIsOpen(false)} size="xl">
         <div className={styles.dialog}>
@@ -154,7 +182,7 @@ export default function PersonMatchSuggestion({
                     setIsOpen(false);
                   }}
                   onReject={() => {
-                    onReject(match.personId);
+                    onReject(match);
                     if (open.length === 1) setIsOpen(false);
                   }}
                 />
@@ -188,6 +216,7 @@ function Candidate({ match, disabled, onLink, onReject }: CandidateProps) {
       <div className={styles.candidateHeader}>
         <span className={styles.candidateName}>{latestName}</span>
         <span className={styles.strength}>{STRENGTH_LABELS[match.strength]}</span>
+        {match.wasRejected && <Badge variant="warning">You said “Not them” before</Badge>}
         {/* A new tab, so the form and its unsaved changes stay as they are */}
         <Link
           href={`/performers/${match.personId}`}

@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { Users as UsersIcon } from 'lucide-react';
 import {
   type CastMemberErrors,
   type CastRoleErrors,
@@ -28,7 +27,9 @@ import {
   renameDecision,
   toPersonFields,
   unlinkPerson,
+  unrejectPerson,
 } from '@/components/performances/person-match/match-decisions';
+import MatchCheck from '@/components/performances/person-match/match-check';
 import PersonMatchSuggestion from '@/components/performances/person-match/person-match';
 import { usePossibleMatches } from '@/components/performances/person-match/use-possible-matches';
 import Headshot from '@/components/ui/Headshot/headshot';
@@ -109,6 +110,8 @@ export function CastForm({
    * they do, a saved member is only checked once renamed, since they were likely checked before.
    */
   const [savedChecks, setSavedChecks] = useState(0);
+  /** Whether those checks show people already marked "Not them" again, to catch a mistake */
+  const [includeRejected, setIncludeRejected] = useState(false);
   const [newNames, setNewNames] = useState('');
   const [unexpectedNames, setUnexpectedNames] = useState<string[]>([]);
   const [memberErrors, setMemberErrors] = useState<
@@ -166,8 +169,12 @@ export function CastForm({
   const { getMatches, isChecking } = usePossibleMatches(
     performanceId,
     checkedRows.map((row) => ({ name: row.nameAsBilled, personId: personIdOf(row) })),
-    // Saving changes who's in which show, so everything is looked up again afterwards
-    `${formVersion}.${savedChecks}`,
+    {
+      // Saving changes who's in which show, so everything is looked up again afterwards
+      version: `${formVersion}.${savedChecks}`,
+      // Only for a check the user asked for, not a rename or a new name
+      includeRejected: savedChecks > 0 && includeRejected,
+    },
   );
   // Nobody already in this cast is offered, since one person can only be in it once
   const peopleInCast = castMembers.map(({ personId }) => personId);
@@ -468,9 +475,14 @@ export function CastForm({
                     onUnlink={() =>
                       setDecisions((current) => unlinkPerson(current, row.nameAsBilled))
                     }
-                    onReject={(personId) =>
+                    onReject={(match) =>
                       setDecisions((current) =>
-                        rejectPerson(current, row.nameAsBilled, personId),
+                        rejectPerson(current, row.nameAsBilled, match),
+                      )
+                    }
+                    onUnreject={(personId) =>
+                      setDecisions((current) =>
+                        unrejectPerson(current, row.nameAsBilled, personId),
                       )
                     }
                     onRename={(nameAsBilled) => updateMember(row.key, { nameAsBilled })}
@@ -481,27 +493,15 @@ export function CastForm({
           </ul>
         )}
         {hasSavedCast && (
-          <div className={styles.matchCheck}>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={isPending}
-              loading={savedChecks > 0 && isChecking}
-              onClick={() => setSavedChecks((count) => count + 1)}
-            >
-              <UsersIcon size={16} aria-hidden /> Check for people from other shows
-            </Button>
-            {savedChecks > 0 && !isChecking && (
-              <p className={styles.matchCheckResult} role="status">
-                {rowsWithOpenMatches.length === 0
-                  ? 'No one here looks like someone from another show.'
-                  : `${rowsWithOpenMatches.length} ${
-                      rowsWithOpenMatches.length === 1 ? 'name' : 'names'
-                    } may be people from other shows. Look for “Seen before?” under each.`}
-              </p>
-            )}
-          </div>
+          <MatchCheck
+            checks={savedChecks}
+            isChecking={isChecking}
+            openCount={rowsWithOpenMatches.length}
+            includeRejected={includeRejected}
+            disabled={isPending}
+            onCheck={() => setSavedChecks((count) => count + 1)}
+            onIncludeRejectedChange={setIncludeRejected}
+          />
         )}
         <AddNames
           key={formVersion}

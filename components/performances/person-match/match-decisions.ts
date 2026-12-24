@@ -5,8 +5,8 @@ import type { PersonMatch } from '@/types/people';
 export interface MatchDecision {
   /** The person they said this is, kept whole to show who it is even if they stop being suggested */
   linked?: PersonMatch;
-  /** The people they said this isn't */
-  rejectedPersonIds: string[];
+  /** The people they said this isn't, kept whole to show who they are, to undo */
+  rejected: PersonMatch[];
 }
 
 /**
@@ -15,7 +15,7 @@ export interface MatchDecision {
  */
 export type MatchDecisions = Record<string, MatchDecision>;
 
-const EMPTY: MatchDecision = { rejectedPersonIds: [] };
+const EMPTY: MatchDecision = { rejected: [] };
 
 export const getDecision = (decisions: MatchDecisions, name: string): MatchDecision =>
   decisions[getNameKey(name)] ?? EMPTY;
@@ -30,22 +30,32 @@ const setDecision = (
 };
 
 /** True once the user has said who a name is, or isn't */
-export const hasAnswers = ({ linked, rejectedPersonIds }: MatchDecision): boolean =>
-  !!linked || rejectedPersonIds.length > 0;
+export const hasAnswers = ({ linked, rejected }: MatchDecision): boolean =>
+  !!linked || rejected.length > 0;
 
 export const linkPerson = (decisions: MatchDecisions, name: string, match: PersonMatch) =>
   setDecision(decisions, name, (decision) => ({
     linked: match,
-    rejectedPersonIds: decision.rejectedPersonIds.filter((id) => id !== match.personId),
+    rejected: decision.rejected.filter(({ personId }) => personId !== match.personId),
   }));
 
 export const unlinkPerson = (decisions: MatchDecisions, name: string) =>
-  setDecision(decisions, name, ({ rejectedPersonIds }) => ({ rejectedPersonIds }));
+  setDecision(decisions, name, ({ rejected }) => ({ rejected }));
 
-export const rejectPerson = (decisions: MatchDecisions, name: string, personId: string) =>
+export const rejectPerson = (decisions: MatchDecisions, name: string, match: PersonMatch) =>
   setDecision(decisions, name, (decision) => ({
-    ...(decision.linked?.personId !== personId && { linked: decision.linked }),
-    rejectedPersonIds: [...new Set([...decision.rejectedPersonIds, personId])],
+    ...(decision.linked?.personId !== match.personId && { linked: decision.linked }),
+    rejected: [
+      ...decision.rejected.filter(({ personId }) => personId !== match.personId),
+      match,
+    ],
+  }));
+
+/** Takes back a "Not them" that hasn't been saved, so that person is suggested again */
+export const unrejectPerson = (decisions: MatchDecisions, name: string, personId: string) =>
+  setDecision(decisions, name, (decision) => ({
+    ...decision,
+    rejected: decision.rejected.filter((match) => match.personId !== personId),
   }));
 
 /**
@@ -76,7 +86,8 @@ export function getOpenMatches(
   if (decision.linked) return [];
   return matches.filter(
     ({ personId }) =>
-      !decision.rejectedPersonIds.includes(personId) && !linkedElsewhere.has(personId),
+      !decision.rejected.some((match) => match.personId === personId) &&
+      !linkedElsewhere.has(personId),
   );
 }
 
@@ -104,7 +115,8 @@ export function toPersonFields(
   decisions: MatchDecisions,
   name: string,
 ): { personId?: string; rejectedPersonIds?: string[] } {
-  const { linked, rejectedPersonIds } = getDecision(decisions, name);
+  const { linked, rejected } = getDecision(decisions, name);
+  const rejectedPersonIds = rejected.map(({ personId }) => personId);
   return {
     ...(linked && { personId: linked.personId }),
     ...(rejectedPersonIds.length > 0 && { rejectedPersonIds }),

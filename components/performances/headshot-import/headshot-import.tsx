@@ -27,6 +27,7 @@ import {
   renameDecision,
   toPersonFields,
   unlinkPerson,
+  unrejectPerson,
 } from '@/components/performances/person-match/match-decisions';
 import PersonMatchSuggestion from '@/components/performances/person-match/person-match';
 import { usePossibleMatches } from '@/components/performances/person-match/use-possible-matches';
@@ -303,7 +304,8 @@ export default function HeadshotImport({
         disabled={isBusy}
         onLink={(match) => setDecisions((current) => linkPerson(current, name, match))}
         onUnlink={() => setDecisions((current) => unlinkPerson(current, name))}
-        onReject={(personId) => setDecisions((current) => rejectPerson(current, name, personId))}
+        onReject={(match) => setDecisions((current) => rejectPerson(current, name, match))}
+        onUnreject={(personId) => setDecisions((current) => unrejectPerson(current, name, personId))}
         onRename={(newName) => rename(key, newName)}
       />
     );

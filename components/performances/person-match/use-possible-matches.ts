@@ -22,9 +22,19 @@ export interface PossibleMatches {
   isChecking: boolean;
 }
 
-// The version is part of the key, so answers from before a recheck are never read again
-const getQueryKey = (version: string | number, name: string, personId?: string) =>
-  JSON.stringify([version, personId ?? '', getNameKey(name)]);
+export interface PossibleMatchesOptions {
+  /** Changing it looks every name up again, as when the user asks for a recheck */
+  version?: string | number;
+  /** Also suggests the people saved members were marked as different from, marked as such */
+  includeRejected?: boolean;
+}
+
+// The options are part of the key, so answers from before a recheck are never read again
+const getQueryKey = (
+  { version = 0, includeRejected = false }: PossibleMatchesOptions,
+  name: string,
+  personId?: string,
+) => JSON.stringify([version, includeRejected, personId ?? '', getNameKey(name)]);
 
 /**
  * Looks up the people in other performances who may be each of these names, a batch at a time.
@@ -35,8 +45,9 @@ const getQueryKey = (version: string | number, name: string, personId?: string) 
 export function usePossibleMatches(
   performanceId: string,
   queries: MatchQuery[],
-  version: string | number = 0,
+  { version = 0, includeRejected = false }: PossibleMatchesOptions = {},
 ): PossibleMatches {
+  const options = { version, includeRejected };
   const [found, setFound] = useState<Record<string, PersonMatch[]>>({});
   /** Queries already asked about, including any still waiting for an answer */
   const requested = useRef(new Set<string>());
@@ -45,15 +56,16 @@ export function usePossibleMatches(
     ...new Map(
       queries
         .map(({ name, personId }) => ({ name: name.trim(), personId }))
-        .filter(({ name, personId }) => name && !(getQueryKey(version, name, personId) in found))
-        .map((query) => [getQueryKey(version, query.name, query.personId), query]),
+        .filter(({ name, personId }) => name && !(getQueryKey(options, name, personId) in found))
+        .map((query) => [getQueryKey(options, query.name, query.personId), query]),
     ).values(),
   ];
   // A string, so the effect only runs again when the names to look up change
   const unknownQueries = JSON.stringify(unknown);
 
   useEffect(() => {
-    const keyOf = ({ name, personId }: MatchQuery) => getQueryKey(version, name, personId);
+    const keyOf = ({ name, personId }: MatchQuery) =>
+      getQueryKey({ version, includeRejected }, name, personId);
     const timer = setTimeout(async () => {
       const toRequest = (JSON.parse(unknownQueries) as MatchQuery[]).filter(
         (query) => !requested.current.has(keyOf(query)),
@@ -61,7 +73,11 @@ export function usePossibleMatches(
       if (!toRequest.length) return;
       toRequest.forEach((query) => requested.current.add(keyOf(query)));
       try {
-        const results = await findPossibleMatches({ performanceId, names: toRequest });
+        const results = await findPossibleMatches({
+          performanceId,
+          names: toRequest,
+          includeRejected,
+        });
         // Answered in the order asked, so each answer goes with its query
         setFound((current) => ({
           ...current,
@@ -74,10 +90,10 @@ export function usePossibleMatches(
       }
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [performanceId, unknownQueries, version]);
+  }, [performanceId, unknownQueries, version, includeRejected]);
 
   return {
-    getMatches: (name, personId) => found[getQueryKey(version, name.trim(), personId)] ?? [],
+    getMatches: (name, personId) => found[getQueryKey(options, name.trim(), personId)] ?? [],
     isChecking: unknown.length > 0,
   };
 }

@@ -1759,4 +1759,25 @@ describe('Cast Service - findPossibleMatches', () => {
       ),
     ).toEqual([[], [['Jane Doe', 'exact']]]);
   });
+
+  it('should include people marked as different, marked as such, only when asked to', async () => {
+    const [jane] = await addCast('Macbeth', '2023-05-01', [{ nameAsBilled: 'Jane Doe' }]);
+    const [jan] = await addCast('Othello', '2022-03-01', [{ nameAsBilled: 'Jan Doe' }]);
+    const { castMembers } = await CastService.saveCast({
+      performanceId,
+      members: [{ nameAsBilled: 'Jane Doh', rejectedPersonIds: [jane.personId] }],
+      roles: [],
+    });
+
+    const [{ matches }] = await CastService.findPossibleMatches({
+      performanceId,
+      names: [{ name: 'Jane Doe', personId: castMembers[0].personId }],
+      includeRejected: true,
+    });
+
+    expect(matches.map(({ personId, wasRejected }) => [personId, wasRejected])).toEqual([
+      [jane.personId, true],
+      [jan.personId, undefined],
+    ]);
+  });
 });

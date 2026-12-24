@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Crop as CropIcon, Users as UsersIcon } from 'lucide-react';
+import { Crop as CropIcon } from 'lucide-react';
 import { importHeadshots, savePersonMatch } from '@/actions/cast';
 import {
   getDecision,
@@ -10,6 +10,7 @@ import {
   type MatchDecisions,
   rejectPerson,
 } from '@/components/performances/person-match/match-decisions';
+import MatchCheck from '@/components/performances/person-match/match-check';
 import PersonMatchSuggestion from '@/components/performances/person-match/person-match';
 import { usePossibleMatches } from '@/components/performances/person-match/use-possible-matches';
 import Button from '@/components/ui/Button/button';
@@ -74,7 +75,9 @@ export default function SavedHeadshots({
    * on its own, since a saved cast was likely checked when it was added.
    */
   const [matchChecks, setMatchChecks] = useState(0);
-  /** The people each member was marked as different from here, already saved */
+  /** Whether those checks show people already marked "Not them" again, to catch a mistake */
+  const [includeRejected, setIncludeRejected] = useState(false);
+  /** The people each member was marked as different from here since the last check, already saved */
   const [decisions, setDecisions] = useState<MatchDecisions>({});
   const [answeringId, setAnsweringId] = useState<string | null>(null);
   const { getMatches, isChecking } = usePossibleMatches(
@@ -82,7 +85,7 @@ export default function SavedHeadshots({
     matchChecks
       ? croppable.map(({ nameAsBilled, personId }) => ({ name: nameAsBilled, personId }))
       : [],
-    matchChecks,
+    { version: matchChecks, includeRejected },
   );
   // Nobody already in this cast is offered, since one person can only be in it once
   const peopleInCast = new Set(castMembers.map(({ personId }) => personId));
@@ -189,27 +192,22 @@ export default function SavedHeadshots({
       <p className={styles.intro}>
         These were cropped from a photo of a page. Adjust any that need it.
       </p>
-      <div className={styles.matchCheck}>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          disabled={!!answeringId}
-          loading={matchChecks > 0 && isChecking}
-          onClick={() => setMatchChecks((count) => count + 1)}
-        >
-          <UsersIcon size={16} aria-hidden /> Check for people from other shows
-        </Button>
-        {matchChecks > 0 && !isChecking && (
-          <p className={styles.matchCheckResult} role="status">
-            {openMatchCount === 0
-              ? 'No one here looks like someone from another show.'
-              : `${openMatchCount} ${
-                  openMatchCount === 1 ? 'name' : 'names'
-                } may be people from other shows. Look for “Seen before?” under each.`}
-          </p>
-        )}
-      </div>
+      <MatchCheck
+        checks={matchChecks}
+        isChecking={isChecking}
+        openCount={openMatchCount}
+        includeRejected={includeRejected}
+        disabled={!!answeringId}
+        // A fresh check gets the saved answers from the server, including any to show again
+        onCheck={() => {
+          setDecisions({});
+          setMatchChecks((count) => count + 1);
+        }}
+        onIncludeRejectedChange={(include) => {
+          setDecisions({});
+          setIncludeRejected(include);
+        }}
+      />
       {error && (
         <p className={styles.error} role="alert">
           {error}
@@ -263,9 +261,9 @@ export default function SavedHeadshots({
                   });
                 }
               }}
-              onReject={async (personId) => {
-                if (await saveAnswer(member, { rejectedPersonIds: [personId] })) {
-                  setDecisions((current) => rejectPerson(current, member.nameAsBilled, personId));
+              onReject={async (match) => {
+                if (await saveAnswer(member, { rejectedPersonIds: [match.personId] })) {
+                  setDecisions((current) => rejectPerson(current, member.nameAsBilled, match));
                 }
               }}
             />
