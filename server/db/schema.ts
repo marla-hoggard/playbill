@@ -13,6 +13,7 @@ import {
   check,
   pgEnum,
   jsonb,
+  primaryKey,
 } from 'drizzle-orm/pg-core';
 import type { HeadshotSource } from '@/types/image';
 
@@ -163,6 +164,34 @@ export const people = pgTable('people', {
     .defaultNow()
     .notNull(),
 });
+
+/**
+ * Two people the user said are not the same person, so neither is suggested as a match for the
+ * other again. Each pair is stored once, with the smaller id first.
+ */
+export const personDistinctions = pgTable(
+  'person_distinctions',
+  {
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    otherPersonId: text('other_person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.personId, t.otherPersonId] }),
+    check(
+      'person_distinctions_ordered',
+      sql`${t.personId} < ${t.otherPersonId}`,
+    ),
+    // The primary key covers lookups by personId
+    index('person_distinctions_other_person_idx').on(t.otherPersonId),
+  ],
+);
 
 /** A single record per person per performance, holding their name, headshot, and bio */
 export const castMembers = pgTable(

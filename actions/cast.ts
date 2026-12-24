@@ -9,6 +9,7 @@ import {
   ZImportCastMembersPayload,
   ZSaveCastPayload,
 } from '@/types/cast';
+import type { FindPossibleMatchesPayload, NameMatches } from '@/types/people';
 import castService from '@/server/services/cast.service';
 import { redirectIfNotAuthed } from '@/server/auth/session';
 
@@ -123,4 +124,16 @@ async function importMembers(
   revalidatePath(`/performances/${performanceId}/cast/headshots`);
   revalidatePath(`/performances/${performanceId}/cast/bios`);
   return { saved: true };
+}
+
+/**
+ * Finds people from other performances who may be the people with these names, for the user to
+ * link or mark as different before saving. Only used while editing a cast, so it needs a signed-in
+ * user, like the saves it leads to.
+ */
+export async function findPossibleMatches(
+  data: FindPossibleMatchesPayload,
+): Promise<NameMatches[]> {
+  await redirectIfNotAuthed();
+  return castService.findPossibleMatches(data);
 }

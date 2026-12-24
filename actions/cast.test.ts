@@ -6,7 +6,13 @@ import { signUpTestUser } from '@/tests/utils/auth';
 import { getRedirectUrl } from '@/tests/utils/redirect';
 import * as schema from '@/server/db/schema';
 import { createPerformanceService } from '@/server/services/performance.service';
-import { importBios, importHeadshots, saveCast } from '@/actions/cast';
+import { createCastService } from '@/server/services/cast.service';
+import {
+  findPossibleMatches,
+  importBios,
+  importHeadshots,
+  saveCast,
+} from '@/actions/cast';
 import { createStraightShape } from '@/lib/crop-image';
 import type { SaveCastPayload } from '@/types/cast';
 
@@ -221,5 +227,44 @@ describe('importBios', () => {
     const result = await importBios({ performanceId, members: [{ nameAsBilled: ' ', bio: 'Bio' }] });
 
     expect(result).toEqual({ saved: false, message: 'Some bios are missing a name' });
+  });
+});
+
+describe('findPossibleMatches', () => {
+  let otherId: string;
+
+  beforeEach(async () => {
+    vi.mocked(headers).mockResolvedValue(new Headers());
+    const show = { city: 'Durham', state: 'NC', country: 'USA', seenBy: [] };
+    ({ id: performanceId } = await PerformanceService.createPerformance({
+      ...show,
+      name: 'Hamlet',
+      datePerformed: '2024-01-15',
+    }));
+    ({ id: otherId } = await PerformanceService.createPerformance({
+      ...show,
+      name: 'Macbeth',
+      datePerformed: '2023-05-01',
+    }));
+    await createCastService(testDb).saveCast({
+      performanceId: otherId,
+      members: [{ nameAsBilled: 'Jane Doe' }],
+      roles: [],
+    });
+  });
+
+  const query = () =>
+    findPossibleMatches({ performanceId, names: [{ name: 'Jane Doe' }] });
+
+  it('redirects to sign in when signed out', async () => {
+    expect(await getRedirectUrl(query())).toBe('/signin');
+  });
+
+  it('returns the people who may match when signed in', async () => {
+    vi.mocked(headers).mockResolvedValue(await signUpTestUser(testDb));
+
+    const [{ matches }] = await query();
+
+    expect(matches.map(({ appearances }) => appearances[0].id)).toEqual([otherId]);
   });
 });
