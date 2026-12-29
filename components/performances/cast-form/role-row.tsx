@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { clsx } from 'clsx';
 import {
   ArrowDown as ArrowDownIcon,
@@ -20,6 +22,9 @@ const PERFORMED_OPTIONS = [
   { value: 'unsure', label: 'Not sure', performed: null },
 ];
 
+/** The menu option that opens the field for a new person's name. Never a member's key. */
+const ADD_NEW = 'add-new-member';
+
 interface RoleRowProps {
   row: RoleRowState;
   /** In the order to list them in the menu */
@@ -30,6 +35,8 @@ interface RoleRowProps {
   isFirst: boolean;
   isLast: boolean;
   onChange: (changes: Partial<RoleRowState>) => void;
+  /** Gives the role to someone with this name, adding them to the cast if they aren't in it */
+  onAddMember: (name: string) => void;
   /** Adds an empty role right after this one */
   onAddBelow: () => void;
   onMove: (offset: -1 | 1) => void;
@@ -44,10 +51,12 @@ export function RoleRow({
   isFirst,
   isLast,
   onChange,
+  onAddMember,
   onAddBelow,
   onMove,
   onDelete,
 }: RoleRowProps) {
+  const fields = useRef<HTMLDivElement>(null);
   const fieldId = (field: string) => `${row.key}-${field}`;
   const performedOption = PERFORMED_OPTIONS.find(
     (option) => option.performed === row.performed,
@@ -59,10 +68,16 @@ export function RoleRow({
     ({ key, nameAsBilled }) => nameAsBilled.trim() || key === row.memberKey,
   );
 
+  /** Goes back to the menu, focusing it since the button or field just used is gone */
+  const closeNewMember = (update: () => void) => {
+    flushSync(update);
+    fields.current?.querySelector('select')?.focus();
+  };
+
   return (
     <li className={styles.row}>
       <div className={styles.fields}>
-        <div className={styles.mainFields}>
+        <div ref={fields} className={styles.mainFields}>
           {/* Role first, as playbills print it, to check against the page */}
           <Input
             id={fieldId('role')}
@@ -74,27 +89,48 @@ export function RoleRow({
             autoComplete="off"
             required
           />
-          <SelectMenu
-            id={fieldId('member')}
-            name={fieldId('member')}
-            label="Cast member"
-            value={row.memberKey}
-            onChange={(memberKey) => onChange({ memberKey })}
-            // Once someone is chosen, any problem with their name is shown on the member instead
-            error={row.memberKey ? null : errors?.nameAsBilled}
-            required
-          >
-            <option value="">Choose…</option>
-            {options.map((member) => (
-              <option key={member.key} value={member.key}>
-                {member.nameAsBilled.trim() || 'Unnamed'}
+          {row.newMemberName === undefined ? (
+            <SelectMenu
+              id={fieldId('member')}
+              name={fieldId('member')}
+              label="Cast member"
+              value={row.memberKey}
+              onChange={(value) =>
+                onChange(
+                  value === ADD_NEW
+                    ? { newMemberName: '' }
+                    : { memberKey: value },
+                )
+              }
+              // Once someone is chosen, any problem with their name is shown on the member instead
+              error={row.memberKey ? null : errors?.nameAsBilled}
+              required
+            >
+              {/* Only a placeholder. Disabled too, since Safari still lists hidden options. */}
+              <option value="" disabled hidden>
+                Choose…
               </option>
-            ))}
-          </SelectMenu>
+              <option value={ADD_NEW}>Add someone new…</option>
+              {options.map((member) => (
+                <option key={member.key} value={member.key}>
+                  {member.nameAsBilled.trim() || 'Unnamed'}
+                </option>
+              ))}
+            </SelectMenu>
+          ) : (
+            <NewMemberField
+              id={fieldId('newMember')}
+              value={row.newMemberName}
+              onChange={(newMemberName) => onChange({ newMemberName })}
+              onAdd={(name) => closeNewMember(() => onAddMember(name))}
+              onCancel={() =>
+                closeNewMember(() => onChange({ newMemberName: undefined }))
+              }
+            />
+          )}
         </div>
 
         <div className={styles.options}>
-          {isNewMember && <Badge variant="warning">New person</Badge>}
           <Checkbox
             id={fieldId('isUnderstudy')}
             name={fieldId('isUnderstudy')}
@@ -122,6 +158,7 @@ export function RoleRow({
               </option>
             ))}
           </SelectMenu>
+          {isNewMember && <Badge variant="warning">New person</Badge>}
         </div>
       </div>
 
@@ -167,5 +204,63 @@ export function RoleRow({
         </Button>
       </div>
     </li>
+  );
+}
+
+interface NewMemberFieldProps {
+  id: string;
+  value: string;
+  onChange: (name: string) => void;
+  onAdd: (name: string) => void;
+  onCancel: () => void;
+}
+
+/** Replaces a role's cast member menu while typing the name of someone who isn't in the cast */
+function NewMemberField({
+  id,
+  value,
+  onChange,
+  onAdd,
+  onCancel,
+}: NewMemberFieldProps) {
+  const container = useRef<HTMLDivElement>(null);
+  // It only appears when the user asks for it, so they're ready to type
+  useEffect(() => container.current?.querySelector('input')?.focus(), []);
+
+  return (
+    <div
+      ref={container}
+      className={styles.newMember}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') onCancel();
+        // Enter in the field would otherwise save the whole cast
+        if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+          event.preventDefault();
+          if (value.trim()) onAdd(value);
+        }
+      }}
+    >
+      <Input
+        id={id}
+        name={id}
+        label="New cast member"
+        value={value}
+        onChange={onChange}
+        autoComplete="off"
+      />
+      <div className={styles.newMemberActions}>
+        <Button
+          type="button"
+          size="sm"
+          disabled={!value.trim()}
+          onClick={() => onAdd(value)}
+        >
+          Add
+        </Button>
+        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
   );
 }

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  addMemberForRole,
   type Cast,
   combineMembers,
   findSimilarMembers,
@@ -186,6 +187,36 @@ describe('findSimilarMembers', () => {
 
   it('should not ask about two people who are both saved', () => {
     expect(pairs([saved('m1', 'Chloë Cheers'), saved('m2', 'Chloe Cheers')])).toEqual([]);
+  });
+});
+
+describe('addMemberForRole', () => {
+  const cast: Cast = {
+    members: [saved('m1', 'Chloë Cheers')],
+    roles: [
+      credit('r1', 'm1', 'Allie'),
+      credit('r2', '', 'Allie', { isUnderstudy: true, newMemberName: 'typing' }),
+    ],
+  };
+
+  it('should add the person and give them only that role', () => {
+    const result = addMemberForRole(cast, 'r2', '  Ian   Liberto ', 'added-1');
+
+    expect(result.members).toEqual([
+      saved('m1', 'Chloë Cheers'),
+      createMemberRow('added-1', 'Ian Liberto'),
+    ]);
+    expect(result.roles).toEqual([
+      credit('r1', 'm1', 'Allie'),
+      credit('r2', 'added-1', 'Allie', { isUnderstudy: true }),
+    ]);
+  });
+
+  it('should use someone already in the cast, however their name is typed', () => {
+    const result = addMemberForRole(cast, 'r2', 'chloe cheers', 'added-1');
+
+    expect(result.members).toEqual(cast.members);
+    expect(result.roles[1].memberKey).toBe('m1');
   });
 });
 

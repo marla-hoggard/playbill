@@ -41,6 +41,7 @@ import type {
 } from '@/types/performance';
 import { AddNames } from './add-names';
 import {
+  addMemberForRole,
   type Cast,
   combineMembers,
   findSimilarMembers,
@@ -292,6 +293,11 @@ export function CastForm({
     setRoles((prev) => [...prev, ...rows]);
   };
 
+  const handleAddMemberForRole = (roleKey: string, name: string) => {
+    const memberKey = createKey();
+    setCast((prev) => addMemberForRole(prev, roleKey, name, memberKey));
+  };
+
   /** Adds an empty role at a position in the billing order, ready to type into */
   const insertRole = (index: number) => {
     const key = createKey();
@@ -339,7 +345,9 @@ export function CastForm({
   const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     // Saving starts the form over, which would silently drop these names
-    if (newNames.trim() || unexpectedNames.length > 0) {
+    const unfinishedRole = roles.find((row) => row.newMemberName?.trim());
+    if (newNames.trim() || unexpectedNames.length > 0 || unfinishedRole) {
+      if (unfinishedRole) jumpToField(`${unfinishedRole.key}-newMember`);
       toast({
         title: 'Some names haven’t been added',
         description: 'Add or clear the new names, then save again.',
@@ -617,6 +625,7 @@ export function CastForm({
                   isFirst={index === 0}
                   isLast={index === roles.length - 1}
                   onChange={(changes) => updateRole(row.key, changes)}
+                  onAddMember={(name) => handleAddMemberForRole(row.key, name)}
                   onAddBelow={() => insertRole(index + 1)}
                   onMove={(offset) => moveRole(index, offset)}
                   onDelete={() => deleteRole(row.key)}

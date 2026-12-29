@@ -153,6 +153,17 @@
   }
 }
 
+.newMember {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+
+  .newMemberActions {
+    display: flex;
+    gap: 0.5rem;
+  }
+}
+
 .castListPhoto {
   display: flex;
   flex-direction: column;

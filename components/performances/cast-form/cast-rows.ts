@@ -23,6 +23,8 @@ export interface RoleRow {
   id?: string;
   /** The `key` of the member who plays it, or empty if not chosen yet */
   memberKey: string;
+  /** What's typed so far while adding someone new to play it. Omitted when not adding anyone. */
+  newMemberName?: string;
   role: string;
   isUnderstudy: boolean;
   /** null when it's unknown whether they performed */
@@ -83,7 +85,7 @@ export function memberFromRow({
 }
 
 export function roleFromRow(
-  { key: _key, memberKey, ...role }: RoleRow,
+  { key: _key, newMemberName: _newMemberName, memberKey, ...role }: RoleRow,
   members: MemberRow[],
 ): WriteCastRole {
   const member = members.find(({ key }) => key === memberKey);
