@@ -53,7 +53,19 @@ export function rowFromCredit({
   isUnderstudy,
   performed,
 }: PerformanceCastCredit): RoleRow {
-  return { key: id, id, memberKey: castMemberId, role, isUnderstudy, performed };
+  return {
+    key: id,
+    id,
+    memberKey: castMemberId,
+    role,
+    isUnderstudy,
+    performed,
+  };
+}
+
+/** Members in alphabetical order by full name, to find one in a menu */
+export function sortMembersByName(members: MemberRow[]): MemberRow[] {
+  return members.toSorted((a, b) => a.nameAsBilled.localeCompare(b.nameAsBilled, 'en'));
 }
 
 /** True for a new row without a role typed into it, which is skipped on save */

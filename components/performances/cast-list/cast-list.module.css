@@ -10,6 +10,12 @@
     gap: 1rem;
   }
 
+  .actions {
+    display: flex;
+    align-items: baseline;
+    gap: 1rem;
+  }
+
   .editLink {
     font-size: 0.875rem;
     font-weight: 600;

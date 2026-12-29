@@ -246,8 +246,7 @@ export default function BioImport({ performanceId, performanceName, castMembers 
       const result = await importBios(toImportPayload(performanceId, rows, others, decisions));
       if (!result.saved) throw new Error(result.message);
       toast({ type: 'success', title: `Saved ${countBios(changedCount)}` });
-      // The page starts over from the saved bios, so more can be edited or read
-      router.refresh();
+      router.push(`/performances/${performanceId}/cast/edit`);
     } catch (saveError) {
       console.error('Could not save bios:', saveError);
       setError(saveError instanceof Error ? saveError.message : 'Could not save the bios');

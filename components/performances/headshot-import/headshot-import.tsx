@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -134,6 +135,8 @@ export default function HeadshotImport({
   /** What the user said about people from other shows each new name may be, saved with them */
   const [decisions, setDecisions] = useState<MatchDecisions>({});
   const request = useRef<AbortController>(null);
+  const reviewTop = useRef<HTMLDivElement>(null);
+  const savedPrompt = useRef<HTMLDivElement>(null);
   // Next hides the page rather than unmounting it when the user leaves. This stops the server
   // asking the AI for headshots they're no longer waiting for.
   useEffect(() => () => request.current?.abort(), []);
@@ -322,10 +325,20 @@ export default function HeadshotImport({
     return false;
   };
 
+  /**
+   * Opens a review step from its top. The buttons between steps are below a long list, so the next
+   * step would otherwise start scrolled down.
+   */
+  const goToStep = (nextStep: Step) => {
+    // Rendered right away, so it scrolls within the new step's height
+    flushSync(() => setStatus({ type: 'review', step: nextStep }));
+    reviewTop.current?.scrollIntoView();
+  };
+
   const goToCrops = () => {
     if (!checkNames()) return;
     setError(null);
-    setStatus({ type: 'review', step: 'crops' });
+    goToStep('crops');
   };
 
   const save = async () => {
@@ -383,8 +396,13 @@ export default function HeadshotImport({
         type: 'success',
         title: `Saved ${countHeadshots(headshots)}`,
       });
-      reset();
-      setHasSaved(true);
+      // Rendered right away, to scroll to what's next. The save button is below all the crops, so
+      // once they're gone, the user would be left further down, among the saved headshots.
+      flushSync(() => {
+        reset();
+        setHasSaved(true);
+      });
+      savedPrompt.current?.scrollIntoView({ block: 'center' });
       router.refresh();
     } catch (saveError) {
       console.error('Could not save headshots:', saveError);
@@ -443,7 +461,7 @@ export default function HeadshotImport({
         />
 
         {hasSaved && (
-          <div className={styles.saved}>
+          <div ref={savedPrompt} className={styles.saved}>
             <p className={styles.intro}>
               Headshots saved. Choose another photo if there are more, or go on to the cast list.
             </p>
@@ -454,7 +472,7 @@ export default function HeadshotImport({
         )}
 
         {/* A <div> because the steps are a list */}
-        <div className={styles.status} role="status" aria-atomic={false}>
+        <div ref={reviewTop} className={styles.status} role="status" aria-atomic={false}>
           {isBusy && <ProgressSteps steps={progress.steps} />}
           {step === 'page' &&
             `Found ${count} in ${seconds.toFixed(1)}s. Check that each one is outlined, in order, with the right name.`}
@@ -545,7 +563,7 @@ export default function HeadshotImport({
                 variant="secondary"
                 size="sm"
                 disabled={isBusy}
-                onClick={() => setStatus({ type: 'review', step: 'page' })}
+                onClick={() => goToStep('page')}
               >
                 <ArrowLeftIcon size={16} aria-hidden /> Back to the page
               </Button>

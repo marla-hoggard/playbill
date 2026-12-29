@@ -62,6 +62,8 @@
     min-height: 1.25rem;
     font-size: 0.875rem;
     color: #475569;
+    /* Clears the site header (4rem tall) when scrolled to */
+    scroll-margin-top: 5rem;
 
     @media (prefers-color-scheme: dark) {
       color: #94a3b8;
@@ -162,12 +164,67 @@
     flex-wrap: wrap;
     gap: 1.5rem;
     align-items: flex-start;
+
+    /* Room for the page and names side by side. Keep in sync with .zoom */
+    @media (min-width: 900px) {
+      --names-width: 20rem;
+      /* What's left of the screen below the site header (4rem) and .zoom (2.75rem), with some space */
+      --view-height: max(24rem, calc(100dvh - 7.5rem));
+
+      flex-wrap: nowrap;
+      justify-content: center;
+      align-items: stretch;
+      /* Wider than the site's column of text, to show the page as large as possible */
+      margin-inline: calc(50% - 50vw + 2rem);
+
+      .pageView {
+        flex: none;
+        /* Sized by width, so that the outlines, placed by percentage, always line up with the photo */
+        width: min(100% - var(--names-width) - 1.5rem, var(--view-height) * var(--page-ratio));
+        max-width: none;
+      }
+
+      .names {
+        flex: 1 1 var(--names-width);
+        max-width: 30rem;
+        /* Leaves the names out of the row's height, so it's the page's, and they scroll within it */
+        contain: size;
+        overflow-y: auto;
+        /* Room for the focus rings, which scrolling would cut off */
+        padding: 0.25rem;
+      }
+
+      &.zoomed {
+        .pageView {
+          width: calc(100% - var(--names-width) - 1.5rem);
+          height: var(--view-height);
+          overflow: auto;
+          border-radius: 8px;
+        }
+
+        .page {
+          width: max(100%, 1.75 * min(100%, var(--view-height) * var(--page-ratio)));
+        }
+      }
+    }
+  }
+
+  .zoom {
+    display: none;
+
+    @media (min-width: 900px) {
+      display: inline-flex;
+      align-self: flex-start;
+    }
+  }
+
+  .pageView {
+    flex: 1 1 24rem;
+    max-width: 40rem;
   }
 
   .page {
     position: relative;
-    flex: 1 1 24rem;
-    max-width: 40rem;
   }
 
   .pagePhoto {

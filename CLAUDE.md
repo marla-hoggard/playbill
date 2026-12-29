@@ -117,6 +117,7 @@ Rules:
 - Use `&` for pseudo-classes and pseudo-elements (`&:hover`, `&::before`) and for compound selectors on the same element (`&.active`).
 - A bare nested selector (`.title`) means a descendant of the parent. Use `& > .title` for direct children only.
 - Put media and container queries inside the rule they modify, not in a separate block repeating the selector.
+- Write media query widths in `px`, not `rem`, unless there's a reason not to.
 - Keep nesting to about 3 levels. If it goes deeper, split it into a separate class.
 - Don't build class names with `&` suffixes (`&-title`). That's Sass-only, and it isn't valid native CSS nesting.
 

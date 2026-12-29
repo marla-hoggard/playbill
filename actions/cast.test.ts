@@ -70,9 +70,9 @@ describe('saveCast', () => {
   it('saves the cast when signed in', async () => {
     vi.mocked(headers).mockResolvedValue(await signUpTestUser(testDb));
 
-    const url = await getRedirectUrl(saveCast(payload));
+    const result = await saveCast(payload);
 
-    expect(url).toBe(`/performances/${performanceId}`);
+    expect(result).toEqual({ saved: true });
     const members = await findCastMembers();
     expect(members.map((m) => m.nameAsBilled)).toEqual(['Jane Doe']);
   });
