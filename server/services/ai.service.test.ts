@@ -470,16 +470,48 @@ describe('AI Service', () => {
         expect(lines().at(-1)).toBe('error: Gave up after 0.0s: overloaded');
       });
 
-      it('logs an answer that can’t be read as an error', async () => {
+      it('logs why each reply couldn’t be read, without its text, then gives up', async () => {
         const { logger, lines } = createTestLogger();
         generateContent.mockReset();
-        generateContent.mockResolvedValue({ text: 'Sorry' });
+        generateContent
+          .mockResolvedValueOnce({
+            candidates: [{ finishReason: 'RECITATION' }],
+            usageMetadata: { promptTokenCount: 1500 },
+          })
+          .mockResolvedValueOnce({ text: 'Sorry' });
 
         await expect(
           createAiService({ apiKey: 'test', logger }).findHeadshots(photo),
         ).rejects.toThrow(AiResponseError);
 
-        expect(lines().at(-1)).toBe('error: Failed after 0.0s');
+        expect(lines()).toEqual([
+          'info: Started with a 2 KB photo and 0 known names',
+          `warn: Try 1: ${FIRST} failed after 0.0s: empty reply (stop reason: RECITATION, tokens: 1500 in, 0 out, of which 0 thinking)`,
+          `info: Switching to ${SECOND}`,
+          `warn: Try 2: ${SECOND} failed after 0.0s: invalid JSON (5 characters, stop reason: none given)`,
+          'error: Gave up after 0.0s: unreadable reply',
+        ]);
+      });
+
+      it('logs which fields didn’t match when the JSON has the wrong shape, up to a limit', async () => {
+        const { logger, lines } = createTestLogger();
+        const text = JSON.stringify({
+          bios: Array.from({ length: 7 }, () => ({ name: 'Ian Liberto', firstName: 'Ian', role: null, bio: '' })),
+        });
+        generateContent.mockReset();
+        generateContent.mockResolvedValue({ text, candidates: [{ finishReason: 'STOP' }] });
+
+        await expect(
+          createAiService({ apiKey: 'test', logger }).findBios([photo], { model: 'chosen-model' }),
+        ).rejects.toThrow(AiResponseError);
+
+        const issues = [0, 1, 2, 3, 4].map(
+          (i) => `bios.${i}.role: Invalid input: expected string, received null`,
+        );
+        expect(lines()[1]).toBe(
+          `warn: Try 1: chosen-model failed after 0.0s: wrong shape: ${issues.join('; ')}; and 2 more (${text.length} characters, stop reason: STOP)`,
+        );
+        expect(lines().join()).not.toContain('Liberto');
       });
 
       it('doesn’t log a cancelled request as a failure', async () => {
@@ -514,6 +546,22 @@ describe('AI Service', () => {
 
         expect(lines()).toContain(`info: Try 1: ${FIRST} answered from the local cache`);
       });
+    });
+
+    it.each([
+      ['saves an answer it could read', reply([]), 1],
+      ['doesn’t save an empty answer', undefined, 0],
+      ['doesn’t save invalid JSON', '{"headshots": [', 0],
+      ['doesn’t save JSON with the wrong shape', JSON.stringify({ headshots: [{ name: 1 }] }), 0],
+    ])('%s', async (_, text, saves) => {
+      const save = vi.fn();
+      const client = { generateContent: vi.fn().mockResolvedValue({ text, save }) };
+
+      await createAiService({ client })
+        .findHeadshots(image, { model: 'test-model' })
+        .catch((error) => expect(error).toBeInstanceOf(AiResponseError));
+
+      expect(save).toHaveBeenCalledTimes(saves);
     });
 
     it('uses a client it is given, such as a cache, instead of Gemini', async () => {
@@ -811,6 +859,27 @@ describe('AI Service', () => {
         expect(result.isBackupModel).toBe(true);
       });
 
+      it.each([
+        ['is empty', undefined],
+        ['is cut off', '{"bios": [{"name": "Jo'],
+      ])('switches to the backup right away when the reply %s', async (_, text) => {
+        generateContent.mockReset();
+        generateContent.mockResolvedValueOnce({ text }).mockResolvedValueOnce(emptyReply);
+
+        const result = await service.findBios([page(1)]);
+
+        expect(models()).toEqual([BIOS_MODEL, BIOS_FALLBACK_MODEL]);
+        expect(result).toMatchObject({ model: BIOS_FALLBACK_MODEL, isBackupModel: true });
+      });
+
+      it('suggests trying again when a reply was empty and the backup is at its limit', async () => {
+        generateContent.mockReset();
+        generateContent.mockResolvedValueOnce({}).mockRejectedValueOnce(dailyLimited);
+
+        await expect(service.findBios([page(1)])).rejects.toThrow(AiResponseError);
+        expect(models()).toEqual([BIOS_MODEL, BIOS_FALLBACK_MODEL]);
+      });
+
       it('keeps trying the backup when the main model reaches its limit later', async () => {
         respondWith(overloaded, dailyLimited, overloaded, emptyReply);
 
@@ -859,6 +928,15 @@ describe('AI Service', () => {
         text: '{}',
         usage: { input: 1465, output: 3000, thinking: 2100 },
       });
+    });
+
+    it.each([
+      ['it stopped', { candidates: [{ finishReason: 'RECITATION' }] }, 'RECITATION'],
+      ['it blocked the request', { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } }, 'PROHIBITED_CONTENT'],
+    ])('reports why %s', async (_, response, stopReason) => {
+      generateContent.mockResolvedValue(response);
+
+      expect(await createGeminiClient('test').generateContent(params)).toEqual({ stopReason });
     });
 
     it('leaves out usage when Gemini sends none', async () => {

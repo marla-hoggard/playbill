@@ -328,7 +328,7 @@ export default function BioImport({ performanceId, performanceName, castMembers 
         </div>
         {readBy?.isBackupModel && status !== 'reading' && (
           <p className={styles.notice}>
-            The main model was unavailable, so the backup model, {readBy.model}, read these pages.
+            The main model couldn’t read these pages, so the backup model, {readBy.model}, read these pages.
             It reads bios less accurately, especially italics, so check each one closely, or read
             the pages again later to try the main model.
           </p>

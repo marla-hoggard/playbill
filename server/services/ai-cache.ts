@@ -15,9 +15,12 @@ function getCacheKey({ config, ...params }: GenerateContentParameters): string {
 }
 
 /**
- * Wraps an AI client so each answer is saved in `dir` and reused for an identical request: the
+ * Wraps an AI client so each answer can be saved in `dir` and reused for an identical request: the
  * same model, prompt, settings and image bytes. For development and `pnpm ai:eval` only, where the
  * free tier allows a few requests a day. Reused answers are marked `cached`. Changing the prompt or the image asks again.
+ *
+ * A new answer is saved only when the caller calls its `save`, once it has read the answer
+ * successfully. Otherwise an unreadable answer would come back on every later try.
  */
 export function createCachingAiClient(client: AiClient, dir: string): AiClient {
   return {
@@ -32,12 +35,16 @@ export function createCachingAiClient(client: AiClient, dir: string): AiClient {
       }
 
       const response = await client.generateContent(params);
-      await mkdir(dir, { recursive: true });
-      await writeFile(
-        file,
-        JSON.stringify({ model: params.model, text: response.text, usage: response.usage }),
-      );
-      return response;
+      return {
+        ...response,
+        async save() {
+          await mkdir(dir, { recursive: true });
+          await writeFile(
+            file,
+            JSON.stringify({ model: params.model, text: response.text, usage: response.usage }),
+          );
+        },
+      };
     },
   };
 }

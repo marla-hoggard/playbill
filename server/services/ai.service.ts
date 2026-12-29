@@ -29,9 +29,9 @@ import type { Point } from '@/types/image';
 
 /**
  * The models for each AI task, tried in order until one answers. Each has its own free allowance,
- * so the next is tried whether one is overloaded, which happens often on the free tier, or at its
- * usage limit. Overloaded ones are then tried again after a wait (`RETRY_DELAYS_MS`). Tasks start
- * with different models where they can, to spread out their use. A task's `GEMINI_<TASK>_MODEL`
+ * so the next is tried whether one is overloaded, which happens often on the free tier; at its
+ * usage limit; or gave a reply that can't be read. Overloaded ones are  tried again after a wait (`RETRY_DELAYS_MS`).
+ * Tasks start with different models where they can, to spread out their use. A task's `GEMINI_<TASK>_MODEL`
  * environment variable, or a model chosen in the call, replaces its list.
  * Compare models on real photos with `pnpm ai:eval` before changing one.
  */
@@ -123,8 +123,15 @@ export interface AiUsage {
 export interface AiResponse {
   text: string | undefined;
   usage?: AiUsage;
+  /**
+   * Gemini's name for why it stopped, or why it blocked the request: "STOP" when it finished,
+   * "MAX_TOKENS", "RECITATION" and so on
+   */
+  stopReason?: string;
   /** Reused from an earlier request, without asking Gemini */
   cached?: boolean;
+  /** Keeps a new answer to reuse, from a client that can. Call it only once the answer is read. */
+  save?: () => Promise<void>;
 }
 
 /** The one Gemini call the service makes, so a test or script can supply its own */
@@ -187,11 +194,16 @@ export class AiUnavailableError extends AppError {
 
 /** The AI replied, but not in the shape that was asked for */
 export class AiResponseError extends AppError {
+  /** What was wrong with the reply, for the logs, so without any of its text */
+  readonly problem: string;
+
   constructor(
+    problem: string,
     message = 'The AI returned something unexpected. Please try again.',
   ) {
     super({ message, statusCode: 502 });
     this.name = 'AiResponseError';
+    this.problem = problem;
   }
 }
 
@@ -498,15 +510,31 @@ function toCorners(pairs: [number, number][]): FoundHeadshot['corners'] | null {
   ];
 }
 
+/** The most schema errors to log for one reply, since one mistake can repeat for every item */
+const MAX_LOGGED_ISSUES = 5;
+
+/** Where a reply didn't match its schema: "bios.3.role: Invalid input: expected string, received null" */
+function describeIssues({ issues }: z.ZodError): string {
+  const shown = issues
+    .slice(0, MAX_LOGGED_ISSUES)
+    .map(({ path, message }) => `${path.join('.') || 'top level'}: ${message}`);
+  const more = issues.length - shown.length;
+  return [...shown, ...(more > 0 ? [`and ${more} more`] : [])].join('; ');
+}
+
 function parseResponse<T>(text: string | undefined, schema: z.ZodType<T>): T {
+  if (!text?.trim()) throw new AiResponseError('empty reply');
   let json: unknown;
   try {
-    json = JSON.parse(text ?? '');
+    json = JSON.parse(text);
   } catch {
-    throw new AiResponseError();
+    // The syntax error's own message is left out because it quotes the reply, which has names in it
+    throw new AiResponseError('invalid JSON');
   }
   const parsed = schema.safeParse(json);
-  if (!parsed.success) throw new AiResponseError();
+  if (!parsed.success) {
+    throw new AiResponseError(`wrong shape: ${describeIssues(parsed.error)}`);
+  }
   return parsed.data;
 }
 
@@ -596,6 +624,9 @@ function isTemporary(error: unknown): boolean {
   );
 }
 
+const isOverloaded = (error: AiUnavailableError | AiResponseError) =>
+  error instanceof AiUnavailableError && error.reason === 'overloaded';
+
 /** Sorts out why a request failed, keeping the original error as the cause */
 function toUnavailableError(error: unknown): AiUnavailableError {
   let reason: AiUnavailableReason = isTemporary(error)
@@ -618,17 +649,41 @@ function describeFailure({ reason, message, cause }: AiUnavailableError) {
     : `${reason} (${cause.message})`;
 }
 
+/**
+ * Why a reply couldn't be read, for the logs, without any of its text. An empty reply usually means
+ * Gemini blocked its own answer, such as with "RECITATION" for text too close to something published.
+ */
+function describeUnreadable(
+  { problem }: AiResponseError,
+  { text, stopReason, usage }: AiResponse,
+): string {
+  const details = [
+    ...(text ? [formatCount(text.length, 'character')] : []),
+    `stop reason: ${stopReason ?? 'none given'}`,
+    ...(usage ? [describeUsage(usage)] : []),
+  ];
+  return `${problem} (${details.join(', ')})`;
+}
+
+const describeUsage = ({ input, output, thinking }: AiUsage) =>
+  `tokens: ${input} in, ${output} out, of which ${thinking} thinking`;
+
 /** The error to show when models failed in different ways: whichever could work again soonest */
-function getSoonestFixed(errors: AiUnavailableError[]): AiUnavailableError {
+function getSoonestFixed(
+  errors: (AiUnavailableError | AiResponseError)[],
+): AiUnavailableError | AiResponseError {
+  // Asking again right away often gets a readable reply
+  const unreadable = errors.find((error) => error instanceof AiResponseError);
+  if (unreadable) return unreadable;
   const order: AiUnavailableReason[] = [
     'overloaded',
     'minuteLimit',
     'dayLimit',
     'failed',
   ];
-  const [soonest] = errors.toSorted(
-    (a, b) => order.indexOf(a.reason) - order.indexOf(b.reason),
-  );
+  const [soonest] = errors
+    .filter((error) => error instanceof AiUnavailableError)
+    .toSorted((a, b) => order.indexOf(a.reason) - order.indexOf(b.reason));
   return soonest;
 }
 
@@ -706,32 +761,48 @@ function createAiService(config: AiConfig) {
   }
 
   /**
-   * Runs `request` with the task's models in turn until one answers, then again with the ones that
-   * were overloaded, after a wait. A model at its usage limit isn't tried again.
+   * Runs `request` with the task's models in turn until one gives an answer that `parse` can read,
+   * then again with the ones that were overloaded, after a wait. A model at its usage limit isn't
+   * tried again, nor is one whose reply couldn't be read, since it often fails on the same photos
+   * again, and slowly.
    *
    * A model chosen in the call, or for the task in the config, is tried only once, with the
    * client's usual timeout: the precise model allows too few requests a day to retry on its own.
    *
    * Stops, rejecting, once `signal` is aborted.
    */
-  async function generateForTask(
+  async function generateForTask<T>(
     task: AiTask,
     { model: chosen, signal }: { model?: string; signal?: AbortSignal },
     log: AiLog,
     request: ModelRequest,
-  ): Promise<{ text: string | undefined; model: string }> {
+    parse: (text: string | undefined) => T,
+  ): Promise<{ result: T; model: string }> {
     let tries = 0;
     const tryModel = async (model: string, timeoutMs?: number) => {
       const label = `Try ${++tries}: ${model}`;
       const started = Date.now();
       try {
-        const { text, usage, cached } = await request(model, timeoutMs);
+        const response = await request(model, timeoutMs);
+        const { text, usage, cached } = response;
+        let result: T;
+        try {
+          result = parse(text);
+        } catch (error) {
+          if (error instanceof AiResponseError) {
+            log.warn(
+              `${label} failed after ${formatSecondsSince(started)}: ${describeUnreadable(error, response)}`,
+            );
+          }
+          throw error;
+        }
+        await response.save?.();
         log.info(
           cached
             ? `${label} answered from the local cache`
-            : `${label} answered in ${formatSecondsSince(started)}${usage ? ` (tokens: ${usage.input} in, ${usage.output} out, of which ${usage.thinking} thinking)` : ''}`,
+            : `${label} answered in ${formatSecondsSince(started)}${usage ? ` (${describeUsage(usage)})` : ''}`,
         );
-        return { text, model };
+        return { result, model };
       } catch (error) {
         if (error instanceof AiUnavailableError) {
           log.warn(
@@ -753,7 +824,7 @@ function createAiService(config: AiConfig) {
 
     const deadline = Date.now() + TASK_TIME_LIMIT_MS;
     /** How each model last failed */
-    const errors = new Map<string, AiUnavailableError>();
+    const errors = new Map<string, AiUnavailableError | AiResponseError>();
     let models: readonly string[] = TASK_MODELS[task];
     const [first] = models;
     const prefersFirst = FIRST_MODEL_PREFERRED.has(task);
@@ -794,22 +865,23 @@ function createAiService(config: AiConfig) {
         try {
           return await tryModel(model, timeoutMs);
         } catch (error) {
-          if (!(error instanceof AiUnavailableError)) throw error;
+          if (
+            !(
+              error instanceof AiUnavailableError ||
+              error instanceof AiResponseError
+            )
+          )
+            throw error;
           errors.set(model, error);
           // Only busy, so it's tried again before the backups. A limit or other failure won't pass.
-          if (
-            holdsBackOthers &&
-            model === first &&
-            error.reason === 'overloaded'
-          )
-            break;
+          if (holdsBackOthers && model === first && isOverloaded(error)) break;
         }
       }
 
       // Kept: the overloaded ones, and any held back without being tried
       models = models.filter((model) => {
         const error = errors.get(model);
-        return !error || error.reason === 'overloaded';
+        return !error || isOverloaded(error);
       });
       if (!models.length) throw getSoonestFixed([...errors.values()]);
     }
@@ -848,13 +920,13 @@ function createAiService(config: AiConfig) {
       `Started with ${photos} and ${formatCount(options.knownNames?.length ?? 0, 'known name')}`,
     );
     try {
-      const { text, model } = await generateForTask(
+      const { result, model } = await generateForTask(
         task,
         options,
         log,
         request,
+        parse,
       );
-      const result = parse(text);
       log.info(
         `Finished in ${formatSecondsSince(started)}: ${describe(result)} from ${model}`,
       );
@@ -866,6 +938,8 @@ function createAiService(config: AiConfig) {
       } else if (error instanceof AiUnavailableError) {
         // Each try's own error is already logged
         log.error(`Gave up after ${time}: ${error.reason}`);
+      } else if (error instanceof AiResponseError) {
+        log.error(`Gave up after ${time}: unreadable reply`);
       } else {
         log.error(`Failed after ${time}`, error);
       }
@@ -1000,8 +1074,13 @@ export function createGeminiClient(apiKey: string): AiClient {
       const response = await gemini.models.generateContent(params);
       const usage = response.usageMetadata;
       const thinking = usage?.thoughtsTokenCount ?? 0;
+      // A blocked prompt has no candidates, so its reason is given separately
+      const stopReason =
+        response.promptFeedback?.blockReason ??
+        response.candidates?.[0]?.finishReason;
       return {
         text: response.text,
+        ...(stopReason && { stopReason }),
         ...(usage && {
           usage: {
             input: usage.promptTokenCount ?? 0,

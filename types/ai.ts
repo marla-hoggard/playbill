@@ -66,7 +66,7 @@ export const ZFindBiosResult = z.object({
   /** Which AI model read the pages, shown to the user and to compare models while tuning */
   model: z.string(),
   /**
-   * The main model was unavailable, so a backup read the pages, which reads bios less accurately.
+   * The main model was unavailable or its reply couldn't be read, so a backup read the pages, which reads bios less accurately.
    * The user is told, to check closely or try again later.
    */
   isBackupModel: z.boolean(),
