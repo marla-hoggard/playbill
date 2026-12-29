@@ -277,7 +277,6 @@ export default function BioImport({ performanceId, performanceName, castMembers 
                 <PhotoPreview file={file} alt={`Page ${i + 1}`} />
                 <span className={styles.pageNumber}>Page {i + 1}</span>
                 <Button
-                  type="button"
                   variant="ghost"
                   size="sm"
                   aria-label={`Remove page ${i + 1}`}
@@ -302,7 +301,6 @@ export default function BioImport({ performanceId, performanceName, castMembers 
           )}
           {photos.length > 0 && (
             <Button
-              type="button"
               size="sm"
               variant={readBy ? 'secondary' : 'primary'}
               disabled={isBusy}
@@ -392,14 +390,13 @@ export default function BioImport({ performanceId, performanceName, castMembers 
       )}
       <div className={styles.formActions}>
         <Button
-          type="button"
           variant="secondary"
           disabled={isBusy}
           onClick={() => router.push(`/performances/${performanceId}`)}
         >
           {changedCount ? 'Cancel' : 'Done'}
         </Button>
-        <Button type="button" disabled={isBusy || !changedCount} onClick={save}>
+        <Button disabled={isBusy || !changedCount} onClick={save}>
           {status === 'saving' ? 'Saving…' : changedCount ? `Save ${countBios(changedCount)}` : 'No changes'}
         </Button>
       </div>
@@ -449,7 +446,6 @@ function BioEditor({ row, disabled, onChange, onRestore }: BioEditorProps) {
         )}
         {(read || changed) && (
           <Button
-            type="button"
             variant="ghost"
             size="sm"
             className={styles.toggle}

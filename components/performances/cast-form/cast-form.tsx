@@ -598,7 +598,6 @@ export function CastForm({
                 {rowsWithOpenMatches.map(({ key, nameAsBilled }) => (
                   <li key={key}>
                     <Button
-                      type="button"
                       variant="ghost"
                       size="sm"
                       // Their suggestions are under their name
@@ -634,7 +633,6 @@ export function CastForm({
             </ol>
             <div className={styles.addRoles}>
               <Button
-                type="button"
                 variant="secondary"
                 onClick={() => addRoles([''])}
               >
@@ -642,7 +640,6 @@ export function CastForm({
               </Button>
               {membersWithoutRoles.length > 0 && (
                 <Button
-                  type="button"
                   variant="secondary"
                   onClick={() =>
                     addRoles(membersWithoutRoles.map(({ key }) => key))
@@ -658,7 +655,6 @@ export function CastForm({
 
       <div className={styles.formActions}>
         <Button
-          type="button"
           variant="secondary"
           onClick={() => router.push(`/performances/${performanceId}`)}
           disabled={isPending}

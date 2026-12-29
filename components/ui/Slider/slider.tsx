@@ -41,7 +41,6 @@ export default function Slider({
         {label}
       </label>
       <Button
-        type="button"
         variant="secondary"
         size="sm"
         aria-label={`Decrease ${label.toLowerCase()}`}
@@ -63,7 +62,6 @@ export default function Slider({
         onChange={(event) => onChange(event.target.valueAsNumber)}
       />
       <Button
-        type="button"
         variant="secondary"
         size="sm"
         aria-label={`Increase ${label.toLowerCase()}`}

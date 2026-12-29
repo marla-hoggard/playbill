@@ -84,7 +84,6 @@ export default function PersonMatchSuggestion({
         </Badge>
         {onRename && linkedName && linkedName !== name.trim() && (
           <Button
-            type="button"
             variant="ghost"
             size="sm"
             disabled={disabled}
@@ -95,7 +94,6 @@ export default function PersonMatchSuggestion({
         )}
         {onUnlink && (
           <Button
-            type="button"
             variant="ghost"
             size="sm"
             disabled={disabled}
@@ -114,7 +112,6 @@ export default function PersonMatchSuggestion({
     <>
       {open.length > 0 && (
         <Button
-          type="button"
           variant="secondary"
           size="sm"
           className={styles.openButton}
@@ -131,7 +128,6 @@ export default function PersonMatchSuggestion({
             <li key={match.personId}>
               Not {getLatestName(match)}
               <Button
-                type="button"
                 variant="ghost"
                 size="sm"
                 disabled={disabled}
@@ -150,7 +146,6 @@ export default function PersonMatchSuggestion({
           <header className={styles.header}>
             <h2 className={styles.title}>Is “{name.trim()}” someone from another show?</h2>
             <Button
-              type="button"
               variant="ghost"
               size="sm"
               aria-label="Close"
@@ -191,7 +186,7 @@ export default function PersonMatchSuggestion({
           </div>
 
           <footer className={styles.footer}>
-            <Button type="button" variant="secondary" onClick={() => setIsOpen(false)}>
+            <Button variant="secondary" onClick={() => setIsOpen(false)}>
               Decide later
             </Button>
           </footer>
@@ -248,10 +243,10 @@ function Candidate({ match, disabled, onLink, onReject }: CandidateProps) {
         ))}
       </ul>
       <div className={styles.actions}>
-        <Button type="button" size="sm" disabled={disabled} onClick={onLink}>
+        <Button size="sm" disabled={disabled} onClick={onLink}>
           Same person
         </Button>
-        <Button type="button" variant="secondary" size="sm" disabled={disabled} onClick={onReject}>
+        <Button variant="secondary" size="sm" disabled={disabled} onClick={onReject}>
           Not them
         </Button>
       </div>

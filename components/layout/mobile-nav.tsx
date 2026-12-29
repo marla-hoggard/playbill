@@ -52,7 +52,6 @@ export default function MobileNav({ links }: MobileNavProps) {
     <div ref={containerRef} className={styles.mobileNav}>
       <Button
         ref={toggleRef}
-        type="button"
         variant="ghost"
         className={styles.toggle}
         aria-label={isOpen ? 'Close menu' : 'Open menu'}
@@ -103,7 +102,6 @@ function MobileAccount({ onNavigate }: { onNavigate: () => void }) {
         <span className={styles.username}>@{user.displayUsername}</span>
       </div>
       <Button
-        type="button"
         variant="ghost"
         className={styles.link}
         disabled={isSigningOut}

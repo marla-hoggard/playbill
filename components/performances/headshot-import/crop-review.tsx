@@ -55,7 +55,6 @@ export default function CropReview({
             <li key={key} className={styles.tile}>
               {/* The whole preview opens the cropper, since adjusting is all there is to do with it */}
               <Button
-                type="button"
                 variant="ghost"
                 className={styles.previewButton}
                 disabled={disabled}
@@ -85,7 +84,6 @@ export default function CropReview({
               </NameField>
               <div className={styles.tileActions}>
                 <Button
-                  type="button"
                   variant="secondary"
                   size="sm"
                   disabled={disabled}
@@ -94,7 +92,6 @@ export default function CropReview({
                   <CropIcon size={16} aria-hidden /> Adjust
                 </Button>
                 <Button
-                  type="button"
                   variant="ghost"
                   size="sm"
                   disabled={disabled}

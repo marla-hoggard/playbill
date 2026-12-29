@@ -164,7 +164,6 @@ export function RoleRow({
 
       <div className={clsx(styles.rowActions, styles.roleActions)}>
         <Button
-          type="button"
           variant="ghost"
           size="sm"
           aria-label={`Move ${rowName} up`}
@@ -174,7 +173,6 @@ export function RoleRow({
           <ArrowUpIcon size={16} />
         </Button>
         <Button
-          type="button"
           variant="ghost"
           size="sm"
           aria-label={`Move ${rowName} down`}
@@ -184,7 +182,6 @@ export function RoleRow({
           <ArrowDownIcon size={16} />
         </Button>
         <Button
-          type="button"
           variant="ghost"
           size="sm"
           aria-label={`Add a role below ${rowName}`}
@@ -194,7 +191,6 @@ export function RoleRow({
           <PlusIcon size={16} />
         </Button>
         <Button
-          type="button"
           variant="ghost"
           size="sm"
           aria-label={`Delete ${rowName}`}
@@ -250,14 +246,13 @@ function NewMemberField({
       />
       <div className={styles.newMemberActions}>
         <Button
-          type="button"
           size="sm"
           disabled={!value.trim()}
           onClick={() => onAdd(value)}
         >
           Add
         </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+        <Button variant="ghost" size="sm" onClick={onCancel}>
           Cancel
         </Button>
       </div>

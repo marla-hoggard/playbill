@@ -39,7 +39,6 @@ export function MemberRow({
         <Headshot name={row.nameAsBilled} imageUrl={row.headshotUrl} alt="" />
         {row.headshotUrl && (
           <Button
-            type="button"
             variant="ghost"
             size="sm"
             aria-label={`Remove headshot for ${rowName}`}
@@ -66,7 +65,6 @@ export function MemberRow({
           {!hasRole && <Badge variant="warning">No role yet</Badge>}
           {row.bio === null && (
             <Button
-              type="button"
               variant="ghost"
               size="sm"
               aria-label={`Add bio for ${rowName}`}
@@ -92,7 +90,6 @@ export function MemberRow({
 
       <div className={styles.rowActions}>
         <Button
-          type="button"
           variant="ghost"
           size="sm"
           aria-label={

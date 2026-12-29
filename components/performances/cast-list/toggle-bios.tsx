@@ -12,7 +12,6 @@ export default function ToggleBios() {
 
   return (
     <Button
-      type="button"
       variant="secondary"
       size="sm"
       onClick={(event) => {

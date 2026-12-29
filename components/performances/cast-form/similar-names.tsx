@@ -31,7 +31,6 @@ export function SimilarNames({ similar, onCombine, onKeepBoth }: SimilarNamesPro
               ].map(({ row, source }) => (
                 <Button
                   key={row.key}
-                  type="button"
                   variant="secondary"
                   size="sm"
                   aria-label={`Use ${row.nameAsBilled} (${source})`}
@@ -44,7 +43,6 @@ export function SimilarNames({ similar, onCombine, onKeepBoth }: SimilarNamesPro
                 </Button>
               ))}
               <Button
-                type="button"
                 variant="ghost"
                 size="sm"
                 aria-label={`${original.nameAsBilled} and ${added.nameAsBilled} are different people`}

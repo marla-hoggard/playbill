@@ -418,7 +418,6 @@ export default function HeadshotImport({
   const count = countHeadshots(headshots);
   const addButton = (
     <Button
-      type="button"
       variant="secondary"
       size="sm"
       disabled={isBusy}
@@ -506,12 +505,12 @@ export default function HeadshotImport({
             )}
             <div className={styles.actions}>
               {problem === 'failed' && (
-                <Button type="button" variant="secondary" size="sm" onClick={() => tryAgain(usedPrecise)}>
+                <Button variant="secondary" size="sm" onClick={() => tryAgain(usedPrecise)}>
                   Try again
                 </Button>
               )}
               {!usedPrecise && (
-                <Button type="button" variant="secondary" size="sm" onClick={() => tryAgain(true)}>
+                <Button variant="secondary" size="sm" onClick={() => tryAgain(true)}>
                   Try the precise model
                 </Button>
               )}
@@ -534,7 +533,6 @@ export default function HeadshotImport({
             <div className={styles.actions}>
               {addButton}
               <Button
-                type="button"
                 size="sm"
                 disabled={isBusy || headshots.length === 0}
                 onClick={goToCrops}
@@ -559,7 +557,6 @@ export default function HeadshotImport({
             />
             <div className={styles.actions}>
               <Button
-                type="button"
                 variant="secondary"
                 size="sm"
                 disabled={isBusy}
@@ -569,7 +566,6 @@ export default function HeadshotImport({
               </Button>
               {addButton}
               <Button
-                type="button"
                 size="sm"
                 disabled={isBusy || headshots.length === 0}
                 onClick={save}

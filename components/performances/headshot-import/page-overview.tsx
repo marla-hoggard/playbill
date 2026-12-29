@@ -97,7 +97,6 @@ export default function PageOverview({
   return (
     <>
       <Button
-        type="button"
         variant="secondary"
         size="sm"
         className={styles.zoom}
@@ -194,7 +193,6 @@ export default function PageOverview({
                 {renderMatch(headshot)}
               </NameField>
               <Button
-                type="button"
                 variant="ghost"
                 size="sm"
                 disabled={disabled}

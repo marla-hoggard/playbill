@@ -231,7 +231,6 @@ export default function SavedHeadshots({
           <li key={member.id} className={styles.tile}>
             {/* The headshot opens the cropper too, since adjusting is all there is to do with it */}
             <Button
-              type="button"
               variant="ghost"
               className={styles.previewButton}
               disabled={!!loadingId}
@@ -269,7 +268,6 @@ export default function SavedHeadshots({
             />
             <div className={styles.tileActions}>
               <Button
-                type="button"
                 variant="secondary"
                 size="sm"
                 disabled={!!loadingId}

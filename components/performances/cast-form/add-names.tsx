@@ -42,7 +42,6 @@ export function AddNames({
           />
           <div className={styles.options}>
             <Button
-              type="button"
               variant="secondary"
               size="sm"
               onClick={() => {
@@ -54,7 +53,6 @@ export function AddNames({
               Add names
             </Button>
             <Button
-              type="button"
               variant="ghost"
               size="sm"
               onClick={() => {
@@ -67,7 +65,7 @@ export function AddNames({
           </div>
         </>
       ) : (
-        <Button type="button" variant="ghost" size="sm" onClick={() => setIsOpen(true)}>
+        <Button variant="ghost" size="sm" onClick={() => setIsOpen(true)}>
           <PlusIcon size={16} aria-hidden /> Add people by name
         </Button>
       )}
@@ -83,7 +81,6 @@ export function AddNames({
               <li key={name} className={styles.unexpectedItem}>
                 <span className={styles.unexpectedName}>{name}</span>
                 <Button
-                  type="button"
                   variant="secondary"
                   size="sm"
                   aria-label={`Add ${name}`}
@@ -92,7 +89,6 @@ export function AddNames({
                   Add
                 </Button>
                 <Button
-                  type="button"
                   variant="ghost"
                   size="sm"
                   aria-label={`Skip ${name}`}
@@ -106,7 +102,6 @@ export function AddNames({
           {unexpectedNames.length > 1 && (
             <div className={styles.options}>
               <Button
-                type="button"
                 variant="secondary"
                 size="sm"
                 onClick={() => onAdd(unexpectedNames)}
@@ -114,7 +109,6 @@ export function AddNames({
                 Add all
               </Button>
               <Button
-                type="button"
                 variant="ghost"
                 size="sm"
                 onClick={() => onSkip(unexpectedNames)}

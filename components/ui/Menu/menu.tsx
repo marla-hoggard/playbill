@@ -97,7 +97,6 @@ export default function Menu({
     >
       <Button
         ref={triggerRef}
-        type="button"
         variant="ghost"
         className={styles.trigger}
         aria-label={triggerLabel}
@@ -152,7 +151,6 @@ type MenuItemProps = Omit<
 export function MenuItem({ className, ...props }: MenuItemProps) {
   return (
     <Button
-      type="button"
       variant="ghost"
       role="menuitem"
       // Arrow keys move between items, so only the focused one is a Tab stop
