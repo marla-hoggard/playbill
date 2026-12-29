@@ -1,9 +1,13 @@
+import { inspect } from 'util';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { Pool } from 'pg';
 import { APIError } from 'better-auth/api';
 import assert from 'assert';
 import { getTestDb } from '@/tests/utils/db';
 import { createAuth, EMAIL_NOT_ALLOWED } from '@/server/auth/auth';
+import { schemaWithRelations } from '@/server/db/client';
 import * as schema from '@/server/db/schema';
 
 const testDb = getTestDb();
@@ -232,6 +236,35 @@ describe('auth', () => {
         .where(eq(schema.sessions.userId, user.id));
       // Only the session from sign up remains
       expect(sessions).toHaveLength(1);
+    });
+  });
+
+  describe('logging', () => {
+    it('never puts the session token in the logs or the error when its query fails', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await auth.api.signUpEmail({ body: SIGNUP });
+      const headers = await signInHeaders('janedoe', SIGNUP.password);
+      const cookie = headers.get('cookie');
+      assert(cookie);
+      const realToken = decodeURIComponent(cookie.split('=')[1]).split('.')[0];
+      const failing = createAuth(
+        drizzle({
+          client: new Pool({ connectionString: 'postgres://nobody@127.0.0.1:1/none' }),
+          schema: schemaWithRelations,
+        }),
+      );
+
+      const error = await failing.api.getSession({ headers }).then(
+        () => null,
+        (e: unknown) => e,
+      );
+
+      assert(error instanceof APIError);
+      expect(logged).toHaveBeenCalled();
+      const output = inspect([logged.mock.calls, error], { depth: null });
+      expect(output).toContain('Failed query');
+      expect(output).not.toContain(realToken);
+      logged.mockRestore();
     });
   });
 });
