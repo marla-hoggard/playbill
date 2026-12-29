@@ -163,6 +163,7 @@ async function findZoomedCorners(
       },
     });
     const reply = ZZoomReply(batch.length).parse(JSON.parse(response.text ?? ''));
+    await response.save?.();
     reply.pictures.forEach(({ corners }, i) => {
       const crop = batch[i];
       const [tl, tr, br, bl] = corners.map(([y, x]) => ({
