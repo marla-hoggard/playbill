@@ -57,7 +57,9 @@ export default function SavedHeadshots({
   const { toast } = useToast();
   const [adjusting, setAdjusting] = useState<Adjusting | null>(null);
   const [loadingId, setLoadingId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [edgesError, setEdgesError] = useState<string | null>(null);
+  /** Shown on the member's own tile, since the top of the section may be scrolled out of view */
+  const [memberError, setMemberError] = useState<{ id: string; message: string } | null>(null);
   // Several headshots usually come from one page, so each is downloaded once
   const pages = useRef(new Map<string, File>());
   // As saved by default, since these were already checked once before saving
@@ -104,7 +106,7 @@ export default function SavedHeadshots({
     member: CroppableMember,
     answer: { personId: string } | { rejectedPersonIds: string[] },
   ): Promise<boolean> => {
-    setError(null);
+    setMemberError(null);
     setAnsweringId(member.id);
     try {
       const result = await savePersonMatch({
@@ -112,14 +114,17 @@ export default function SavedHeadshots({
         members: [{ nameAsBilled: member.nameAsBilled, castMemberId: member.id, ...answer }],
       });
       if (!result.saved) {
-        setError(result.message);
+        setMemberError({ id: member.id, message: result.message });
         return false;
       }
       router.refresh();
       return true;
     } catch (saveError) {
       console.error('Could not save the answer:', saveError);
-      setError('Couldn’t save that answer. Check your connection and try again.');
+      setMemberError({
+        id: member.id,
+        message: 'Couldn’t save that answer. Check your connection and try again.',
+      });
       return false;
     } finally {
       setAnsweringId(null);
@@ -160,7 +165,7 @@ export default function SavedHeadshots({
       (loadError: unknown) => {
         console.error('Could not show the crop edges:', loadError);
         if (cancelled) return;
-        setError('Couldn’t load the page photo to show the crop edges. Try again later.');
+        setEdgesError('Couldn’t load the page photo to show the crop edges. Try again later.');
         setView('finished');
       },
     );
@@ -174,13 +179,16 @@ export default function SavedHeadshots({
     view === 'edges' && croppable.some((member) => !contexts.has(member.headshotUrl));
 
   const startAdjusting = async (member: CroppableMember) => {
-    setError(null);
+    setMemberError(null);
     setLoadingId(member.id);
     try {
       setAdjusting({ member, page: await loadPage(member.headshotSource.pageUrl) });
     } catch (loadError) {
       console.error('Could not load the page photo:', loadError);
-      setError('Couldn’t load the page photo. Check your connection and try again.');
+      setMemberError({
+        id: member.id,
+        message: 'Couldn’t load the page photo. Check your connection and try again.',
+      });
     } finally {
       setLoadingId(null);
     }
@@ -208,16 +216,16 @@ export default function SavedHeadshots({
           setIncludeRejected(include);
         }}
       />
-      {error && (
+      {edgesError && (
         <p className={styles.error} role="alert">
-          {error}
+          {edgesError}
         </p>
       )}
       <CropViewToggle
         name="saved-crop-view"
         value={view}
         onChange={(newView) => {
-          setError(null);
+          setEdgesError(null);
           setView(newView);
         }}
         edgesHint={
@@ -251,6 +259,7 @@ export default function SavedHeadshots({
                 <Headshot name={member.nameAsBilled} alt="" imageUrl={member.headshotUrl} size="lg" />
               }
               disabled={!!answeringId || !!loadingId}
+              error={memberError?.id === member.id ? memberError.message : null}
               linkNote="Here, “Same person” is saved right away, putting all of their shows under one performer."
               onLink={async (match) => {
                 if (await saveAnswer(member, { personId: match.personId })) {
@@ -277,6 +286,11 @@ export default function SavedHeadshots({
                 <CropIcon size={16} aria-hidden /> Adjust
               </Button>
             </div>
+            {memberError?.id === member.id && (
+              <p className={styles.error} role="alert">
+                {memberError.message}
+              </p>
+            )}
           </li>
         ))}
       </ul>
@@ -312,7 +326,10 @@ export default function SavedHeadshots({
           onCancel={() => setAdjusting(null)}
           onUnreadable={() => {
             setAdjusting(null);
-            setError('This browser can’t show the page photo to adjust it.');
+            setMemberError({
+              id: adjusting.member.id,
+              message: 'This browser can’t show the page photo to adjust it.',
+            });
           }}
         />
       )}

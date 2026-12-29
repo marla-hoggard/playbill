@@ -37,6 +37,8 @@ interface PersonMatchProps {
   /** This member's own headshot, shown beside the others to compare */
   ownHeadshot?: ReactNode;
   disabled?: boolean;
+  /** Why an answer couldn't be saved, where each is saved right away while the dialog may be open */
+  error?: string | null;
   /** What "Same person" does, when it's saved right away rather than with the form */
   linkNote?: string;
   onLink: (match: PersonMatch) => void;
@@ -64,6 +66,7 @@ export default function PersonMatchSuggestion({
   linkedElsewhere,
   ownHeadshot,
   disabled,
+  error,
   linkNote,
   onLink,
   onUnlink,
@@ -185,6 +188,11 @@ export default function PersonMatchSuggestion({
             </ul>
           </div>
 
+          {error && (
+            <p className={styles.error} role="alert">
+              {error}
+            </p>
+          )}
           <footer className={styles.footer}>
             <Button variant="secondary" onClick={() => setIsOpen(false)}>
               Decide later
