@@ -4,6 +4,7 @@ import { username } from 'better-auth/plugins/username';
 import { nextCookies } from 'better-auth/next-js';
 import * as schema from '@/server/db/schema';
 import { getDb, type Db } from '@/server/db/client';
+import { hideQueryValues } from '@/server/db/hide-query-values';
 import { generateId } from '@/server/db/id';
 import { formatFullName } from '@/lib/format';
 import {
@@ -109,6 +110,12 @@ function createAuth(db: Db, { allowedSignupEmails }: CreateAuthOptions = {}) {
             return { data: { ...user, name: formatFullName(firstName, lastName) } };
           },
         },
+      },
+    },
+    logger: {
+      // Better Auth logs failed queries whole, which would put session tokens in the logs
+      log(level, message, ...details) {
+        console[level](`[Better Auth] ${hideQueryValues(message)}`, ...details.map(hideQueryValues));
       },
     },
     advanced: {
