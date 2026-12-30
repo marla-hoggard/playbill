@@ -132,6 +132,15 @@
   .rowActions {
     display: flex;
     flex-direction: column;
+
+    /* Two by two, since four in a column would make every row taller */
+    &.roleActions {
+      @media (min-width: 601px) {
+        display: grid;
+        grid-template-columns: auto auto;
+        align-content: start;
+      }
+    }
   }
 
   @media (max-width: 600px) {
@@ -141,6 +150,17 @@
     .rowActions {
       flex-direction: row;
     }
+  }
+}
+
+.newMember {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+
+  .newMemberActions {
+    display: flex;
+    gap: 0.5rem;
   }
 }
 

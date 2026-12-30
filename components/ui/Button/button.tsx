@@ -12,7 +12,9 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   ref?: React.Ref<HTMLButtonElement>;
 }
 
+/** Does nothing to the form it's in unless given `type="submit"`, unlike a plain `<button>` */
 export default function Button({
+  type = 'button',
   className,
   children,
   disabled = false,
@@ -23,6 +25,7 @@ export default function Button({
 }: ButtonProps) {
   return (
     <button
+      type={type}
       className={clsx(
         styles.button,
         styles[variant],

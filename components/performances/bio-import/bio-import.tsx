@@ -87,7 +87,9 @@ export default function BioImport({ performanceId, performanceName, castMembers 
   const [readBy, setReadBy] = useState<{ seconds: number; model: string; isBackupModel: boolean; count: number } | null>(
     null,
   );
-  const [error, setError] = useState<string | null>(null);
+  /** Shown with the import's other messages, which are far above the save button on a full page */
+  const [importError, setImportError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
   const progress = useProgressSteps();
   const request = useRef<AbortController>(null);
@@ -105,6 +107,8 @@ export default function BioImport({ performanceId, performanceName, castMembers 
     setDecisions({});
     setPhotos([]);
     setReadBy(null);
+    setImportError(null);
+    setSaveError(null);
     setShowErrors(false);
   }
 
@@ -161,7 +165,7 @@ export default function BioImport({ performanceId, performanceName, castMembers 
   }
 
   const addPhoto = async (picked: File) => {
-    setError(null);
+    setImportError(null);
     setStatus('adding');
     try {
       if (!picked.type.startsWith('image/')) throw new Error('Please choose an image');
@@ -169,7 +173,7 @@ export default function BioImport({ performanceId, performanceName, castMembers 
       setPhotos((current) => [...current, { key: createKey('page'), file }]);
     } catch (addError) {
       console.error('Could not add the photo:', addError);
-      setError(addError instanceof Error ? addError.message : 'Could not add this photo');
+      setImportError(addError instanceof Error ? addError.message : 'Could not add this photo');
     } finally {
       setStatus('idle');
     }
@@ -181,7 +185,8 @@ export default function BioImport({ performanceId, performanceName, castMembers 
   const read = async () => {
     const controller = new AbortController();
     request.current = controller;
-    setError(null);
+    setImportError(null);
+    setSaveError(null);
     setShowErrors(false);
     setStatus('reading');
     progress.start({ text: photos.length === 1 ? 'Preparing photo…' : 'Preparing photos…' });
@@ -218,7 +223,7 @@ export default function BioImport({ performanceId, performanceName, castMembers 
     } catch (readError) {
       if (controller.signal.aborted) return;
       console.error('Could not read the bios:', readError);
-      setError(readError instanceof Error ? readError.message : 'Something went wrong. Please try again.');
+      setImportError(readError instanceof Error ? readError.message : 'Something went wrong. Please try again.');
     } finally {
       if (!controller.signal.aborted) setStatus('idle');
     }
@@ -236,21 +241,20 @@ export default function BioImport({ performanceId, performanceName, castMembers 
   const save = async () => {
     setShowErrors(true);
     if (Object.keys(otherErrors).length) {
-      setError('Please fix the highlighted bios');
+      setSaveError('Please fix the highlighted bios');
       return;
     }
-    setError(null);
+    setSaveError(null);
     setStatus('saving');
     progress.start({ text: 'Saving…' });
     try {
       const result = await importBios(toImportPayload(performanceId, rows, others, decisions));
       if (!result.saved) throw new Error(result.message);
       toast({ type: 'success', title: `Saved ${countBios(changedCount)}` });
-      // The page starts over from the saved bios, so more can be edited or read
-      router.refresh();
-    } catch (saveError) {
-      console.error('Could not save bios:', saveError);
-      setError(saveError instanceof Error ? saveError.message : 'Could not save the bios');
+      router.push(`/performances/${performanceId}/cast/edit`);
+    } catch (failure) {
+      console.error('Could not save bios:', failure);
+      setSaveError(failure instanceof Error ? failure.message : 'Could not save the bios');
     } finally {
       setStatus('idle');
     }
@@ -278,7 +282,6 @@ export default function BioImport({ performanceId, performanceName, castMembers 
                 <PhotoPreview file={file} alt={`Page ${i + 1}`} />
                 <span className={styles.pageNumber}>Page {i + 1}</span>
                 <Button
-                  type="button"
                   variant="ghost"
                   size="sm"
                   aria-label={`Remove page ${i + 1}`}
@@ -303,7 +306,6 @@ export default function BioImport({ performanceId, performanceName, castMembers 
           )}
           {photos.length > 0 && (
             <Button
-              type="button"
               size="sm"
               variant={readBy ? 'secondary' : 'primary'}
               disabled={isBusy}
@@ -331,6 +333,11 @@ export default function BioImport({ performanceId, performanceName, castMembers 
             The main model couldn’t read these pages, so the backup model, {readBy.model}, read these pages.
             It reads bios less accurately, especially italics, so check each one closely, or read
             the pages again later to try the main model.
+          </p>
+        )}
+        {importError && (
+          <p className={styles.error} role="alert">
+            {importError}
           </p>
         )}
       </section>
@@ -386,21 +393,20 @@ export default function BioImport({ performanceId, performanceName, castMembers 
         </section>
       )}
 
-      {error && (
+      {saveError && (
         <p className={styles.error} role="alert">
-          {error}
+          {saveError}
         </p>
       )}
       <div className={styles.formActions}>
         <Button
-          type="button"
           variant="secondary"
           disabled={isBusy}
           onClick={() => router.push(`/performances/${performanceId}`)}
         >
           {changedCount ? 'Cancel' : 'Done'}
         </Button>
-        <Button type="button" disabled={isBusy || !changedCount} onClick={save}>
+        <Button disabled={isBusy || !changedCount} onClick={save}>
           {status === 'saving' ? 'Saving…' : changedCount ? `Save ${countBios(changedCount)}` : 'No changes'}
         </Button>
       </div>
@@ -450,7 +456,6 @@ function BioEditor({ row, disabled, onChange, onRestore }: BioEditorProps) {
         )}
         {(read || changed) && (
           <Button
-            type="button"
             variant="ghost"
             size="sm"
             className={styles.toggle}

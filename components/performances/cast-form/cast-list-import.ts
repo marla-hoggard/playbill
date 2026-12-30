@@ -1,4 +1,4 @@
-import { getNameKey, isSimilarName } from '@/lib/match-names';
+import { findByName, getNameKey, isSimilarName } from '@/lib/match-names';
 import type { FoundRole } from '@/types/ai';
 import {
   createMemberRow,
@@ -90,6 +90,29 @@ export function importCastList(
       ({ key, isFromCastList }) => !isFromCastList || keysWithRoles.has(key),
     ),
     roles,
+  };
+}
+
+/**
+ * Gives a role to the person whose name was typed for it, adding them to the cast as `memberKey`.
+ * Someone already in the cast is used instead of adding them twice.
+ */
+export function addMemberForRole(
+  { members, roles }: Cast,
+  roleKey: string,
+  name: string,
+  memberKey: string,
+): Cast {
+  const existing = findByName(name, members);
+  return {
+    members: existing
+      ? members
+      : [...members, createMemberRow(memberKey, name.trim().replace(/\s+/g, ' '))],
+    roles: roles.map((row) =>
+      row.key === roleKey
+        ? { ...row, memberKey: existing?.key ?? memberKey, newMemberName: undefined }
+        : row,
+    ),
   };
 }
 

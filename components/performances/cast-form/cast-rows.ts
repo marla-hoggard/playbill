@@ -23,6 +23,8 @@ export interface RoleRow {
   id?: string;
   /** The `key` of the member who plays it, or empty if not chosen yet */
   memberKey: string;
+  /** What's typed so far while adding someone new to play it. Omitted when not adding anyone. */
+  newMemberName?: string;
   role: string;
   isUnderstudy: boolean;
   /** null when it's unknown whether they performed */
@@ -53,7 +55,19 @@ export function rowFromCredit({
   isUnderstudy,
   performed,
 }: PerformanceCastCredit): RoleRow {
-  return { key: id, id, memberKey: castMemberId, role, isUnderstudy, performed };
+  return {
+    key: id,
+    id,
+    memberKey: castMemberId,
+    role,
+    isUnderstudy,
+    performed,
+  };
+}
+
+/** Members in alphabetical order by full name, to find one in a menu */
+export function sortMembersByName(members: MemberRow[]): MemberRow[] {
+  return members.toSorted((a, b) => a.nameAsBilled.localeCompare(b.nameAsBilled, 'en'));
 }
 
 /** True for a new row without a role typed into it, which is skipped on save */
@@ -71,7 +85,7 @@ export function memberFromRow({
 }
 
 export function roleFromRow(
-  { key: _key, memberKey, ...role }: RoleRow,
+  { key: _key, newMemberName: _newMemberName, memberKey, ...role }: RoleRow,
   members: MemberRow[],
 ): WriteCastRole {
   const member = members.find(({ key }) => key === memberKey);

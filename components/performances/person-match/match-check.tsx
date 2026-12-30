@@ -37,7 +37,6 @@ export default function MatchCheck({
     <div className={styles.matchCheck}>
       <div className={styles.matchCheckControls}>
         <Button
-          type="button"
           variant="secondary"
           size="sm"
           disabled={disabled}

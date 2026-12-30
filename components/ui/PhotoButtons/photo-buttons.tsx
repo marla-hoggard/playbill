@@ -54,7 +54,6 @@ export default function PhotoButtons({
         onChange={handleFile}
       />
       <Button
-        type="button"
         variant="secondary"
         size="sm"
         className={styles.cameraButton}
@@ -64,7 +63,6 @@ export default function PhotoButtons({
         <CameraIcon size={16} aria-hidden /> Take photo
       </Button>
       <Button
-        type="button"
         variant={variant}
         size="sm"
         disabled={disabled}

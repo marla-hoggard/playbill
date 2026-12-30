@@ -172,7 +172,6 @@ export default function ImageUpload({
 
       <div className={styles.actions}>
         <Button
-          type="button"
           variant="secondary"
           size="sm"
           className={styles.cameraButton}
@@ -182,7 +181,6 @@ export default function ImageUpload({
           <CameraIcon size={16} aria-hidden /> Take photo
         </Button>
         <Button
-          type="button"
           variant="secondary"
           size="sm"
           disabled={isDisabled}
@@ -194,7 +192,6 @@ export default function ImageUpload({
         </Button>
         {typeof value === 'string' && (
           <Button
-            type="button"
             variant="secondary"
             size="sm"
             disabled={isDisabled}
@@ -206,7 +203,6 @@ export default function ImageUpload({
         )}
         {currentSource && (
           <Button
-            type="button"
             variant="secondary"
             size="sm"
             disabled={isDisabled}
@@ -219,7 +215,6 @@ export default function ImageUpload({
         )}
         {value && (
           <Button
-            type="button"
             variant="ghost"
             size="sm"
             disabled={isDisabled}

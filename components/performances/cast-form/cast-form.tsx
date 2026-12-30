@@ -41,6 +41,7 @@ import type {
 } from '@/types/performance';
 import { AddNames } from './add-names';
 import {
+  addMemberForRole,
   type Cast,
   combineMembers,
   findSimilarMembers,
@@ -58,6 +59,7 @@ import {
   type RoleRow as RoleRowState,
   rowFromCredit,
   rowFromMember,
+  sortMembersByName,
 } from './cast-rows';
 import { MemberRow } from './member-row';
 import { RoleRow } from './role-row';
@@ -151,7 +153,8 @@ export function CastForm({
   }
 
   const savedById = new Map(castMembers.map((member) => [member.id, member]));
-  const personIdOf = (row: MemberRowState) => (row.id ? savedById.get(row.id)?.personId : undefined);
+  const personIdOf = (row: MemberRowState) =>
+    row.id ? savedById.get(row.id)?.personId : undefined;
   /**
    * New members are always checked for people from other shows. A saved member is only checked
    * once renamed, or when the user asks to check everyone, since they already have their person.
@@ -168,7 +171,10 @@ export function CastForm({
   const checkedNames = checkedRows.map(({ nameAsBilled }) => nameAsBilled);
   const { getMatches, isChecking } = usePossibleMatches(
     performanceId,
-    checkedRows.map((row) => ({ name: row.nameAsBilled, personId: personIdOf(row) })),
+    checkedRows.map((row) => ({
+      name: row.nameAsBilled,
+      personId: personIdOf(row),
+    })),
     {
       // Saving changes who's in which show, so everything is looked up again afterwards
       version: `${formVersion}.${savedChecks}`,
@@ -192,7 +198,10 @@ export function CastForm({
   });
   // A new member's answers count as part of adding them, which is a change already
   const hasUnsavedAnswers = members.some(
-    (row) => row.id && isChecked(row) && hasAnswers(getDecision(decisions, row.nameAsBilled)),
+    (row) =>
+      row.id &&
+      isChecked(row) &&
+      hasAnswers(getDecision(decisions, row.nameAsBilled)),
   );
 
   // Compared by value, so changes that are undone don't count
@@ -245,7 +254,8 @@ export function CastForm({
 
   const updateMember = (key: string, changes: Partial<MemberRowState>) => {
     if (changes.nameAsBilled !== undefined) {
-      const oldName = members.find((row) => row.key === key)?.nameAsBilled ?? '';
+      const oldName =
+        members.find((row) => row.key === key)?.nameAsBilled ?? '';
       const newName = changes.nameAsBilled;
       setDecisions((current) => renameDecision(current, oldName, newName));
     }
@@ -283,6 +293,21 @@ export function CastForm({
     setRoles((prev) => [...prev, ...rows]);
   };
 
+  const handleAddMemberForRole = (roleKey: string, name: string) => {
+    const memberKey = createKey();
+    setCast((prev) => addMemberForRole(prev, roleKey, name, memberKey));
+  };
+
+  /** Adds an empty role at a position in the billing order, ready to type into */
+  const insertRole = (index: number) => {
+    const key = createKey();
+    // Rendered right away, so the new row is there to focus
+    flushSync(() => {
+      setRoles((prev) => prev.toSpliced(index, 0, createRoleRow(key)));
+    });
+    jumpToField(`${key}-role`);
+  };
+
   const handleCastListFound = (found: FoundRole[], mode: ImportMode) => {
     const keyPrefix = createKey();
     // Rendered right away, so the roles are there to scroll to
@@ -301,15 +326,15 @@ export function CastForm({
     hasSavedCast ? members.filter(({ id }) => !id).map(({ key }) => key) : [],
   );
 
-  /** Scrolls to a member's name, which is where their suggestions are */
-  const jumpToMember = (key: string) => {
+  const jumpToField = (id: string) => {
     const input = form.current?.querySelector<HTMLInputElement>(
-      `#${CSS.escape(`${key}-nameAsBilled`)}`,
+      `#${CSS.escape(id)}`,
     );
     input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     input?.focus({ preventScroll: true });
   };
 
+  const sortedMembers = sortMembersByName(members);
   const memberKeysWithRoles = new Set(roles.map((row) => row.memberKey));
   const membersWithoutRoles = members.filter(
     ({ key }) => !memberKeysWithRoles.has(key),
@@ -319,8 +344,10 @@ export function CastForm({
   // an action, which visually resets controlled checkboxes and selects on a failed save
   const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    // Saving leaves the page, which would silently drop these names
-    if (newNames.trim() || unexpectedNames.length > 0) {
+    // Saving starts the form over, which would silently drop these names
+    const unfinishedRole = roles.find((row) => row.newMemberName?.trim());
+    if (newNames.trim() || unexpectedNames.length > 0 || unfinishedRole) {
+      if (unfinishedRole) jumpToField(`${unfinishedRole.key}-newMember`);
       toast({
         title: 'Some names haven’t been added',
         description: 'Add or clear the new names, then save again.',
@@ -331,7 +358,7 @@ export function CastForm({
     const submittedRoles = roles.filter((row) => !isUnusedRole(row));
 
     startTransition(async () => {
-      const failure = await saveCast({
+      const result = await saveCast({
         performanceId,
         members: members.map((row) => ({
           ...memberFromRow(row),
@@ -339,22 +366,25 @@ export function CastForm({
         })),
         roles: submittedRoles.map((row) => roleFromRow(row, members)),
       });
+      if (result.saved) {
+        toast({ title: 'Cast saved', type: 'success' });
+        // Where the buttons for headshots and bios are, for the next step
+        jumpTo(membersHeading.current);
+        return;
+      }
       setMemberErrors(
         Object.fromEntries(
-          failure.memberErrors.map((errors, i) => [members[i].key, errors]),
+          result.memberErrors.map((errors, i) => [members[i].key, errors]),
         ),
       );
       setRoleErrors(
         Object.fromEntries(
-          failure.roleErrors.map((errors, i) => [
-            submittedRoles[i].key,
-            errors,
-          ]),
+          result.roleErrors.map((errors, i) => [submittedRoles[i].key, errors]),
         ),
       );
       toast({
         title: 'Could not save cast',
-        description: failure.message,
+        description: result.message,
         type: 'error',
       });
     });
@@ -435,7 +465,12 @@ export function CastForm({
           {castMembers.length > 0 && (
             <ButtonLink
               href={`/performances/${performanceId}/cast/bios`}
-              variant="secondary"
+              // Stands out as the next step once there are roles, until someone has a bio
+              variant={
+                castList.length > 0 && castMembers.every(({ bio }) => !bio)
+                  ? 'primary'
+                  : 'secondary'
+              }
               onNavigate={confirmLeaving}
             >
               Import or edit bios
@@ -470,10 +505,14 @@ export function CastForm({
                     }
                     disabled={isPending}
                     onLink={(match) =>
-                      setDecisions((current) => linkPerson(current, row.nameAsBilled, match))
+                      setDecisions((current) =>
+                        linkPerson(current, row.nameAsBilled, match),
+                      )
                     }
                     onUnlink={() =>
-                      setDecisions((current) => unlinkPerson(current, row.nameAsBilled))
+                      setDecisions((current) =>
+                        unlinkPerson(current, row.nameAsBilled),
+                      )
                     }
                     onReject={(match) =>
                       setDecisions((current) =>
@@ -485,7 +524,9 @@ export function CastForm({
                         unrejectPerson(current, row.nameAsBilled, personId),
                       )
                     }
-                    onRename={(nameAsBilled) => updateMember(row.key, { nameAsBilled })}
+                    onRename={(nameAsBilled) =>
+                      updateMember(row.key, { nameAsBilled })
+                    }
                   />
                 )}
               </MemberRow>
@@ -557,10 +598,10 @@ export function CastForm({
                 {rowsWithOpenMatches.map(({ key, nameAsBilled }) => (
                   <li key={key}>
                     <Button
-                      type="button"
                       variant="ghost"
                       size="sm"
-                      onClick={() => jumpToMember(key)}
+                      // Their suggestions are under their name
+                      onClick={() => jumpToField(`${key}-nameAsBilled`)}
                     >
                       {nameAsBilled}
                     </Button>
@@ -577,12 +618,14 @@ export function CastForm({
                 <RoleRow
                   key={row.key}
                   row={row}
-                  members={members}
+                  members={sortedMembers}
                   errors={roleErrors[row.key]}
                   isNewMember={newMemberKeys.has(row.memberKey)}
                   isFirst={index === 0}
                   isLast={index === roles.length - 1}
                   onChange={(changes) => updateRole(row.key, changes)}
+                  onAddMember={(name) => handleAddMemberForRole(row.key, name)}
+                  onAddBelow={() => insertRole(index + 1)}
                   onMove={(offset) => moveRole(index, offset)}
                   onDelete={() => deleteRole(row.key)}
                 />
@@ -590,7 +633,6 @@ export function CastForm({
             </ol>
             <div className={styles.addRoles}>
               <Button
-                type="button"
                 variant="secondary"
                 onClick={() => addRoles([''])}
               >
@@ -598,7 +640,6 @@ export function CastForm({
               </Button>
               {membersWithoutRoles.length > 0 && (
                 <Button
-                  type="button"
                   variant="secondary"
                   onClick={() =>
                     addRoles(membersWithoutRoles.map(({ key }) => key))
@@ -614,12 +655,11 @@ export function CastForm({
 
       <div className={styles.formActions}>
         <Button
-          type="button"
           variant="secondary"
           onClick={() => router.push(`/performances/${performanceId}`)}
           disabled={isPending}
         >
-          Cancel
+          {hasUnsavedChanges ? 'Cancel' : 'Done'}
         </Button>
         <Button type="submit" disabled={isPending || isReading}>
           {isPending ? 'Saving...' : 'Save cast'}

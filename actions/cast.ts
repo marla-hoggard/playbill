@@ -1,7 +1,6 @@
 'use server';
 
 import { z } from 'zod';
-import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import {
   type ImportCastMembersPayload,
@@ -16,7 +15,10 @@ import { redirectIfNotAuthed } from '@/server/auth/session';
 export type CastMemberErrors = { nameAsBilled?: string };
 export type CastRoleErrors = { nameAsBilled?: string; role?: string };
 
+export type SaveCastResult = { saved: true } | SaveCastFailure;
+
 export type SaveCastFailure = {
+  saved: false;
   message: string;
   /** Field errors by position in the submitted members */
   memberErrors: CastMemberErrors[];
@@ -24,10 +26,10 @@ export type SaveCastFailure = {
   roleErrors: CastRoleErrors[];
 };
 
-/** Saves the entire cast, then redirects to the performance. Only returns on failure. */
+/** Saves the entire cast, or says what's wrong with it, by field where possible */
 export async function saveCast(
   data: SaveCastPayload,
-): Promise<SaveCastFailure> {
+): Promise<SaveCastResult> {
   await redirectIfNotAuthed();
 
   const result = ZSaveCastPayload.safeParse(data);
@@ -35,6 +37,7 @@ export async function saveCast(
   if (!result.success) {
     const { members, roles } = z.treeifyError(result.error).properties ?? {};
     return {
+      saved: false,
       message:
         members?.errors[0] ??
         roles?.errors[0] ??
@@ -55,14 +58,22 @@ export async function saveCast(
     await castService.saveCast(result.data);
   } catch (error) {
     return {
+      saved: false,
       message: error instanceof Error ? error.message : 'Could not save cast',
       memberErrors: [],
       roleErrors: [],
     };
   }
+  revalidateCastPages(performanceId);
+  return { saved: true };
+}
+
+/** Refreshes every page that shows a performance's cast */
+function revalidateCastPages(performanceId: string) {
   revalidatePath(`/performances/${performanceId}`);
   revalidatePath(`/performances/${performanceId}/cast/edit`);
-  redirect(`/performances/${performanceId}`);
+  revalidatePath(`/performances/${performanceId}/cast/headshots`);
+  revalidatePath(`/performances/${performanceId}/cast/bios`);
 }
 
 export type ImportMembersResult =
@@ -133,10 +144,7 @@ async function importMembers(
       message: error instanceof Error ? error.message : failedMessage,
     };
   }
-  revalidatePath(`/performances/${performanceId}`);
-  revalidatePath(`/performances/${performanceId}/cast/edit`);
-  revalidatePath(`/performances/${performanceId}/cast/headshots`);
-  revalidatePath(`/performances/${performanceId}/cast/bios`);
+  revalidateCastPages(performanceId);
   return { saved: true };
 }
 

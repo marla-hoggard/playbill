@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -126,7 +127,9 @@ export default function HeadshotImport({
   const [usedPrecise, setUsedPrecise] = useState(false);
   /** The last try failed, or found headshots whose edges mostly couldn't be snapped */
   const [problem, setProblem] = useState<'failed' | 'edges' | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  /** Shown beside the review steps' buttons, which are far below the import's messages */
+  const [reviewError, setReviewError] = useState<string | null>(null);
   /** Headshots were just saved, so the next step is offered */
   const [hasSaved, setHasSaved] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -134,6 +137,8 @@ export default function HeadshotImport({
   /** What the user said about people from other shows each new name may be, saved with them */
   const [decisions, setDecisions] = useState<MatchDecisions>({});
   const request = useRef<AbortController>(null);
+  const reviewTop = useRef<HTMLDivElement>(null);
+  const savedPrompt = useRef<HTMLDivElement>(null);
   // Next hides the page rather than unmounting it when the user leaves. This stops the server
   // asking the AI for headshots they're no longer waiting for.
   useEffect(() => () => request.current?.abort(), []);
@@ -152,6 +157,7 @@ export default function HeadshotImport({
     setUsedPrecise(false);
     setHeadshots([]);
     setStatus({ type: 'idle' });
+    setReviewError(null);
     setShowNameErrors(false);
     setDecisions({});
   };
@@ -218,7 +224,7 @@ export default function HeadshotImport({
         return;
       }
       console.error('Could not find headshots:', findError);
-      setError(
+      setImportError(
         findError instanceof Error ? findError.message : 'Something went wrong. Please try again.',
       );
       setProblem('failed');
@@ -227,7 +233,7 @@ export default function HeadshotImport({
   };
 
   const handleFile = async (file: File) => {
-    setError(null);
+    setImportError(null);
     setHasSaved(false);
     reset();
     setStatus({ type: 'reading' });
@@ -248,7 +254,7 @@ export default function HeadshotImport({
       await find(original, image, false, signal);
     } catch (readError) {
       console.error('Could not read the photo:', readError);
-      setError(
+      setImportError(
         readError instanceof Error ? readError.message : 'Something went wrong. Please try again.',
       );
       setStatus({ type: 'idle' });
@@ -257,7 +263,8 @@ export default function HeadshotImport({
 
   const tryAgain = (precise: boolean) => {
     if (!page || !aiImage) return;
-    setError(null);
+    setImportError(null);
+    setReviewError(null);
     progress.start(FINDING_STEP);
     void find(page, aiImage, precise, startRequest());
   };
@@ -318,23 +325,35 @@ export default function HeadshotImport({
   const checkNames = (): boolean => {
     setShowNameErrors(true);
     if (!Object.keys(nameErrors).length) return true;
-    setError('Please fix the highlighted names');
+    setReviewError('Please fix the highlighted names');
     return false;
+  };
+
+  /**
+   * Opens a review step from its top. The buttons between steps are below a long list, so the next
+   * step would otherwise start scrolled down.
+   */
+  const goToStep = (nextStep: Step) => {
+    // Rendered right away, so it scrolls within the new step's height
+    flushSync(() => {
+      setReviewError(null);
+      setStatus({ type: 'review', step: nextStep });
+    });
+    reviewTop.current?.scrollIntoView();
   };
 
   const goToCrops = () => {
     if (!checkNames()) return;
-    setError(null);
-    setStatus({ type: 'review', step: 'crops' });
+    goToStep('crops');
   };
 
   const save = async () => {
     if (!page || !checkNames()) return;
     if (headshots.some(({ image }) => !image)) {
-      setError('Please adjust the headshots that couldn’t be cropped, or remove them');
+      setReviewError('Please adjust the headshots that couldn’t be cropped, or remove them');
       return;
     }
-    setError(null);
+    setReviewError(null);
 
     try {
       setStatus({ type: 'saving' });
@@ -383,12 +402,17 @@ export default function HeadshotImport({
         type: 'success',
         title: `Saved ${countHeadshots(headshots)}`,
       });
-      reset();
-      setHasSaved(true);
+      // Rendered right away, to scroll to what's next. The save button is below all the crops, so
+      // once they're gone, the user would be left further down, among the saved headshots.
+      flushSync(() => {
+        reset();
+        setHasSaved(true);
+      });
+      savedPrompt.current?.scrollIntoView({ block: 'center' });
       router.refresh();
     } catch (saveError) {
       console.error('Could not save headshots:', saveError);
-      setError(
+      setReviewError(
         saveError instanceof Error ? saveError.message : 'Could not save the headshots',
       );
       setStatus({ type: 'review', step: 'crops' });
@@ -398,9 +422,13 @@ export default function HeadshotImport({
   const editingHeadshot =
     editing && 'key' in editing ? headshots.find((h) => h.key === editing.key) : null;
   const count = countHeadshots(headshots);
+  const reviewErrorMessage = reviewError && (
+    <p className={styles.error} role="alert">
+      {reviewError}
+    </p>
+  );
   const addButton = (
     <Button
-      type="button"
       variant="secondary"
       size="sm"
       disabled={isBusy}
@@ -443,7 +471,7 @@ export default function HeadshotImport({
         />
 
         {hasSaved && (
-          <div className={styles.saved}>
+          <div ref={savedPrompt} className={styles.saved}>
             <p className={styles.intro}>
               Headshots saved. Choose another photo if there are more, or go on to the cast list.
             </p>
@@ -454,7 +482,7 @@ export default function HeadshotImport({
         )}
 
         {/* A <div> because the steps are a list */}
-        <div className={styles.status} role="status" aria-atomic={false}>
+        <div ref={reviewTop} className={styles.status} role="status" aria-atomic={false}>
           {isBusy && <ProgressSteps steps={progress.steps} />}
           {step === 'page' &&
             `Found ${count} in ${seconds.toFixed(1)}s. Check that each one is outlined, in order, with the right name.`}
@@ -470,9 +498,9 @@ export default function HeadshotImport({
             Check the ones marked “Seen before?”, or save without deciding.
           </p>
         )}
-        {error && (
+        {importError && (
           <p className={styles.error} role="alert">
-            {error}
+            {importError}
           </p>
         )}
         {problem && page && aiImage && !isBusy && (
@@ -488,12 +516,12 @@ export default function HeadshotImport({
             )}
             <div className={styles.actions}>
               {problem === 'failed' && (
-                <Button type="button" variant="secondary" size="sm" onClick={() => tryAgain(usedPrecise)}>
+                <Button variant="secondary" size="sm" onClick={() => tryAgain(usedPrecise)}>
                   Try again
                 </Button>
               )}
               {!usedPrecise && (
-                <Button type="button" variant="secondary" size="sm" onClick={() => tryAgain(true)}>
+                <Button variant="secondary" size="sm" onClick={() => tryAgain(true)}>
                   Try the precise model
                 </Button>
               )}
@@ -513,10 +541,10 @@ export default function HeadshotImport({
               onRename={rename}
               onRemove={remove}
             />
+            {reviewErrorMessage}
             <div className={styles.actions}>
               {addButton}
               <Button
-                type="button"
                 size="sm"
                 disabled={isBusy || headshots.length === 0}
                 onClick={goToCrops}
@@ -539,19 +567,18 @@ export default function HeadshotImport({
               onAdjust={(key) => setEditing({ key })}
               onRemove={remove}
             />
+            {reviewErrorMessage}
             <div className={styles.actions}>
               <Button
-                type="button"
                 variant="secondary"
                 size="sm"
                 disabled={isBusy}
-                onClick={() => setStatus({ type: 'review', step: 'page' })}
+                onClick={() => goToStep('page')}
               >
                 <ArrowLeftIcon size={16} aria-hidden /> Back to the page
               </Button>
               {addButton}
               <Button
-                type="button"
                 size="sm"
                 disabled={isBusy || headshots.length === 0}
                 onClick={save}
@@ -590,7 +617,8 @@ export default function HeadshotImport({
           onCancel={() => setEditing(null)}
           onUnreadable={() => {
             setEditing(null);
-            setError('This browser can’t show this photo to adjust it.');
+            // Adjust can be anywhere in the list, so no one place on the page is sure to be in view
+            toast({ type: 'error', title: 'This browser can’t show this photo to adjust it.' });
           }}
         />
       )}

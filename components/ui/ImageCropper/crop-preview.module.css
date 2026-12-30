@@ -9,7 +9,7 @@
   height: calc(var(--crop-image-max-height) - 3rem);
   container-type: size;
 
-  @media (min-width: 48rem) {
+  @media (min-width: 768px) {
     /* Fills the space beside the photo */
     flex: 1;
     height: auto;

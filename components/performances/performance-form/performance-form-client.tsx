@@ -265,7 +265,6 @@ export function PerformanceFormClient({
             error={fieldError('timePerformed')}
           />
           <Button
-            type="button"
             className={styles.timeToggle}
             onClick={removeTime}
           >
@@ -273,7 +272,7 @@ export function PerformanceFormClient({
           </Button>
         </>
       ) : (
-        <Button type="button" className={styles.timeToggle} onClick={addTime}>
+        <Button className={styles.timeToggle} onClick={addTime}>
           Add a time
         </Button>
       )}
@@ -307,7 +306,6 @@ export function PerformanceFormClient({
 
       <div className={styles.actions}>
         <Button
-          type="button"
           className={styles.cancelButton}
           onClick={handleCancel}
           disabled={isPending}

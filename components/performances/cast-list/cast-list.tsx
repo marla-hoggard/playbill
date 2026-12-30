@@ -8,6 +8,7 @@ import Headshot from '@/components/ui/Headshot/headshot';
 import Disclosure from '@/components/ui/Disclosure/disclosure';
 import { CreditBadges } from '@/components/performances/credit-badges/credit-badges';
 import { formatRole } from '@/lib/format';
+import ToggleBios from './toggle-bios';
 import styles from './cast-list.module.css';
 import { BioText } from '@/components/performances/bio-text/bio-text';
 
@@ -33,14 +34,17 @@ export function CastList({
     <section className={styles.cast}>
       <header className={styles.headingRow}>
         <h2 className={styles.heading}>Cast</h2>
-        <IfSignedIn>
-          <Link
-            href={`/performances/${performanceId}/cast/edit`}
-            className={styles.editLink}
-          >
-            {hasCast ? 'Edit cast' : 'Add cast'}
-          </Link>
-        </IfSignedIn>
+        <div className={styles.actions}>
+          {castMembers.some(({ bio }) => bio) && <ToggleBios />}
+          <IfSignedIn>
+            <Link
+              href={`/performances/${performanceId}/cast/edit`}
+              className={styles.editLink}
+            >
+              {hasCast ? 'Edit cast' : 'Add cast'}
+            </Link>
+          </IfSignedIn>
+        </div>
       </header>
       {hasCast ? (
         <ul className={styles.list}>

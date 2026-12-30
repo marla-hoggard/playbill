@@ -175,7 +175,6 @@ export default function ImageCropper({
           </h2>
           <div className={styles.views}>
             <Button
-              type="button"
               size="sm"
               variant={view === 'outline' ? 'primary' : 'secondary'}
               aria-pressed={view === 'outline'}
@@ -184,7 +183,6 @@ export default function ImageCropper({
               Outline
             </Button>
             <Button
-              type="button"
               size="sm"
               variant={view === 'preview' ? 'primary' : 'secondary'}
               aria-pressed={view === 'preview'}
@@ -310,7 +308,6 @@ export default function ImageCropper({
 
         <footer className={styles.actions}>
           <Button
-            type="button"
             variant="ghost"
             size="sm"
             disabled={isCropping}
@@ -320,7 +317,6 @@ export default function ImageCropper({
           </Button>
           {onSkip && (
             <Button
-              type="button"
               variant="secondary"
               size="sm"
               disabled={isCropping}
@@ -330,7 +326,6 @@ export default function ImageCropper({
             </Button>
           )}
           <Button
-            type="button"
             size="sm"
             loading={isCropping}
             // Moves focus into the dialog, so Escape and Tab work right away
