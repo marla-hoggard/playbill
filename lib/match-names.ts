@@ -99,6 +99,9 @@ export function parseNames(text: string): string[] {
  * Tidies a name read from a photo: one line, single spaces, and no spaces just inside quotes,
  * which AI reading sometimes adds around a nickname: `Takia “ Tiki” Hopson` becomes
  * `Takia “Tiki” Hopson`. The quote marks themselves are kept as printed.
+ *
+ * Also puts a Roman numeral at the end back in capitals, since an AI giving normal capitalization
+ * to a name printed in capitals can write "JOHN SMITH IV" as "John Smith Iv".
  */
 export function tidyName(name: string): string {
   return name
@@ -106,7 +109,19 @@ export function tidyName(name: string): string {
     .replace(/([“‘])\s+/g, '$1')
     .replace(/\s+([”’])/g, '$1')
     .replace(/"\s*([^"]*?)\s*"/g, '"$1"')
-    .trim();
+    .trim()
+    .replace(/\s(ii|iii|iv)$/i, (numeral) => numeral.toUpperCase());
+}
+
+/** The first letters of someone's first and last names, leaving out a suffix such as "Jr." or "IV" */
+export function getInitials(name: string): string {
+  const words = name.trim().replace(TRAILING_SUFFIX, '').split(/\s+/);
+  const first = words[0];
+  const last = words.length > 1 ? words[words.length - 1] : '';
+  return [first, last]
+    .map((word) => Array.from(word)[0] ?? '')
+    .join('')
+    .toUpperCase();
 }
 
 /*
