@@ -121,6 +121,7 @@ export function RoleRow({
             <NewMemberField
               id={fieldId('newMember')}
               value={row.newMemberName}
+              error={errors?.nameAsBilled}
               onChange={(newMemberName) => onChange({ newMemberName })}
               onAdd={(name) => closeNewMember(() => onAddMember(name))}
               onCancel={() =>
@@ -206,6 +207,7 @@ export function RoleRow({
 interface NewMemberFieldProps {
   id: string;
   value: string;
+  error?: string;
   onChange: (name: string) => void;
   onAdd: (name: string) => void;
   onCancel: () => void;
@@ -215,6 +217,7 @@ interface NewMemberFieldProps {
 function NewMemberField({
   id,
   value,
+  error,
   onChange,
   onAdd,
   onCancel,
@@ -242,6 +245,7 @@ function NewMemberField({
         label="New cast member"
         value={value}
         onChange={onChange}
+        error={error}
         autoComplete="off"
       />
       <div className={styles.newMemberActions}>

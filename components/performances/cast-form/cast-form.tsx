@@ -103,6 +103,8 @@ export function CastForm({
   const [cast, setCast] = useState(() => getSavedCast(castMembers, castList));
   const { members, roles } = cast;
   const [isReading, setIsReading] = useState(false);
+  /** Headshots being uploaded. Saving waits for them, since it starts the form over without them. */
+  const [uploadCount, setUploadCount] = useState(0);
   // Pairs of similar names that the user said are different people
   const [differentPeople, setDifferentPeople] = useState<string[]>([]);
   /** What the user said about people from other shows each member may be, saved with them */
@@ -208,6 +210,7 @@ export function CastForm({
   const hasUnsavedChanges =
     newNames.trim() !== '' ||
     isReading ||
+    uploadCount > 0 ||
     hasUnsavedAnswers ||
     JSON.stringify(cast) !==
       JSON.stringify(getSavedCast(castMembers, castList));
@@ -264,6 +267,15 @@ export function CastForm({
     );
   };
 
+  const trackUpload = async (upload: () => Promise<void>) => {
+    setUploadCount((count) => count + 1);
+    try {
+      await upload();
+    } finally {
+      setUploadCount((count) => count - 1);
+    }
+  };
+
   const deleteMember = (key: string) => {
     setMembers((prev) => prev.filter((row) => row.key !== key));
     setRoles((prev) => prev.filter((row) => row.memberKey !== key));
@@ -301,9 +313,14 @@ export function CastForm({
   /** Adds an empty role at a position in the billing order, ready to type into */
   const insertRole = (index: number) => {
     const key = createKey();
+    const newRole: RoleRowState = {
+      ...createRoleRow(key),
+      // With nobody to choose yet, it starts with the field for a new person's name
+      ...(members.length === 0 && { newMemberName: '' }),
+    };
     // Rendered right away, so the new row is there to focus
     flushSync(() => {
-      setRoles((prev) => prev.toSpliced(index, 0, createRoleRow(key)));
+      setRoles((prev) => prev.toSpliced(index, 0, newRole));
     });
     jumpToField(`${key}-role`);
   };
@@ -448,7 +465,8 @@ export function CastForm({
         {members.length === 0 && (
           <p className={styles.intro}>
             Start with a photo of the headshots page, if there is one. The names
-            from it help the AI read the cast list.
+            from it help the AI read the cast list. Otherwise, add names here, or go
+            to the roles and add each person as you go.
           </p>
         )}
         <div className={styles.addRoles}>
@@ -483,11 +501,14 @@ export function CastForm({
               <MemberRow
                 key={row.key}
                 row={row}
+                performanceName={performanceName}
+                disabled={isPending}
                 errors={memberErrors[row.key]}
                 hasRole={memberKeysWithRoles.has(row.key)}
                 isNew={newMemberKeys.has(row.key)}
                 onChange={(changes) => updateMember(row.key, changes)}
                 onDelete={() => deleteMember(row.key)}
+                trackUpload={trackUpload}
               >
                 {isChecked(row) && (
                   <PersonMatchSuggestion
@@ -611,46 +632,44 @@ export function CastForm({
             </div>
           )}
         </CastListPhoto>
-        {members.length > 0 && (
-          <>
-            <ol className={styles.rows}>
-              {roles.map((row, index) => (
-                <RoleRow
-                  key={row.key}
-                  row={row}
-                  members={sortedMembers}
-                  errors={roleErrors[row.key]}
-                  isNewMember={newMemberKeys.has(row.memberKey)}
-                  isFirst={index === 0}
-                  isLast={index === roles.length - 1}
-                  onChange={(changes) => updateRole(row.key, changes)}
-                  onAddMember={(name) => handleAddMemberForRole(row.key, name)}
-                  onAddBelow={() => insertRole(index + 1)}
-                  onMove={(offset) => moveRole(index, offset)}
-                  onDelete={() => deleteRole(row.key)}
-                />
-              ))}
-            </ol>
-            <div className={styles.addRoles}>
-              <Button
-                variant="secondary"
-                onClick={() => addRoles([''])}
-              >
-                Add role
-              </Button>
-              {membersWithoutRoles.length > 0 && (
-                <Button
-                  variant="secondary"
-                  onClick={() =>
-                    addRoles(membersWithoutRoles.map(({ key }) => key))
-                  }
-                >
-                  {`Add a role for everyone without one (${membersWithoutRoles.length})`}
-                </Button>
-              )}
-            </div>
-          </>
+        {roles.length > 0 && (
+          <ol className={styles.rows}>
+            {roles.map((row, index) => (
+              <RoleRow
+                key={row.key}
+                row={row}
+                members={sortedMembers}
+                errors={roleErrors[row.key]}
+                isNewMember={newMemberKeys.has(row.memberKey)}
+                isFirst={index === 0}
+                isLast={index === roles.length - 1}
+                onChange={(changes) => updateRole(row.key, changes)}
+                onAddMember={(name) => handleAddMemberForRole(row.key, name)}
+                onAddBelow={() => insertRole(index + 1)}
+                onMove={(offset) => moveRole(index, offset)}
+                onDelete={() => deleteRole(row.key)}
+              />
+            ))}
+          </ol>
         )}
+        <div className={styles.addRoles}>
+          <Button
+            variant="secondary"
+            onClick={() => insertRole(roles.length)}
+          >
+            Add role
+          </Button>
+          {membersWithoutRoles.length > 0 && (
+            <Button
+              variant="secondary"
+              onClick={() =>
+                addRoles(membersWithoutRoles.map(({ key }) => key))
+              }
+            >
+              {`Add a role for everyone without one (${membersWithoutRoles.length})`}
+            </Button>
+          )}
+        </div>
       </section>
 
       <div className={styles.formActions}>
@@ -661,8 +680,12 @@ export function CastForm({
         >
           {hasUnsavedChanges ? 'Cancel' : 'Done'}
         </Button>
-        <Button type="submit" disabled={isPending || isReading}>
-          {isPending ? 'Saving...' : 'Save cast'}
+        <Button type="submit" disabled={isPending || isReading || uploadCount > 0}>
+          {isPending
+            ? 'Saving...'
+            : uploadCount > 0
+              ? 'Uploading headshot…'
+              : 'Save cast'}
         </Button>
       </div>
     </form>

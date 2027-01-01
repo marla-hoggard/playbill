@@ -202,10 +202,8 @@ export default function BioImport({ performanceId, performanceName, castMembers 
     setReadBy({ count: bios.length, ai });
   };
 
-  const openPaste = () => {
-    setImportError(null);
-    setPasted('');
-  };
+  // Leaves any import error showing, since canceling goes back to it and its paste button
+  const openPaste = () => setPasted('');
 
   const closePaste = () => {
     setPasted(null);
@@ -224,6 +222,7 @@ export default function BioImport({ performanceId, performanceName, castMembers 
         return;
       }
       fillIn(result.bios);
+      setImportError(null);
       closePaste();
     } catch (failure) {
       console.error('Could not read the pasted bios:', failure);
@@ -366,8 +365,8 @@ export default function BioImport({ performanceId, performanceName, castMembers 
                     : `Read the bios on ${photos.length} pages`}
             </Button>
           )}
-          {/* Offered with the error instead while there is one */}
-          {pasted === null && !importError && (
+          {/* With photos to read, pasting is only offered if that fails, along with the error */}
+          {pasted === null && !importError && photos.length === 0 && (
             <Button size="sm" variant="ghost" disabled={isBusy} onClick={openPaste}>
               Paste bios
             </Button>
