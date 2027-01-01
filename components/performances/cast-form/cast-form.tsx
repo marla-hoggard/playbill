@@ -126,6 +126,7 @@ export function CastForm({
   );
   const addedRowCount = useRef(0);
   const form = useRef<HTMLFormElement>(null);
+  const title = useRef<HTMLElement>(null);
   const membersHeading = useRef<HTMLHeadingElement>(null);
   const rolesHeading = useRef<HTMLHeadingElement>(null);
 
@@ -409,7 +410,7 @@ export function CastForm({
 
   return (
     <form ref={form} onSubmit={handleSubmit} className={styles.form} noValidate>
-      <header>
+      <header id="edit-cast" ref={title} tabIndex={-1} className={styles.title}>
         <EditTitle
           title="Edit Cast"
           performanceId={performanceId}
@@ -419,9 +420,20 @@ export function CastForm({
 
       <div className={styles.stickyBar}>
         {/* Repeats the title, which scrolls away, to tell apart shows open in several tabs */}
-        <span className={styles.showName} title={performanceName}>
+        <a
+          href="#edit-cast"
+          className={styles.showName}
+          title={performanceName}
+          aria-label={`${performanceName}, back to top`}
+          onClick={(event) => {
+            event.preventDefault();
+            // The very top of the page, rather than the title, which the site header would cover
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            title.current?.focus({ preventScroll: true });
+          }}
+        >
           {performanceName}
-        </span>
+        </a>
         <nav className={styles.jumpLinks} aria-label="Sections">
           {/* Scrolls to this page's own headings, because Next keeps other casts' pages hidden in
               the document, where the browser would find their headings first */}

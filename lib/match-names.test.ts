@@ -5,6 +5,7 @@ import {
   getSearchWords,
   matchNames,
   parseNames,
+  getInitials,
   tidyName,
 } from './match-names';
 import { areNicknames, getNicknames } from './nicknames';
@@ -82,8 +83,28 @@ describe('tidyName', () => {
     ['Takia ‘ Tiki ’ Hopson', 'Takia ‘Tiki’ Hopson'],
     ["Irving Aday O’Connor", "Irving Aday O’Connor"],
     ["Calvin L'mont Cooper", "Calvin L'mont Cooper"],
+    ['John Smith Iv', 'John Smith IV'],
+    ['John Smith, Iii', 'John Smith, III'],
+    ['John Smith ii', 'John Smith II'],
+    // Only a whole word at the end is a numeral
+    ['Iv Smith', 'Iv Smith'],
+    ['Maria Petriv', 'Maria Petriv'],
   ])('tidies %j to %j', (name, expected) => {
     expect(tidyName(name)).toBe(expected);
+  });
+});
+
+describe('getInitials', () => {
+  it.each([
+    ['Jane Doe', 'JD'],
+    ['jane van doe', 'JD'],
+    ['Élodie Park', 'ÉP'],
+    ['John Smith IV', 'JS'],
+    ['Al Carter, Jr.', 'AC'],
+    ['Cher', 'C'],
+    ['', ''],
+  ])('gives %j the initials %j', (name, expected) => {
+    expect(getInitials(name)).toBe(expected);
   });
 });
 

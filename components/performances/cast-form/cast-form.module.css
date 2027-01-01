@@ -3,6 +3,11 @@
   flex-direction: column;
   gap: 1.25rem;
 
+  /* Only focused by the link back to it, not by tabbing */
+  .title:focus {
+    outline: none;
+  }
+
   /* Stays in view below the site header (4rem tall), since a full cast makes a long page */
   .stickyBar {
     position: sticky;
@@ -28,8 +33,13 @@
     overflow: hidden;
     font-weight: 600;
     color: var(--foreground);
+    text-decoration: none;
     text-overflow: ellipsis;
     white-space: nowrap;
+
+    &:hover {
+      text-decoration: underline;
+    }
   }
 
   .jumpLinks {

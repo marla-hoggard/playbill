@@ -10,14 +10,15 @@ export function CreditBadges({ credit }: CreditBadgesProps) {
   return (
     <div className={styles.badges}>
       {credit.isUnderstudy && <Badge>Understudy</Badge>}
-      {/* `performed` is null when unknown, so only an explicit false means they were out.
-          Performing is the norm, so it's only shown out for those that did not perform. */}
+      {/* Performing is the norm, so it's only pointed out for understudies. Otherwise a badge
+          means they were out, or that it's unknown, which is a null `performed`. */}
       {credit.isUnderstudy && credit.performed === true && (
         <Badge variant="success">Performed</Badge>
       )}
       {credit.performed === false && (
         <Badge variant="warning">Did not perform</Badge>
       )}
+      {credit.performed === null && <Badge>Unsure if performed</Badge>}
     </div>
   );
 }
