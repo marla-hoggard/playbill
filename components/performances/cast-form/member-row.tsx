@@ -7,27 +7,36 @@ import Headshot from '@/components/ui/Headshot/headshot';
 import Input from '@/components/ui/Input/input';
 import Textarea from '@/components/ui/Textarea/textarea';
 import type { MemberRow as MemberRowState } from './cast-rows';
+import { HeadshotUpload } from './headshot-upload';
 import styles from './cast-form.module.css';
 
 interface MemberRowProps {
   row: MemberRowState;
+  performanceName: string;
+  /** While the cast is being saved */
+  disabled: boolean;
   errors?: CastMemberErrors;
   hasRole: boolean;
   /** Not saved yet, when others in the cast are */
   isNew: boolean;
   onChange: (changes: Partial<MemberRowState>) => void;
   onDelete: () => void;
+  /** Runs a headshot upload, which the form waits for before it can be saved */
+  trackUpload: (upload: () => Promise<void>) => Promise<void>;
   /** Shown under the name, such as people from other shows this may be */
   children?: ReactNode;
 }
 
 export function MemberRow({
   row,
+  performanceName,
+  disabled,
   errors,
   hasRole,
   isNew,
   onChange,
   onDelete,
+  trackUpload,
   children,
 }: MemberRowProps) {
   const fieldId = (field: string) => `${row.key}-${field}`;
@@ -63,6 +72,14 @@ export function MemberRow({
         <div className={styles.options}>
           {isNew && <Badge variant="warning">New</Badge>}
           {!hasRole && <Badge variant="warning">No role yet</Badge>}
+          <HeadshotUpload
+            name={rowName}
+            performanceName={performanceName}
+            hasHeadshot={row.headshotUrl !== null}
+            disabled={disabled}
+            trackUpload={trackUpload}
+            onUpload={(headshotUrl) => onChange({ headshotUrl })}
+          />
           {row.bio === null && (
             <Button
               variant="ghost"

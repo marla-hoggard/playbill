@@ -221,6 +221,13 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1.5rem;
+
+  .headshotError {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: #dc2626;
+  }
 }
 
 .addNames {
