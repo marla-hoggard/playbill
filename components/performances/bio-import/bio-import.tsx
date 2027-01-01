@@ -4,7 +4,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { X as XIcon } from 'lucide-react';
-import { importBios } from '@/actions/cast';
+import { importBios, readPastedBios } from '@/actions/cast';
 import {
   getDecision,
   getLinkedElsewhere,
@@ -32,7 +32,7 @@ import { BioText } from '@/components/performances/bio-text/bio-text';
 import { postForm } from '@/lib/post-form';
 import { copyToMemory } from '@/lib/read-file';
 import { resizeImage } from '@/lib/resize-image';
-import { MAX_BIO_PHOTOS, ZFindBiosResult } from '@/types/ai';
+import { type FoundBio, MAX_BIO_PHOTOS, ZFindBiosResult } from '@/types/ai';
 import type { PerformanceCastMember } from '@/types/performance';
 import {
   applyReadBios,
@@ -54,12 +54,19 @@ interface BioImportProps {
   castMembers: PerformanceCastMember[];
 }
 
-type Status = 'idle' | 'adding' | 'reading' | 'saving';
+type Status = 'idle' | 'adding' | 'reading' | 'pasting' | 'saving';
 
 /** A photo of a bio page, kept in this browser to read and to check the bios against */
 interface PagePhoto {
   key: string;
   file: File;
+}
+
+/** Where the bios on screen came from */
+interface ReadBy {
+  count: number;
+  /** How long the AI took and which model it was. Missing for bios the user pasted. */
+  ai?: { seconds: number; model: string; isBackupModel: boolean };
 }
 
 let nextKey = 0;
@@ -73,6 +80,9 @@ const countBios = (count: number) => `${count} ${count === 1 ? 'bio' : 'bios'}`;
  * replacing their bio once saved. Anyone who isn't in the cast, usually the creative team, is left
  * out unless the user adds them or gives their bio to a member whose name was misread. Saving
  * changes only the bios that were changed. The photos stay in this browser and aren't uploaded.
+ *
+ * Gemini blocks some pages for being too close to published text, so bios read elsewhere, such as
+ * with the `read-bios` Claude skill, can be pasted in all at once instead.
  */
 export default function BioImport({ performanceId, performanceName, castMembers }: BioImportProps) {
   const router = useRouter();
@@ -83,10 +93,10 @@ export default function BioImport({ performanceId, performanceName, castMembers 
   /** What the user said about people from other shows each added person may be, saved with them */
   const [decisions, setDecisions] = useState<MatchDecisions>({});
   const [status, setStatus] = useState<Status>('idle');
-  /** How long the AI took and which model read the bios, to show with the results */
-  const [readBy, setReadBy] = useState<{ seconds: number; model: string; isBackupModel: boolean; count: number } | null>(
-    null,
-  );
+  const [readBy, setReadBy] = useState<ReadBy | null>(null);
+  /** What's in the box for pasting bios, or null while it's closed */
+  const [pasted, setPasted] = useState<string | null>(null);
+  const [pasteError, setPasteError] = useState<string | null>(null);
   /** Shown with the import's other messages, which are far above the save button on a full page */
   const [importError, setImportError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -107,6 +117,8 @@ export default function BioImport({ performanceId, performanceName, castMembers 
     setDecisions({});
     setPhotos([]);
     setReadBy(null);
+    setPasted(null);
+    setPasteError(null);
     setImportError(null);
     setSaveError(null);
     setShowErrors(false);
@@ -182,6 +194,45 @@ export default function BioImport({ performanceId, performanceName, castMembers 
   const removePhoto = (key: string) =>
     setPhotos((current) => current.filter((photo) => photo.key !== key));
 
+  /** Replaces everything read or pasted before, including bios given to someone by hand */
+  const fillIn = (bios: FoundBio[], ai?: ReadBy['ai']) => {
+    const applied = applyReadBios(rows, bios, createKey('read'));
+    setRows(applied.rows);
+    setOthers(applied.others);
+    setReadBy({ count: bios.length, ai });
+  };
+
+  const openPaste = () => {
+    setImportError(null);
+    setPasted('');
+  };
+
+  const closePaste = () => {
+    setPasted(null);
+    setPasteError(null);
+  };
+
+  const readPasted = async (text: string) => {
+    setPasteError(null);
+    setSaveError(null);
+    setShowErrors(false);
+    setStatus('pasting');
+    try {
+      const result = await readPastedBios(text);
+      if (!result.read) {
+        setPasteError(result.message);
+        return;
+      }
+      fillIn(result.bios);
+      closePaste();
+    } catch (failure) {
+      console.error('Could not read the pasted bios:', failure);
+      setPasteError('Something went wrong. Please try again.');
+    } finally {
+      setStatus('idle');
+    }
+  };
+
   const read = async () => {
     const controller = new AbortController();
     request.current = controller;
@@ -210,15 +261,10 @@ export default function BioImport({ performanceId, performanceName, castMembers 
       );
       if (controller.signal.aborted) return;
       if (!result.bios.length) throw new Error('No bios were found in these photos.');
-      // Reading again replaces everything read before, including bios given to someone by hand
-      const applied = applyReadBios(rows, result.bios, createKey('read'));
-      setRows(applied.rows);
-      setOthers(applied.others);
-      setReadBy({
+      fillIn(result.bios, {
         seconds: (Date.now() - started) / 1000,
         model: result.model,
         isBackupModel: result.isBackupModel,
-        count: result.bios.length,
       });
     } catch (readError) {
       if (controller.signal.aborted) return;
@@ -320,25 +366,66 @@ export default function BioImport({ performanceId, performanceName, castMembers 
                     : `Read the bios on ${photos.length} pages`}
             </Button>
           )}
+          {/* Offered with the error instead while there is one */}
+          {pasted === null && !importError && (
+            <Button size="sm" variant="ghost" disabled={isBusy} onClick={openPaste}>
+              Paste bios
+            </Button>
+          )}
         </div>
         {/* A <div> because the steps are a list */}
         <div className={styles.status} role="status" aria-atomic={false}>
           {status === 'reading' && <ProgressSteps steps={progress.steps} />}
           {status !== 'reading' &&
             readBy &&
-            `Read ${countBios(readBy.count)} in ${readBy.seconds.toFixed(1)}s by ${readBy.model}, the ${readBy.isBackupModel ? 'backup' : 'main'} model. Check them below against the photos, then save.`}
+            (readBy.ai
+              ? `Read ${countBios(readBy.count)} in ${readBy.ai.seconds.toFixed(1)}s by ${readBy.ai.model}, the ${readBy.ai.isBackupModel ? 'backup' : 'main'} model. Check them below against the photos, then save.`
+              : `Filled in ${countBios(readBy.count)} from the pasted text. Check them below, then save.`)}
         </div>
-        {readBy?.isBackupModel && status !== 'reading' && (
+        {readBy?.ai?.isBackupModel && status !== 'reading' && (
           <p className={styles.notice}>
-            The main model couldn’t read these pages, so the backup model, {readBy.model}, read these pages.
+            The main model couldn’t read these pages, so the backup model, {readBy.ai.model}, read these pages.
             It reads bios less accurately, especially italics, so check each one closely, or read
             the pages again later to try the main model.
           </p>
         )}
         {importError && (
-          <p className={styles.error} role="alert">
-            {importError}
-          </p>
+          <div className={styles.importError}>
+            <p className={styles.error} role="alert">
+              {importError}
+            </p>
+            {pasted === null && (
+              <Button size="sm" variant="secondary" disabled={isBusy} onClick={openPaste}>
+                Paste bios instead
+              </Button>
+            )}
+          </div>
+        )}
+        {pasted !== null && (
+          <div className={styles.paste}>
+            <p className={styles.hint}>
+              In Claude Code, run /read-bios with the photos, then paste everything it gives you
+              here, for all of the pages at once. You can check the bios before saving.
+            </p>
+            <Textarea
+              id="pasted-bios"
+              name="pasted-bios"
+              label="Bios from Claude"
+              value={pasted}
+              onChange={setPasted}
+              error={pasteError}
+              rows={6}
+              autoFocus
+            />
+            <div className={styles.actions}>
+              <Button size="sm" disabled={isBusy || !pasted.trim()} onClick={() => readPasted(pasted)}>
+                {status === 'pasting' ? 'Filling in…' : 'Fill in the bios'}
+              </Button>
+              <Button size="sm" variant="secondary" disabled={isBusy} onClick={closePaste}>
+                Cancel
+              </Button>
+            </div>
+          </div>
         )}
       </section>
 
@@ -358,6 +445,7 @@ export default function BioImport({ performanceId, performanceName, castMembers 
             <BioEditor
               key={row.memberId}
               row={row}
+              isPasted={!!readBy && !readBy.ai}
               disabled={isBusy}
               onChange={(text) => updateRow(row.memberId, (current) => ({ ...current, text }))}
               onRestore={() => updateRow(row.memberId, restoreSaved)}
@@ -431,13 +519,15 @@ function Header({ performanceId, performanceName }: { performanceId: string; per
 
 interface BioEditorProps {
   row: BioRow;
+  /** Whether bios that were read came from pasted text rather than a photo */
+  isPasted: boolean;
   disabled: boolean;
   onChange: (text: string) => void;
   onRestore: () => void;
 }
 
 /** One cast member's bio, beside a preview of how it's shown */
-function BioEditor({ row, disabled, onChange, onRestore }: BioEditorProps) {
+function BioEditor({ row, isPasted, disabled, onChange, onRestore }: BioEditorProps) {
   const { memberId, nameAsBilled, saved, text, read } = row;
   const changed = isChanged(row);
   const removes = changed && !!saved.trim() && !text.trim();
@@ -448,7 +538,7 @@ function BioEditor({ row, disabled, onChange, onRestore }: BioEditorProps) {
         <span className={styles.name}>{nameAsBilled}</span>
         {read?.role && <span className={styles.role}>{read.role}</span>}
         {read && read.name !== nameAsBilled && <span className={styles.role}>Read as “{read.name}”</span>}
-        {read && <Badge>From the photo</Badge>}
+        {read && <Badge>{isPasted ? 'Pasted' : 'From the photo'}</Badge>}
         {changed && (
           <Badge variant="warning">
             {removes ? 'Removes saved bio' : saved.trim() ? 'Replaces saved bio' : 'New bio'}

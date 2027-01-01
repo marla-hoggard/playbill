@@ -16,6 +16,7 @@
     "ai:eval": "tsx scripts/ai-eval/index.ts",
     "ai:eval:cast": "tsx scripts/ai-eval/cast-lists.ts",
     "ai:eval:bios": "tsx scripts/ai-eval/bios.ts",
+    "bios:check": "tsx scripts/check-bios.ts",
     "ai:label": "tsx scripts/label-headshots/server.ts",
     "test": "vitest run",
     "test:watch": "vitest",

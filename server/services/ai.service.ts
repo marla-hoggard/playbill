@@ -192,18 +192,41 @@ export class AiUnavailableError extends AppError {
   }
 }
 
+/**
+ * What to tell the user when Gemini cut its own answer off, by its name for why. RECITATION is its
+ * filter for text too close to something published, which printed bios often are.
+ */
+const BLOCKED_MESSAGES: Record<string, string> = {
+  RECITATION:
+    'Gemini blocked the response because the text is too close to something already published (“recitation”). Trying again usually won’t help.',
+  MAX_TOKENS:
+    'The AI ran out of room before finishing its answer. Try again with fewer pages at a time.',
+  ...Object.fromEntries(
+    ['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII'].map((reason) => [
+      reason,
+      `Gemini blocked the response because of ${reason}. Trying again usually won’t help.`,
+    ]),
+  ),
+};
+
 /** The AI replied, but not in the shape that was asked for */
 export class AiResponseError extends AppError {
   /** What was wrong with the reply, for the logs, so without any of its text */
   readonly problem: string;
+  /** Gemini's name for why it cut its answer off, if that's what was wrong: "RECITATION" */
+  readonly blockedBy?: string;
 
-  constructor(
-    problem: string,
-    message = 'The AI returned something unexpected. Please try again.',
-  ) {
-    super({ message, statusCode: 502 });
+  constructor(problem: string, stopReason?: string) {
+    const blockedMessage = stopReason && BLOCKED_MESSAGES[stopReason];
+    super({
+      message:
+        blockedMessage ||
+        'The AI returned something unexpected. Please try again.',
+      statusCode: 502,
+    });
     this.name = 'AiResponseError';
     this.problem = problem;
+    if (blockedMessage) this.blockedBy = stopReason;
   }
 }
 
@@ -668,10 +691,18 @@ function describeUnreadable(
 const describeUsage = ({ input, output, thinking }: AiUsage) =>
   `tokens: ${input} in, ${output} out, of which ${thinking} thinking`;
 
-/** The error to show when models failed in different ways: whichever could work again soonest */
-function getSoonestFixed(
+const findBlocked = (errors: (AiUnavailableError | AiResponseError)[]) =>
+  errors.find((error) => error instanceof AiResponseError && error.blockedBy);
+
+/**
+ * The error to show when models failed in different ways: one that says Gemini blocked the page,
+ * since trying again won't fix that, or else whichever could work again soonest
+ */
+function getErrorToShow(
   errors: (AiUnavailableError | AiResponseError)[],
 ): AiUnavailableError | AiResponseError {
+  const blocked = findBlocked(errors);
+  if (blocked) return blocked;
   // Asking again right away often gets a readable reply
   const unreadable = errors.find((error) => error instanceof AiResponseError);
   if (unreadable) return unreadable;
@@ -793,6 +824,7 @@ function createAiService(config: AiConfig) {
             log.warn(
               `${label} failed after ${formatSecondsSince(started)}: ${describeUnreadable(error, response)}`,
             );
+            throw new AiResponseError(error.problem, response.stopReason);
           }
           throw error;
         }
@@ -883,9 +915,11 @@ function createAiService(config: AiConfig) {
         const error = errors.get(model);
         return !error || isOverloaded(error);
       });
-      if (!models.length) throw getSoonestFixed([...errors.values()]);
+      if (!models.length) throw getErrorToShow([...errors.values()]);
     }
-    throw new AiUnavailableError('overloaded');
+    throw (
+      findBlocked([...errors.values()]) ?? new AiUnavailableError('overloaded')
+    );
   }
 
   /**
@@ -939,7 +973,9 @@ function createAiService(config: AiConfig) {
         // Each try's own error is already logged
         log.error(`Gave up after ${time}: ${error.reason}`);
       } else if (error instanceof AiResponseError) {
-        log.error(`Gave up after ${time}: unreadable reply`);
+        log.error(
+          `Gave up after ${time}: ${error.blockedBy ? `blocked (${error.blockedBy})` : 'unreadable reply'}`,
+        );
       } else {
         log.error(`Failed after ${time}`, error);
       }

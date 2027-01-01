@@ -8,7 +8,9 @@ import {
   ZImportCastMembersPayload,
   ZSaveCastPayload,
 } from '@/types/cast';
+import type { FoundBio } from '@/types/ai';
 import type { FindPossibleMatchesPayload, NameMatches } from '@/types/people';
+import { AiResponseError, parseBiosResponse } from '@/server/services/ai.service';
 import castService from '@/server/services/cast.service';
 import { redirectIfNotAuthed } from '@/server/auth/session';
 
@@ -104,6 +106,38 @@ export async function importBios(
     invalidMessage: 'Some bios are missing a name',
     failedMessage: 'Could not save bios',
   });
+}
+
+export type ReadPastedBiosResult =
+  | { read: true; bios: FoundBio[] }
+  | { read: false; message: string };
+
+/**
+ * Reads bios the user pasted, for pages the app's own AI can't read. They're in the same JSON the
+ * AI answers with, which the `read-bios` Claude skill writes, and are tidied in the same way.
+ * Saves nothing.
+ */
+export async function readPastedBios(text: string): Promise<ReadPastedBiosResult> {
+  await redirectIfNotAuthed();
+
+  const parsed = z.string().safeParse(text);
+  if (!parsed.success || !parsed.data.trim()) {
+    return { read: false, message: 'Paste the bios first' };
+  }
+  // Copied from a chat, the JSON can come with the Markdown code fence around it
+  const json = parsed.data.trim().replace(/^```\w*\s*|\s*```$/g, '');
+  try {
+    const { bios } = parseBiosResponse(json);
+    return bios.length
+      ? { read: true, bios }
+      : { read: false, message: 'There are no bios in this text' };
+  } catch (error) {
+    if (!(error instanceof AiResponseError)) throw error;
+    return {
+      read: false,
+      message: `This text isn’t in the right format (${error.problem}). Copy all of it, from the first { to the last }.`,
+    };
+  }
 }
 
 /**
