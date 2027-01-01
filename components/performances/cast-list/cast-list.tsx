@@ -52,7 +52,13 @@ export function CastList({
             <CastListItem key={credit.id} member={credit} credit={credit} />
           ))}
           {membersWithoutRoles.map((member) => (
-            <CastListItem key={member.id} member={member} />
+            <CastListItem
+              key={member.id}
+              member={member}
+              // Once a show has roles, anyone without one is usually an understudy or standby who
+              // wasn't on. With no roles at all, they just haven't been added.
+              didNotPerform={castList.length > 0}
+            />
           ))}
         </ul>
       ) : (
@@ -64,11 +70,17 @@ export function CastList({
 
 interface CastListItemProps {
   member: Omit<PerformanceCastMember, 'id'>;
-  /** Omitted for someone whose roles haven't been added yet */
+  /** Omitted for someone without a role */
   credit?: PerformanceCastCredit;
+  /** For someone without a role, since a credit says whether they performed */
+  didNotPerform?: boolean;
 }
 
-function CastListItem({ member, credit }: CastListItemProps) {
+function CastListItem({
+  member,
+  credit,
+  didNotPerform = false,
+}: CastListItemProps) {
   return (
     <li className={styles.item}>
       <Headshot
@@ -90,6 +102,9 @@ function CastListItem({ member, credit }: CastListItemProps) {
             )}
           </div>
           {credit && <CreditBadges credit={credit} />}
+          {didNotPerform && (
+            <CreditBadges credit={{ isUnderstudy: false, performed: false }} />
+          )}
         </div>
         {member.bio && (
           <Disclosure label="Bio">
