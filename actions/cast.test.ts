@@ -11,6 +11,7 @@ import {
   findPossibleMatches,
   importBios,
   importHeadshots,
+  readPastedBios,
   saveCast,
   savePersonMatch,
 } from '@/actions/cast';
@@ -228,6 +229,53 @@ describe('importBios', () => {
     const result = await importBios({ performanceId, members: [{ nameAsBilled: ' ', bio: 'Bio' }] });
 
     expect(result).toEqual({ saved: false, message: 'Some bios are missing a name' });
+  });
+});
+
+describe('readPastedBios', () => {
+  const pasted = JSON.stringify({
+    bios: [
+      {
+        name: 'Claire Kwon',
+        firstName: 'Claire',
+        role: 'Claire',
+        bio: 'CLAIRE KWON (Claire) is in *Maybe Happy Ending*.',
+      },
+      { name: 'Steven Huynh', firstName: 'Steven', role: 'Oliver', bio: 'STEVEN HUYNH (Oliver). Broadway: *Wicked*.' },
+    ],
+  });
+  const bios = [
+    { name: 'Claire Kwon', role: 'Claire', bio: 'Claire is in *Maybe Happy Ending*.' },
+    { name: 'Steven Huynh', role: 'Oliver', bio: 'Broadway: *Wicked*.' },
+  ];
+
+  beforeEach(async () => {
+    vi.mocked(headers).mockResolvedValue(await signUpTestUser(testDb));
+  });
+
+  it('redirects a signed-out caller to sign in', async () => {
+    vi.mocked(headers).mockResolvedValue(new Headers());
+
+    expect(await getRedirectUrl(readPastedBios(pasted))).toBe('/signin');
+  });
+
+  it.each([
+    ['plain JSON', pasted],
+    ['JSON in a code fence', `\`\`\`json\n${pasted}\n\`\`\`\n`],
+  ])('reads %s, tidying each bio as it does the AI’s', async (_, text) => {
+    expect(await readPastedBios(text)).toEqual({ read: true, bios });
+  });
+
+  it.each([
+    ['nothing', '  ', 'Paste the bios first'],
+    ['no bios', '{"bios": []}', 'There are no bios in this text'],
+    ['text that was cut off', pasted.slice(0, -5), 'invalid JSON'],
+    ['another shape', '{"people": []}', 'wrong shape'],
+  ])('says what’s wrong with %s', async (_, text, message) => {
+    expect(await readPastedBios(text)).toEqual({
+      read: false,
+      message: expect.stringContaining(message),
+    });
   });
 });
 

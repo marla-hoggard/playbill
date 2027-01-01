@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { beforeEach, describe, it, expect, vi, afterEach } from 'vitest';
 import { ApiError } from '@google/genai';
 
 const generateContent = vi.fn();
@@ -415,6 +415,51 @@ describe('AI Service', () => {
       });
     });
 
+    describe('when Gemini blocks its own answer', () => {
+      const blocked = { candidates: [{ finishReason: 'RECITATION' }] };
+      const overloaded = new ApiError({ message: 'Overloaded', status: 503 });
+      const photo = { data: new Uint8Array(1), mimeType: 'image/jpeg' as const };
+      const service = createAiService({ apiKey: 'test', retryDelaysMs: [1] });
+
+      beforeEach(() => {
+        generateContent.mockReset();
+      });
+
+      it.each([
+        ['every model is blocked', () => generateContent.mockResolvedValue(blocked)],
+        [
+          'another model’s reply can’t be read',
+          () => generateContent.mockResolvedValueOnce({ text: 'Sorry' }).mockResolvedValue(blocked),
+        ],
+        [
+          'another model stays overloaded',
+          () => generateContent.mockResolvedValueOnce(blocked).mockRejectedValue(overloaded),
+        ],
+      ])('says so when %s', async (_, respond) => {
+        respond();
+
+        await expect(service.findHeadshots(photo)).rejects.toMatchObject({
+          blockedBy: 'RECITATION',
+          message: expect.stringContaining('too close to something already published'),
+        });
+      });
+
+      it('suggests fewer pages when the answer was too long', async () => {
+        generateContent.mockResolvedValue({
+          text: '{"headshots": [',
+          candidates: [{ finishReason: 'MAX_TOKENS' }],
+        });
+
+        await expect(service.findHeadshots(photo)).rejects.toThrow('fewer pages');
+      });
+
+      it('keeps the usual message for a reply that finished but can’t be read', async () => {
+        generateContent.mockResolvedValue({ text: 'Sorry', candidates: [{ finishReason: 'STOP' }] });
+
+        await expect(service.findHeadshots(photo)).rejects.toThrow('something unexpected');
+      });
+    });
+
     describe('logging', () => {
       const overloaded = new ApiError({ message: 'Overloaded', status: 503 });
       const photo = { data: new Uint8Array(2048), mimeType: 'image/jpeg' as const };
@@ -489,7 +534,7 @@ describe('AI Service', () => {
           `warn: Try 1: ${FIRST} failed after 0.0s: empty reply (stop reason: RECITATION, tokens: 1500 in, 0 out, of which 0 thinking)`,
           `info: Switching to ${SECOND}`,
           `warn: Try 2: ${SECOND} failed after 0.0s: invalid JSON (5 characters, stop reason: none given)`,
-          'error: Gave up after 0.0s: unreadable reply',
+          'error: Gave up after 0.0s: blocked (RECITATION)',
         ]);
       });
 
