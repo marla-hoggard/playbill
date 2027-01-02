@@ -10,8 +10,10 @@ import {
 } from 'lucide-react';
 import Badge from '@/components/ui/Badge/badge';
 import Button from '@/components/ui/Button/button';
+import Disclosure from '@/components/ui/Disclosure/disclosure';
 import Headshot from '@/components/ui/Headshot/headshot';
 import Modal from '@/components/ui/Modal/modal';
+import { BioText } from '@/components/performances/bio-text/bio-text';
 import { formatDate, formatRole } from '@/lib/format';
 import type { MatchStrength, PersonMatch } from '@/types/people';
 import { getOpenMatches, type MatchDecision } from './match-decisions';
@@ -158,7 +160,7 @@ export default function PersonMatchSuggestion({
             </Button>
           </header>
           <p className={styles.hint}>
-            Compare the headshots. “Not them” stops suggesting that person for {name.trim()}. Anyone
+            Compare the headshots, and check any bios for a mention of this show. “Not them” stops suggesting that person for {name.trim()}. Anyone
             you don’t answer about is suggested again next time.{linkNote && ` ${linkNote}`}
           </p>
 
@@ -211,7 +213,7 @@ interface CandidateProps {
   onReject: () => void;
 }
 
-/** One suggested person, with every show they're in, to compare their headshots */
+/** One suggested person, with every show they're in, to compare their headshots and read their bios */
 function Candidate({ match, disabled, onLink, onReject }: CandidateProps) {
   const latestName = getLatestName(match);
   return (
@@ -250,6 +252,14 @@ function Candidate({ match, disabled, onLink, onReject }: CandidateProps) {
           </li>
         ))}
       </ul>
+      {match.appearances.map(
+        ({ id, name, bio }) =>
+          bio && (
+            <Disclosure key={id} label={`Bio from ${name}`} open>
+              <BioText text={bio} className={styles.bio} />
+            </Disclosure>
+          ),
+      )}
       <div className={styles.actions}>
         <Button size="sm" disabled={disabled} onClick={onLink}>
           Same person
