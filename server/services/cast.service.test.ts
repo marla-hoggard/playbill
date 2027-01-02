@@ -1564,7 +1564,7 @@ describe('Cast Service - findPossibleMatches', () => {
   async function addCast(
     name: string,
     datePerformed: string,
-    members: { nameAsBilled: string; personId?: string; headshotUrl?: string }[],
+    members: { nameAsBilled: string; personId?: string; headshotUrl?: string; bio?: string }[],
   ) {
     const show = await PerformanceService.createPerformance({
       name,
@@ -1601,12 +1601,12 @@ describe('Cast Service - findPossibleMatches', () => {
     expect(await find()).toEqual([]);
   });
 
-  it('should return every performance of a match, most recent first, with roles and headshots', async () => {
+  it('should return every performance of a match, most recent first, with roles, headshots and bios', async () => {
     const [jane] = await addCast('Othello', '2022-03-01', [
       { nameAsBilled: 'Jane A. Doe', headshotUrl: 'old.jpg' },
     ]);
     await addCast('Macbeth', '2023-05-01', [
-      { nameAsBilled: 'Jane Doe', personId: jane.personId, headshotUrl: 'new.jpg' },
+      { nameAsBilled: 'Jane Doe', personId: jane.personId, headshotUrl: 'new.jpg', bio: 'Broadway: *Othello*.' },
     ]);
 
     const [result] = await find('Jane Doe');
@@ -1624,6 +1624,7 @@ describe('Cast Service - findPossibleMatches', () => {
               datePerformed: '2023-05-01',
               nameAsBilled: 'Jane Doe',
               headshotUrl: 'new.jpg',
+              bio: 'Broadway: *Othello*.',
               roles: [
                 {
                   id: expect.any(String),
@@ -1633,7 +1634,7 @@ describe('Cast Service - findPossibleMatches', () => {
                 },
               ],
             },
-            expect.objectContaining({ name: 'Othello', headshotUrl: 'old.jpg' }),
+            expect.objectContaining({ name: 'Othello', headshotUrl: 'old.jpg', bio: null }),
           ],
         },
       ],

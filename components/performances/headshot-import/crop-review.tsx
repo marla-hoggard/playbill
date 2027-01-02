@@ -1,7 +1,7 @@
 'use client';
 
 import { type ReactNode, useId, useState } from 'react';
-import { Crop as CropIcon, Trash2 as TrashIcon } from 'lucide-react';
+import { X as XIcon } from 'lucide-react';
 import Button from '@/components/ui/Button/button';
 import type { PerformanceCastMember } from '@/types/performance';
 import { type CropView, CropViewToggle, EdgesPreview, LocalImage } from './crop-view';
@@ -53,24 +53,37 @@ export default function CropReview({
           const shown = view === 'edges' ? context : image;
           return (
             <li key={key} className={styles.tile}>
-              {/* The whole preview opens the cropper, since adjusting is all there is to do with it */}
-              <Button
-                variant="ghost"
-                className={styles.previewButton}
-                disabled={disabled}
-                aria-label={`Adjust ${label}`}
-                onClick={() => onAdjust(key)}
-              >
-                {shown ? (
-                  view === 'edges' ? (
-                    <EdgesPreview context={shown} />
+              <div className={styles.tilePreview}>
+                {/* The whole preview is the button that opens the cropper */}
+                <Button
+                  variant="ghost"
+                  className={styles.previewButton}
+                  disabled={disabled}
+                  aria-label={`Adjust ${label}`}
+                  onClick={() => onAdjust(key)}
+                >
+                  {shown ? (
+                    view === 'edges' ? (
+                      <EdgesPreview context={shown} />
+                    ) : (
+                      <LocalImage image={shown} className={styles.preview} />
+                    )
                   ) : (
-                    <LocalImage image={shown} className={styles.preview} />
-                  )
-                ) : (
-                  <span className={styles.noPreview}>Needs adjusting</span>
-                )}
-              </Button>
+                    <span className={styles.noPreview}>Needs adjusting</span>
+                  )}
+                </Button>
+                {/* Beside the preview's button rather than in it, so that removing never opens the cropper */}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className={styles.removeButton}
+                  disabled={disabled}
+                  aria-label={`Remove ${label}`}
+                  onClick={() => onRemove(key)}
+                >
+                  <XIcon size={16} aria-hidden />
+                </Button>
+              </div>
               <NameField
                 id={`${id}-${key}`}
                 name={`crop-${i}`}
@@ -82,25 +95,6 @@ export default function CropReview({
               >
                 {renderMatch(headshot)}
               </NameField>
-              <div className={styles.tileActions}>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={disabled}
-                  onClick={() => onAdjust(key)}
-                >
-                  <CropIcon size={16} aria-hidden /> Adjust
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={disabled}
-                  aria-label={`Remove ${label}`}
-                  onClick={() => onRemove(key)}
-                >
-                  <TrashIcon size={16} aria-hidden />
-                </Button>
-              </div>
             </li>
           );
         })}

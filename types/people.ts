@@ -92,6 +92,7 @@ export const ZMatchAppearance = ZPerformerPerformance.pick({
   datePerformed: true,
   nameAsBilled: true,
   headshotUrl: true,
+  bio: true,
   roles: true,
 });
 export type MatchAppearance = z.infer<typeof ZMatchAppearance>;

@@ -60,3 +60,9 @@ Keep it short:
 
 1. Say how many bios there are and that they're on the clipboard, ready for "Paste bios". Link the file by its full path too, in case the clipboard gets replaced. Don't repeat all of the bios in the chat.
 2. List anything to check against the page: uncertain words or italics, cut-off bios, and oddities that are really printed that way.
+
+Give all feedback about the bios, here and in any later message, in the order the bios page shows them, so the user can go down the page once:
+
+- Use one list with one bullet per person, starting with their name in bold. Put everything about that person in their bullet, and say what kind of note each is ("cut off", "uncertain", "printed that way"). Don't group the list by kind of note, or move important ones to the top.
+- The page shows cast members in the saved cast's order, then everyone else under "Not in the cast", in the order they were read. Use the cast order if it's known from the conversation. Otherwise use the order of the bios in the photos, with the creative team last, and say that the list is in printed order, since the saved cast's order can differ.
+- If one note covers several people, repeat it in each person's bullet.

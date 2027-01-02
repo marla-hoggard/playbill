@@ -722,6 +722,7 @@ async function fetchAppearances(
       personId: schema.castMembers.personId,
       nameAsBilled: schema.castMembers.nameAsBilled,
       headshotUrl: schema.castMembers.headshotUrl,
+      bio: schema.castMembers.bio,
       id: schema.performances.id,
       name: schema.performances.name,
       datePerformed: schema.performances.datePerformed,
