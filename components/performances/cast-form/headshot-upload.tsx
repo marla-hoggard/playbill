@@ -49,7 +49,9 @@ export function HeadshotUpload({
       setCropping({ photo, url: URL.createObjectURL(photo) });
     } catch (readError) {
       console.error('Could not read the chosen headshot:', readError);
-      setError('Your device didn’t let us read that photo. Please choose it again, or try another one.');
+      setError(
+        'Your device didn’t let us read that photo. Please choose it again, or try another one.',
+      );
     } finally {
       setStatus('idle');
     }

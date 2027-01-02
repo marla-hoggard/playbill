@@ -1,9 +1,5 @@
 import * as schema from '@/server/db/schema';
-import {
-  CompletePerformance,
-  DbPerformance,
-  DbSeen,
-} from '@/types/performance';
+import { CompletePerformance, DbPerformance, DbSeen } from '@/types/performance';
 import { DbUser } from '@/types/user';
 import { DbOrTx, Tx } from '@/server/db/client';
 import { eq, asc, desc, notExists, sql } from 'drizzle-orm';
@@ -62,10 +58,7 @@ export const castCreditSelectColumns = {
  * Takes the columns as an argument because relational queries alias the table.
  */
 export function performanceOrderBy(
-  columns: Pick<
-    typeof schema.performances,
-    'datePerformed' | 'timePerformed' | 'id'
-  >,
+  columns: Pick<typeof schema.performances, 'datePerformed' | 'timePerformed' | 'id'>,
 ) {
   return [
     desc(columns.datePerformed),
@@ -83,9 +76,7 @@ export function performanceOrderBy(
  * The ICU collation ignores case and sorts accented letters with their base letter. It's explicit
  * because the default collation depends on how each database was created.
  */
-export function performerOrderBy(
-  columns: Pick<typeof schema.people, 'canonicalName' | 'id'>,
-) {
+export function performerOrderBy(columns: Pick<typeof schema.people, 'canonicalName' | 'id'>) {
   const withoutSuffix = sql`regexp_replace(trim(${columns.canonicalName}), ',?[[:space:]]+(jr|sr|ii|iii|iv)[.]?$', '', 'i')`;
   return [
     sql`substring(${withoutSuffix} from '[^[:space:]]+$') collate "en-x-icu"`,
@@ -158,9 +149,7 @@ export async function fetchCompletePerformance(
       review: s.review,
       rating: s.rating,
     })),
-    castMembers: castMembers.map(
-      ({ castCredits: _castCredits, ...memberFields }) => memberFields,
-    ),
+    castMembers: castMembers.map(({ castCredits: _castCredits, ...memberFields }) => memberFields),
     // Sorted here because one person's roles can be scattered throughout the cast list
     castList: sortBy(
       castMembers.flatMap(

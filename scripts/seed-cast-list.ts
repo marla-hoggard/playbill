@@ -223,18 +223,10 @@ const glassOrchard: SeedShow = {
   ],
 };
 
-const shows = [
-  lighthouseEvening,
-  lighthouseMatinee,
-  saltwaterHymns,
-  glassOrchard,
-];
+const shows = [lighthouseEvening, lighthouseMatinee, saltwaterHymns, glassOrchard];
 
 /** Creates the show, adding anyone not yet in `personIds` as a new person */
-async function seedShow(
-  { performance, cast }: SeedShow,
-  personIds: Map<string, string>,
-) {
+async function seedShow({ performance, cast }: SeedShow, personIds: Map<string, string>) {
   const { id: performanceId } = await performanceService.createPerformance({
     ...performance,
     seenBy: [],
@@ -242,23 +234,19 @@ async function seedShow(
 
   const saved = await castService.saveCast({
     performanceId,
-    members: cast.map(
-      ({ person, nameAsBilled = person, bio, headshotUrl }) => ({
-        personId: personIds.get(person),
-        nameAsBilled,
-        bio,
-        headshotUrl,
-      }),
-    ),
+    members: cast.map(({ person, nameAsBilled = person, bio, headshotUrl }) => ({
+      personId: personIds.get(person),
+      nameAsBilled,
+      bio,
+      headshotUrl,
+    })),
     roles: cast.flatMap(({ person, nameAsBilled = person, roles }) =>
       roles.map((role) => ({ ...role, nameAsBilled })),
     ),
   });
 
   // New people are named after how they're billed in the first show they're in
-  saved.castMembers.forEach(({ personId }, i) =>
-    personIds.set(cast[i].person, personId),
-  );
+  saved.castMembers.forEach(({ personId }, i) => personIds.set(cast[i].person, personId));
   return saved;
 }
 
@@ -268,9 +256,7 @@ async function main() {
   const personIds = new Map<string, string>();
   for (const show of shows) {
     const { id, name, castList } = await seedShow(show, personIds);
-    console.log(
-      `Created "${name}" with ${castList.length} cast credits: /performances/${id}`,
-    );
+    console.log(`Created "${name}" with ${castList.length} cast credits: /performances/${id}`);
   }
 
   console.log('\nPerformers:');

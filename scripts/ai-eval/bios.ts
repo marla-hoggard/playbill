@@ -80,18 +80,27 @@ async function findCases(only: string | undefined): Promise<EvalCase[]> {
 
   for (const answerFile of answerFiles.sort()) {
     const show = answerFile.slice(0, -ANSWER_SUFFIX.length);
-    const answer = ZAnswer.parse(JSON.parse(await readFile(path.join(ANSWERS_DIR, answerFile), 'utf8')));
+    const answer = ZAnswer.parse(
+      JSON.parse(await readFile(path.join(ANSWERS_DIR, answerFile), 'utf8')),
+    );
     const whole = photos.filter((file) => path.parse(file).name === show);
     const parts = photos
       .filter((file) => path.parse(file).name.startsWith(`${show} - `))
       .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     const pages = parts.filter((file) => / - page \d+$/i.test(path.parse(file).name));
     const extras = parts.filter((file) => !pages.includes(file));
-    const extraLabel = extras.length ? ` + ${extras.map((file) => path.parse(file).name.slice(show.length + 3)).join(', ')}` : '';
+    const extraLabel = extras.length
+      ? ` + ${extras.map((file) => path.parse(file).name.slice(show.length + 3)).join(', ')}`
+      : '';
 
-    if (whole.length) cases.push({ name: `${show}${extraLabel}`, photos: [...whole, ...extras], answer });
+    if (whole.length)
+      cases.push({ name: `${show}${extraLabel}`, photos: [...whole, ...extras], answer });
     if (pages.length) {
-      cases.push({ name: `${show} (${pages.length} pages${extraLabel})`, photos: [...pages, ...extras], answer });
+      cases.push({
+        name: `${show} (${pages.length} pages${extraLabel})`,
+        photos: [...pages, ...extras],
+        answer,
+      });
     }
   }
   return cases.filter(({ name }) => !only || name.toLowerCase().includes(only.toLowerCase()));
@@ -142,14 +151,18 @@ function getWordOps(a: string, b: string): DiffOp[] {
 }
 
 /** How many words were added or left out on the way from `a` to `b` */
-const countChanges = (a: string, b: string) => getWordOps(a, b).filter(({ type }) => type !== 'same').length;
+const countChanges = (a: string, b: string) =>
+  getWordOps(a, b).filter(({ type }) => type !== 'same').length;
 
 /**
  * How many words `found` has wrong, and how many more are wrong only in their italics, leaving
  * out differences in quote and dash styles
  */
 function countErrors(expected: string, found: string) {
-  const words = countChanges(normalizeStyle(expected).replace(/\*/g, ''), normalizeStyle(found).replace(/\*/g, ''));
+  const words = countChanges(
+    normalizeStyle(expected).replace(/\*/g, ''),
+    normalizeStyle(found).replace(/\*/g, ''),
+  );
   const all = countChanges(normalizeStyle(expected), normalizeStyle(found));
   return { words, italics: Math.max(0, all - words) };
 }
@@ -160,7 +173,8 @@ function diffWords(a: string, b: string, context = 4): string {
   const changed = ops.map(({ type }, k) => (type === 'same' ? -1 : k)).filter((k) => k >= 0);
   const shown = new Set<number>();
   for (const k of changed) {
-    for (let n = Math.max(0, k - context); n <= Math.min(ops.length - 1, k + context); n++) shown.add(n);
+    for (let n = Math.max(0, k - context); n <= Math.min(ops.length - 1, k + context); n++)
+      shown.add(n);
   }
   let out = '';
   let last = -1;
@@ -173,14 +187,18 @@ function diffWords(a: string, b: string, context = 4): string {
   });
   if (last < ops.length - 1) out += ' …';
   // Joins neighboring changes of the same kind: [-a-] [-b-] → [-a b-]
-  return out.replace(/-\] \[-/g, ' ').replace(/\+\} \{\+/g, ' ').trim();
+  return out
+    .replace(/-\] \[-/g, ' ')
+    .replace(/\+\} \{\+/g, ' ')
+    .trim();
 }
 
 /** What kind of mistake a wrong bio has, the most telling first */
 function classify(expected: string, found: string): string {
   const opening = (text: string) => normalizeStyle(text).split(' ').slice(0, 3).join(' ');
   const kinds: string[] = [];
-  if (opening(expected).replace(/\*/g, '') !== opening(found).replace(/\*/g, '')) kinds.push('opening');
+  if (opening(expected).replace(/\*/g, '') !== opening(found).replace(/\*/g, ''))
+    kinds.push('opening');
   const plainExpected = normalizeStyle(expected).replace(/\*/g, '');
   const plainFound = normalizeStyle(found).replace(/\*/g, '');
   if (plainExpected !== plainFound) {
@@ -220,7 +238,11 @@ function recordUsage(client: AiClient) {
   return { client: wrapped, latest };
 }
 
-const list = (value: string) => value.split(',').map((item) => item.trim()).filter(Boolean);
+const list = (value: string) =>
+  value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
 
 async function main() {
   const { values } = parseArgs({
@@ -249,7 +271,18 @@ async function main() {
         if (!(resolution in RESOLUTIONS)) throw new Error(`Unknown resolution: ${resolution}`);
         const label = `${model}, thinking ${thinking}, resolution ${resolution}, ${maxEdge}px`;
         console.log(`\n${label}`);
-        const totals: Totals = { bios: 0, wordErrors: 0, italicErrors: 0, exact: 0, styleOnly: 0, missing: 0, seconds: 0, output: 0, thinking: 0, failed: 0 };
+        const totals: Totals = {
+          bios: 0,
+          wordErrors: 0,
+          italicErrors: 0,
+          exact: 0,
+          styleOnly: 0,
+          missing: 0,
+          seconds: 0,
+          output: 0,
+          thinking: 0,
+          failed: 0,
+        };
 
         // One at a time, to stay under the free tier's requests-per-minute limit
         for (const { name, photos, answer } of cases) {
@@ -283,7 +316,10 @@ async function main() {
             let styleOnly = 0;
             const matched = new Set<FoundBio>();
             for (const expected of answer.bios) {
-              const found = bios.find((bio) => !matched.has(bio) && findByName(bio.name, [{ nameAsBilled: expected.name }]));
+              const found = bios.find(
+                (bio) =>
+                  !matched.has(bio) && findByName(bio.name, [{ nameAsBilled: expected.name }]),
+              );
               if (!found) {
                 totals.missing++;
                 lines.push(`    MISSING ${expected.name}`);
@@ -321,8 +357,11 @@ async function main() {
               console.log(
                 `    not in the cast: ${others.map((bio) => (bio.role ? `${bio.name} (${bio.role})` : bio.name)).join('; ') || 'none'}`,
               );
-              const unlisted = expectedOthers.filter((other) => !others.some((bio) => findByName(bio.name, [{ nameAsBilled: other }])));
-              if (unlisted.length) console.log(`    skipped in the answer, but not read: ${unlisted.join('; ')}`);
+              const unlisted = expectedOthers.filter(
+                (other) => !others.some((bio) => findByName(bio.name, [{ nameAsBilled: other }])),
+              );
+              if (unlisted.length)
+                console.log(`    skipped in the answer, but not read: ${unlisted.join('; ')}`);
             }
           } catch (error) {
             totals.failed++;
@@ -333,7 +372,9 @@ async function main() {
         const answered = cases.length - totals.failed;
         summaries.push(
           `${label}: ${totals.exact}/${totals.bios} exact, ${totals.exact + totals.styleOnly}/${totals.bios} ignoring style, ${totals.wordErrors} wrong words, ${totals.italicErrors} wrong italics, ${totals.missing} missing, ${totals.failed} failed` +
-            (answered ? `, ${(totals.seconds / answered).toFixed(1)}s and ${Math.round(totals.output / answered)} tokens out (${Math.round(totals.thinking / answered)} thinking) per case` : ''),
+            (answered
+              ? `, ${(totals.seconds / answered).toFixed(1)}s and ${Math.round(totals.output / answered)} tokens out (${Math.round(totals.thinking / answered)} thinking) per case`
+              : ''),
         );
       }
     }

@@ -12,11 +12,7 @@ interface EditTitleProps {
 }
 
 /** An edit page's heading, naming the show with a link back to it, the way out once done */
-export default function EditTitle({
-  title,
-  performanceId,
-  performanceName,
-}: EditTitleProps) {
+export default function EditTitle({ title, performanceId, performanceName }: EditTitleProps) {
   return (
     <h1 className={styles.editTitle}>
       {title} <span aria-hidden>–</span>{' '}

@@ -38,10 +38,7 @@ export function PerformanceView({ performance }: PerformanceViewProps) {
           <header className={styles.titleRow}>
             <h1 className={styles.title}>{performance.name}</h1>
             <IfSignedIn>
-              <Link
-                href={`/performances/${performance.id}/edit`}
-                className={styles.editLink}
-              >
+              <Link href={`/performances/${performance.id}/edit`} className={styles.editLink}>
                 Edit
               </Link>
             </IfSignedIn>
@@ -84,17 +81,11 @@ export function PerformanceView({ performance }: PerformanceViewProps) {
           </dl>
         </div>
       </div>
-      <CastList
-        performanceId={performance.id}
-        castMembers={castMembers}
-        castList={castList}
-      />
+      <CastList performanceId={performance.id} castMembers={castMembers} castList={castList} />
       <section className={styles.seenBy}>
         <h2>Seen by</h2>
         {seenBy.length === 0 ? (
-          <p className={styles.seenByEmpty}>
-            No one has seen this performance yet.
-          </p>
+          <p className={styles.seenByEmpty}>No one has seen this performance yet.</p>
         ) : (
           <ul className={styles.seenByList}>
             {seenBy.map((entry) => (
@@ -105,14 +96,10 @@ export function PerformanceView({ performance }: PerformanceViewProps) {
                       {entry.firstName} {entry.lastName}
                     </span>
                     {entry.rating && (
-                      <span className={styles.seenByRating}>
-                        Rating: {entry.rating}
-                      </span>
+                      <span className={styles.seenByRating}>Rating: {entry.rating}</span>
                     )}
                   </div>
-                  {entry.review && (
-                    <p className={styles.seenByReview}>{entry.review}</p>
-                  )}
+                  {entry.review && <p className={styles.seenByReview}>{entry.review}</p>}
                 </div>
               </li>
             ))}

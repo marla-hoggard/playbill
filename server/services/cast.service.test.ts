@@ -57,14 +57,11 @@ const addShow = (name = 'Hamlet') =>
   });
 
 async function getPersonIds() {
-  const people = await testDb
-    .select({ id: schema.people.id })
-    .from(schema.people);
+  const people = await testDb.select({ id: schema.people.id }).from(schema.people);
   return people.map((p) => p.id).sort();
 }
 
-const getNames = (rows: { nameAsBilled: string }[]) =>
-  rows.map((row) => row.nameAsBilled);
+const getNames = (rows: { nameAsBilled: string }[]) => rows.map((row) => row.nameAsBilled);
 
 describe('Cast Service - saveCast', () => {
   let performanceId: string;
@@ -104,16 +101,12 @@ describe('Cast Service - saveCast', () => {
         headshotUrl: null,
         bio: null,
       });
-      expect(
-        result.castList.map((c) => [c.castMemberId, c.role, c.isUnderstudy]),
-      ).toEqual([
+      expect(result.castList.map((c) => [c.castMemberId, c.role, c.isUnderstudy])).toEqual([
         [sam.id, 'Ghost', true],
         [jane.id, 'Hamlet', false],
         [sam.id, 'Gravedigger', false],
       ]);
-      expect(await PerformanceService.getPerformanceById(performanceId)).toEqual(
-        result,
-      );
+      expect(await PerformanceService.getPerformanceById(performanceId)).toEqual(result);
     });
 
     it('should create one person per member, named as they were billed', async () => {
@@ -197,9 +190,7 @@ describe('Cast Service - saveCast', () => {
         [initial.castList[0].id, 'New role'],
         [initial.castList[1].id, 'Role 2'],
       ]);
-      expect(await getPersonIds()).toEqual(
-        [memberA.personId, memberB.personId].sort(),
-      );
+      expect(await getPersonIds()).toEqual([memberA.personId, memberB.personId].sort());
     });
 
     it('should keep an omitted headshot and bio, and remove null ones', async () => {
@@ -213,9 +204,7 @@ describe('Cast Service - saveCast', () => {
         roles: [],
       });
 
-      expect(
-        result.castMembers.map(({ headshotUrl, bio }) => [headshotUrl, bio]),
-      ).toEqual([
+      expect(result.castMembers.map(({ headshotUrl, bio }) => [headshotUrl, bio])).toEqual([
         ['a.jpg', null],
         [null, 'Bio B'],
       ]);
@@ -330,11 +319,7 @@ describe('Cast Service - saveCast', () => {
       const isSame = (type: 'members' | 'credits', id: string) =>
         before[type].get(id) === after[type].get(id);
       expect(members.map((m) => isSame('members', m.id))).toEqual([true, false]);
-      expect(roles.map((r) => isSame('credits', r.id))).toEqual([
-        true,
-        false,
-        true,
-      ]);
+      expect(roles.map((r) => isSame('credits', r.id))).toEqual([true, false, true]);
     });
 
     it('should change nothing when a write fails', async () => {
@@ -352,9 +337,7 @@ describe('Cast Service - saveCast', () => {
         }),
       ).rejects.toBeInstanceOf(DuplicateResourceError);
 
-      expect(await PerformanceService.getPerformanceById(performanceId)).toEqual(
-        initial,
-      );
+      expect(await PerformanceService.getPerformanceById(performanceId)).toEqual(initial);
     });
   });
 
@@ -422,9 +405,7 @@ describe('Cast Service - saveCast', () => {
       });
       await CastService.saveCast({ performanceId, members: [], roles: [] });
 
-      expect(await PerformanceService.getPerformanceById(other.id)).toEqual(
-        otherCast,
-      );
+      expect(await PerformanceService.getPerformanceById(other.id)).toEqual(otherCast);
     });
   });
 
@@ -483,9 +464,7 @@ describe('Cast Service - saveCast', () => {
       });
 
       assert(result.error);
-      expect(
-        result.error.issues.map((issue) => issue.path.join('.')).sort(),
-      ).toEqual([
+      expect(result.error.issues.map((issue) => issue.path.join('.')).sort()).toEqual([
         'members.1.nameAsBilled',
         'members.2.nameAsBilled',
         'roles.0.role',
@@ -539,9 +518,7 @@ describe('Cast Service - imports', () => {
     return result.performance;
   }
 
-  async function importRoles(
-    roles: ImportCastRolesPayload['roles'],
-  ): Promise<CompletePerformance> {
+  async function importRoles(roles: ImportCastRolesPayload['roles']): Promise<CompletePerformance> {
     const result = await CastService.importCastRoles({ performanceId, roles });
     assert(result.saved);
     return result.performance;
@@ -575,11 +552,7 @@ describe('Cast Service - imports', () => {
       for (const step of order) await steps[step]();
 
       const { castMembers, castList } = await getShow();
-      expect(
-        castMembers
-          .map((m) => [m.nameAsBilled, m.headshotUrl, m.bio])
-          .sort(),
-      ).toEqual([
+      expect(castMembers.map((m) => [m.nameAsBilled, m.headshotUrl, m.bio]).sort()).toEqual([
         ['Jane Doe', 'Jane Doe.jpg', 'Jane Doe bio'],
         ['Sam Smith', 'Sam Smith.jpg', 'Sam Smith bio'],
       ]);
@@ -597,21 +570,14 @@ describe('Cast Service - imports', () => {
     ]);
 
     expect(getNames(result.castMembers)).toEqual(['Jane Doe']);
-    expect(result.castList.map((c) => c.role)).toEqual([
-      'Ghost',
-      'Gravedigger',
-    ]);
+    expect(result.castList.map((c) => c.role)).toEqual(['Ghost', 'Gravedigger']);
   });
 
   it('should match names printed differently, and keep the existing name', async () => {
     const initial = await importMembers([{ nameAsBilled: 'Theo Ramírez' }]);
-    const result = await importMembers([
-      { nameAsBilled: 'THEO RAMIREZ*', bio: 'Theo bio' },
-    ]);
+    const result = await importMembers([{ nameAsBilled: 'THEO RAMIREZ*', bio: 'Theo bio' }]);
 
-    expect(result.castMembers).toEqual([
-      { ...initial.castMembers[0], bio: 'Theo bio' },
-    ]);
+    expect(result.castMembers).toEqual([{ ...initial.castMembers[0], bio: 'Theo bio' }]);
   });
 
   it('should replace a bio, and remove it when the new one is null or blank', async () => {
@@ -678,9 +644,7 @@ describe('Cast Service - imports', () => {
       await importMembers([{ nameAsBilled: 'Jane Doe', bio: 'Jane bio' }]);
       const saved = await CastService.saveCast(toPayload(await getShow()));
 
-      expect(saved.castMembers[0].headshotSource).toEqual(
-        initial.castMembers[0].headshotSource,
-      );
+      expect(saved.castMembers[0].headshotSource).toEqual(initial.castMembers[0].headshotSource);
     });
 
     it('should clear the source when the headshot is replaced without one', async () => {
@@ -789,9 +753,7 @@ describe('Cast Service - imports', () => {
       await expect(
         CastService.importCastMembers({
           performanceId,
-          members: [
-            { nameAsBilled: 'Robert Roe', castMemberId: castMembers[0].id },
-          ],
+          members: [{ nameAsBilled: 'Robert Roe', castMemberId: castMembers[0].id }],
         }),
       ).rejects.toBeInstanceOf(NotFoundError);
     });
@@ -815,12 +777,12 @@ describe('Cast Service - imports', () => {
 
   it('should throw NotFoundError for a non-existent performance', async () => {
     const missing = { performanceId: 'missing' };
-    await expect(
-      CastService.importCastMembers({ ...missing, members: [] }),
-    ).rejects.toBeInstanceOf(NotFoundError);
-    await expect(
-      CastService.importCastRoles({ ...missing, roles: [] }),
-    ).rejects.toBeInstanceOf(NotFoundError);
+    await expect(CastService.importCastMembers({ ...missing, members: [] })).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+    await expect(CastService.importCastRoles({ ...missing, roles: [] })).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
   });
 });
 
@@ -858,18 +820,16 @@ describe('Cast Service - getPerformerById', () => {
   ) {
     const performance = createTestPerformance(overrides);
     await testDb.insert(schema.performances).values(performance);
-    const member = createTestCastMember(
-      performance.id,
-      personId,
-      memberOverrides,
-    );
+    const member = createTestCastMember(performance.id, personId, memberOverrides);
     await testDb.insert(schema.castMembers).values(member);
     if (credits.length) {
-      await testDb.insert(schema.castCredits).values(
-        credits.map((credit, billingOrder) =>
-          createTestCastCredit(member.id, { billingOrder, ...credit }),
-        ),
-      );
+      await testDb
+        .insert(schema.castCredits)
+        .values(
+          credits.map((credit, billingOrder) =>
+            createTestCastCredit(member.id, { billingOrder, ...credit }),
+          ),
+        );
     }
     return performance;
   }
@@ -934,9 +894,7 @@ describe('Cast Service - getPerformerById', () => {
   });
 
   it('should throw NotFoundError for a non-existent person', async () => {
-    await expect(
-      CastService.getPerformerById('nonexistent'),
-    ).rejects.toBeInstanceOf(NotFoundError);
+    await expect(CastService.getPerformerById('nonexistent')).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it("should return no performances for a person who isn't in any", async () => {
@@ -964,20 +922,13 @@ describe('Cast Service - getPerformerById', () => {
     await testDb
       .insert(schema.castCredits)
       .values(createTestCastCredit(otherMember.id, { role: 'Other role' }));
-    await addPerformance(
-      { name: 'Without Jane' },
-      [{ role: 'Other role' }],
-      {},
-      otherPerson.id,
-    );
+    await addPerformance({ name: 'Without Jane' }, [{ role: 'Other role' }], {}, otherPerson.id);
 
     const result = await CastService.getPerformerById(person.id);
 
     expect(result.headshotUrl).toBeNull();
     expect(result.performances.map((p) => p.name)).toEqual(['Shared']);
-    expect(result.performances[0].roles.map((r) => r.role)).toEqual([
-      'Jane role',
-    ]);
+    expect(result.performances[0].roles.map((r) => r.role)).toEqual(['Jane role']);
     expect(result.performances[0].bio).toBeNull();
   });
 
@@ -998,14 +949,7 @@ describe('Cast Service - getPerformerById', () => {
     const result = await CastService.getPerformerById(person.id);
     const ids = result.performances.map((p) => p.id);
 
-    expect(ids).toEqual([
-      'newest',
-      'no-time',
-      'matinee',
-      'evening-a',
-      'evening-b',
-      'oldest',
-    ]);
+    expect(ids).toEqual(['newest', 'no-time', 'matinee', 'evening-a', 'evening-b', 'oldest']);
     const allPerformances = await PerformanceService.getPerformances();
     expect(ids).toEqual(allPerformances.map((p) => p.id));
   });
@@ -1033,17 +977,19 @@ describe('Cast Service - getPerformerById', () => {
 
       const result = await CastService.getPerformerById(person.id);
 
-      expect(result.performances.map((p) => [p.name, p.roles])).toEqual([
-        ['Hamlet', []],
-      ]);
+      expect(result.performances.map((p) => [p.name, p.roles])).toEqual([['Hamlet', []]]);
     });
   });
 
   describe('main headshot', () => {
     it('should use the most recent performance that has one, regardless of insertion order', async () => {
-      await addPerformance({ datePerformed: '2023-01-01' }, undefined, { headshotUrl: 'http://example.com/middle.jpg' });
+      await addPerformance({ datePerformed: '2023-01-01' }, undefined, {
+        headshotUrl: 'http://example.com/middle.jpg',
+      });
       await addPerformance({ datePerformed: '2024-01-01' }, undefined, { headshotUrl: null });
-      await addPerformance({ datePerformed: '2022-01-01' }, undefined, { headshotUrl: 'http://example.com/oldest.jpg' });
+      await addPerformance({ datePerformed: '2022-01-01' }, undefined, {
+        headshotUrl: 'http://example.com/oldest.jpg',
+      });
 
       const result = await CastService.getPerformerById(person.id);
 
@@ -1071,9 +1017,7 @@ describe('Cast Service - getPerformers', () => {
     return person;
   }
 
-  async function addPerformance(
-    overrides: Parameters<typeof createTestPerformance>[0],
-  ) {
+  async function addPerformance(overrides: Parameters<typeof createTestPerformance>[0]) {
     const performance = createTestPerformance(overrides);
     await testDb.insert(schema.performances).values(performance);
     return performance;
@@ -1082,7 +1026,10 @@ describe('Cast Service - getPerformers', () => {
   async function addMember(
     performanceId: string,
     personId: string,
-    { headshotUrl, roles = ['Role'] }: {
+    {
+      headshotUrl,
+      roles = ['Role'],
+    }: {
       headshotUrl?: string;
       roles?: string[];
     } = {},
@@ -1092,9 +1039,7 @@ describe('Cast Service - getPerformers', () => {
     });
     await testDb.insert(schema.castMembers).values(member);
     for (const role of roles) {
-      await testDb
-        .insert(schema.castCredits)
-        .values(createTestCastCredit(member.id, { role }));
+      await testDb.insert(schema.castCredits).values(createTestCastCredit(member.id, { role }));
     }
   }
 
@@ -1206,42 +1151,19 @@ describe('Cast Service - getPerformers', () => {
         await addPerson(name);
       }
 
-      expect(await getNames()).toEqual([
-        'Ben Adams',
-        'Zoe Adams',
-        'Bex',
-        'Amy Young',
-      ]);
+      expect(await getNames()).toEqual(['Ben Adams', 'Zoe Adams', 'Bex', 'Amy Young']);
     });
 
     it('should ignore case, accents, and surrounding spaces', async () => {
-      for (const name of [
-        'Al Zed',
-        'Al Évans',
-        'Al adams',
-        'Al Foster ',
-        'Al Dunn',
-      ]) {
+      for (const name of ['Al Zed', 'Al Évans', 'Al adams', 'Al Foster ', 'Al Dunn']) {
         await addPerson(name);
       }
 
-      expect(await getNames()).toEqual([
-        'Al adams',
-        'Al Dunn',
-        'Al Évans',
-        'Al Foster ',
-        'Al Zed',
-      ]);
+      expect(await getNames()).toEqual(['Al adams', 'Al Dunn', 'Al Évans', 'Al Foster ', 'Al Zed']);
     });
 
     it('should ignore suffixes', async () => {
-      for (const name of [
-        'Al Evans',
-        'Al Dunn III',
-        'Al Carter, Jr.',
-        'Al Baker Sr',
-        'Al Adams',
-      ]) {
+      for (const name of ['Al Evans', 'Al Dunn III', 'Al Carter, Jr.', 'Al Baker Sr', 'Al Adams']) {
         await addPerson(name);
       }
 
@@ -1259,11 +1181,7 @@ describe('Cast Service - getPerformers', () => {
         await addPerson(name);
       }
 
-      expect(await getNames()).toEqual([
-        'Al Baker',
-        'Ana de la Cruz',
-        'Al Dunn',
-      ]);
+      expect(await getNames()).toEqual(['Al Baker', 'Ana de la Cruz', 'Al Dunn']);
     });
 
     it('should sort people with the same name by id', async () => {
@@ -1273,11 +1191,7 @@ describe('Cast Service - getPerformers', () => {
 
       const performers = await CastService.getPerformers();
 
-      expect(performers.map((p) => p.id)).toEqual([
-        'person-a',
-        'person-b',
-        'person-c',
-      ]);
+      expect(performers.map((p) => p.id)).toEqual(['person-a', 'person-b', 'person-c']);
     });
   });
 
@@ -1291,10 +1205,7 @@ describe('Cast Service - getPerformers', () => {
     }
 
     expect(await getNames({ limit: 2 })).toEqual(['Al Adams', 'Al Baker']);
-    expect(await getNames({ limit: 2, offset: 2 })).toEqual([
-      'Al Carter',
-      'Al Evans',
-    ]);
+    expect(await getNames({ limit: 2, offset: 2 })).toEqual(['Al Carter', 'Al Evans']);
     expect(await getNames({ offset: 3 })).toEqual(['Al Evans']);
     expect(await getNames({ limit: 2, offset: 4 })).toEqual([]);
   });
@@ -1370,12 +1281,7 @@ describe('Cast Service - linking and merging people', () => {
     });
 
     it('should keep who the old person was marked as different from', async () => {
-      const [jane, sam, other] = await addCast(
-        'Macbeth',
-        'Jane Doe',
-        'Sam Smith',
-        'Pat Lee',
-      );
+      const [jane, sam, other] = await addCast('Macbeth', 'Jane Doe', 'Sam Smith', 'Pat Lee');
       const [duplicate] = await CastService.saveCast({
         performanceId,
         members: [
@@ -1407,10 +1313,7 @@ describe('Cast Service - linking and merging people', () => {
 
       // The pair of Jane with her own duplicate is dropped
       expect((await getDistinctions()).sort()).toEqual(
-        [
-          sorted(jane.personId, sam.personId),
-          sorted(jane.personId, other.personId),
-        ].sort(),
+        [sorted(jane.personId, sam.personId), sorted(jane.personId, other.personId)].sort(),
       );
     });
 
@@ -1430,9 +1333,7 @@ describe('Cast Service - linking and merging people', () => {
         ])
         .returning()
         .then((rows) => rows.slice(2));
-      await testDb
-        .insert(schema.personDistinctions)
-        .values({ personId: 'b', otherPersonId: 'c' });
+      await testDb.insert(schema.personDistinctions).values({ personId: 'b', otherPersonId: 'c' });
 
       await CastService.saveCast({
         performanceId,
@@ -1458,12 +1359,8 @@ describe('Cast Service - linking and merging people', () => {
       });
 
       await expect(save).rejects.toBeInstanceOf(DuplicateResourceError);
-      await expect(save).rejects.toThrow(
-        'both in the cast of Macbeth (Jan 15, 2024)',
-      );
-      expect(await PerformanceService.getPerformanceById(performanceId)).toEqual(
-        initial,
-      );
+      await expect(save).rejects.toThrow('both in the cast of Macbeth (Jan 15, 2024)');
+      expect(await PerformanceService.getPerformanceById(performanceId)).toEqual(initial);
     });
 
     it('should save who a member was marked as different from, once they have a person', async () => {
@@ -1486,9 +1383,7 @@ describe('Cast Service - linking and merging people', () => {
         roles: [],
       });
 
-      expect(await getDistinctions()).toEqual([
-        sorted(castMembers[0].personId, jane.personId),
-      ]);
+      expect(await getDistinctions()).toEqual([sorted(castMembers[0].personId, jane.personId)]);
     });
   });
 
@@ -1591,10 +1486,7 @@ describe('Cast Service - findPossibleMatches', () => {
   /** Each name's matches, as the name they were last billed as and how strongly it matched */
   const summarize = (results: Awaited<ReturnType<typeof find>>) =>
     results.map(({ matches }) =>
-      matches.map(({ strength, appearances }) => [
-        appearances[0].nameAsBilled,
-        strength,
-      ]),
+      matches.map(({ strength, appearances }) => [appearances[0].nameAsBilled, strength]),
     );
 
   it('should return nothing when given no names', async () => {
@@ -1606,7 +1498,12 @@ describe('Cast Service - findPossibleMatches', () => {
       { nameAsBilled: 'Jane A. Doe', headshotUrl: 'old.jpg' },
     ]);
     await addCast('Macbeth', '2023-05-01', [
-      { nameAsBilled: 'Jane Doe', personId: jane.personId, headshotUrl: 'new.jpg', bio: 'Broadway: *Othello*.' },
+      {
+        nameAsBilled: 'Jane Doe',
+        personId: jane.personId,
+        headshotUrl: 'new.jpg',
+        bio: 'Broadway: *Othello*.',
+      },
     ]);
 
     const [result] = await find('Jane Doe');
@@ -1675,9 +1572,7 @@ describe('Cast Service - findPossibleMatches', () => {
     // Neither word is close to "Bob Gray", so only the nickname finds them
     await addCast('Macbeth', '2023-05-01', [{ nameAsBilled: 'Robert Grey' }]);
 
-    expect(summarize(await find('Bob Gray'))).toEqual([
-      [['Robert Grey', 'similar']],
-    ]);
+    expect(summarize(await find('Bob Gray'))).toEqual([[['Robert Grey', 'similar']]]);
   });
 
   it('should not match people who only share a last name, or no name at all', async () => {
@@ -1687,11 +1582,7 @@ describe('Cast Service - findPossibleMatches', () => {
       { nameAsBilled: 'Robert Roe' },
     ]);
 
-    expect(summarize(await find('John Smith', 'Jennifer Grey', 'Pat Lee'))).toEqual([
-      [],
-      [],
-      [],
-    ]);
+    expect(summarize(await find('John Smith', 'Jennifer Grey', 'Pat Lee'))).toEqual([[], [], []]);
   });
 
   it('should rank closer matches first, and return at most five', async () => {
@@ -1718,9 +1609,7 @@ describe('Cast Service - findPossibleMatches', () => {
   });
 
   it('should use the closest of the names a person was billed as', async () => {
-    const [person] = await addCast('Othello', '2022-03-01', [
-      { nameAsBilled: 'Jane Doh' },
-    ]);
+    const [person] = await addCast('Othello', '2022-03-01', [{ nameAsBilled: 'Jane Doh' }]);
     await addCast('Macbeth', '2023-05-01', [
       { nameAsBilled: 'Jane Doe', personId: person.personId },
     ]);
@@ -1752,12 +1641,7 @@ describe('Cast Service - findPossibleMatches', () => {
     });
 
     expect(
-      summarize(
-        await find(
-          { name: 'Jane Doe', personId: castMembers[0].personId },
-          'Jane Doe',
-        ),
-      ),
+      summarize(await find({ name: 'Jane Doe', personId: castMembers[0].personId }, 'Jane Doe')),
     ).toEqual([[], [['Jane Doe', 'exact']]]);
   });
 

@@ -9,12 +9,7 @@ interface ModalProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
 }
 
-export default function Modal({
-  isOpen,
-  onClose,
-  children,
-  size = 'md',
-}: ModalProps) {
+export default function Modal({ isOpen, onClose, children, size = 'md' }: ModalProps) {
   if (!isOpen) return null;
 
   const handleKeyDown = (e: React.KeyboardEvent) => {

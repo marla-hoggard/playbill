@@ -38,9 +38,7 @@ function performanceDataFromFormData(formData: FormData) {
 export async function getPerformanceFieldErrors(
   formData: FormData,
 ): Promise<FormActionState<CreatePerformanceData>['fieldErrors'] | null> {
-  const result = ZCreatePerformanceData.safeParse(
-    performanceDataFromFormData(formData),
-  );
+  const result = ZCreatePerformanceData.safeParse(performanceDataFromFormData(formData));
   return result.success ? null : z.flattenError(result.error).fieldErrors;
 }
 
@@ -65,8 +63,7 @@ export async function createPerformance(
   try {
     performance = await performanceService.createPerformance(result.data);
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'Could not create performance';
+    const message = error instanceof Error ? error.message : 'Could not create performance';
     return {
       message,
       fieldErrors: {},
@@ -96,8 +93,7 @@ export async function deletePerformance(
   try {
     await performanceService.deletePerformance(id);
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'Could not delete performance';
+    const message = error instanceof Error ? error.message : 'Could not delete performance';
     return {
       message,
       fieldErrors: {},
@@ -130,8 +126,7 @@ export async function updatePerformance(
   try {
     await performanceService.updatePerformance(id, result.data);
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'Could not update performance';
+    const message = error instanceof Error ? error.message : 'Could not update performance';
     return {
       message,
       fieldErrors: {},

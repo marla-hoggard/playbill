@@ -113,7 +113,8 @@ export function CastListPhoto({
   return (
     <div className={styles.castListPhoto}>
       <p className={styles.intro}>
-        Take or choose a photo of the cast list page, and the AI fills in the roles for you to check.
+        Take or choose a photo of the cast list page, and the AI fills in the roles for you to
+        check.
       </p>
       {hasRoles && (
         <RadioGroup

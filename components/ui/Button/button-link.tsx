@@ -7,11 +7,7 @@ interface ButtonLinkProps extends React.ComponentProps<typeof Link> {
 }
 
 /** A link that looks like a small button, for the main way on to another page */
-export default function ButtonLink({
-  variant = 'primary',
-  className,
-  ...props
-}: ButtonLinkProps) {
+export default function ButtonLink({ variant = 'primary', className, ...props }: ButtonLinkProps) {
   return (
     <Link
       className={clsx(styles.button, styles.link, styles[variant], styles.sm, className)}

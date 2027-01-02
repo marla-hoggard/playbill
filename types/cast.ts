@@ -133,18 +133,13 @@ export const ZImportCastMembersPayload = z.object({
        * were checking. If omitted, the member keeps theirs.
        */
       bio: z.string().trim().nullable().optional(),
-    }).refine(
-      ({ headshotUrl, headshotSource }) => !headshotSource || headshotUrl,
-      {
-        message: 'A headshot source needs its headshot',
-        path: ['headshotSource'],
-      },
-    ),
+    }).refine(({ headshotUrl, headshotSource }) => !headshotSource || headshotUrl, {
+      message: 'A headshot source needs its headshot',
+      path: ['headshotSource'],
+    }),
   ),
 });
-export type ImportCastMembersPayload = z.infer<
-  typeof ZImportCastMembersPayload
->;
+export type ImportCastMembersPayload = z.infer<typeof ZImportCastMembersPayload>;
 
 export const ZImportCastRolesPayload = z.object({
   performanceId: z.string().min(1),

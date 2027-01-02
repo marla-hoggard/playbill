@@ -53,10 +53,7 @@ describe('auth', () => {
         body: { ...SIGNUP, name: 'Ignored Name' },
       });
 
-      const [dbUser] = await testDb
-        .select()
-        .from(schema.users)
-        .where(eq(schema.users.id, user.id));
+      const [dbUser] = await testDb.select().from(schema.users).where(eq(schema.users.id, user.id));
       assert(dbUser);
       expect(dbUser.username).toBe('janedoe');
       expect(dbUser.displayUsername).toBe('JaneDoe');
@@ -157,9 +154,7 @@ describe('auth', () => {
 
       it('lets no one sign up when it is empty', async () => {
         vi.stubEnv('ALLOWED_SIGNUP_EMAILS', '');
-        const code = await getErrorCode(
-          envAuth.api.signUpEmail({ body: SIGNUP }),
-        );
+        const code = await getErrorCode(envAuth.api.signUpEmail({ body: SIGNUP }));
         expect(code).toBe(EMAIL_NOT_ALLOWED);
       });
     });

@@ -27,8 +27,7 @@ const STRENGTH_LABELS: Record<MatchStrength, string> = {
 };
 
 /** The name a person was billed as most recently, since appearances are most recent first */
-const getLatestName = ({ appearances }: PersonMatch) =>
-  appearances[0]?.nameAsBilled ?? '';
+const getLatestName = ({ appearances }: PersonMatch) => appearances[0]?.nameAsBilled ?? '';
 
 interface PersonMatchProps {
   /** The name being checked, as it is in the form */
@@ -161,22 +160,15 @@ export default function PersonMatchSuggestion({
       <Modal isOpen={isOpen} onClose={() => setIsOpen(false)} size="xl">
         <div className={styles.dialog}>
           <header className={styles.header}>
-            <h2 className={styles.title}>
-              Is “{name.trim()}” someone from another show?
-            </h2>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="Close"
-              onClick={() => setIsOpen(false)}
-            >
+            <h2 className={styles.title}>Is “{name.trim()}” someone from another show?</h2>
+            <Button variant="ghost" size="sm" aria-label="Close" onClick={() => setIsOpen(false)}>
               <XIcon size={18} aria-hidden />
             </Button>
           </header>
           <p className={styles.hint}>
-            Compare the headshots, and check any bios for a mention of this
-            show. “Not them” stops suggesting that person for {name.trim()}.
-            Anyone you don’t answer about is suggested again next time.
+            Compare the headshots, and check any bios for a mention of this show. “Not them” stops
+            suggesting that person for {name.trim()}. Anyone you don’t answer about is suggested
+            again next time.
             {linkNote && ` ${linkNote}`}
           </p>
 
@@ -236,12 +228,8 @@ function Candidate({ match, disabled, onLink, onReject }: CandidateProps) {
     <li className={styles.candidate}>
       <div className={styles.candidateHeader}>
         <span className={styles.candidateName}>{latestName}</span>
-        <span className={styles.strength}>
-          {STRENGTH_LABELS[match.strength]}
-        </span>
-        {match.wasRejected && (
-          <Badge variant="warning">You said “Not them” before</Badge>
-        )}
+        <span className={styles.strength}>{STRENGTH_LABELS[match.strength]}</span>
+        {match.wasRejected && <Badge variant="warning">You said “Not them” before</Badge>}
         {/* A new tab, so the form and its unsaved changes stay as they are */}
         <Link
           href={`/performers/${match.personId}`}
@@ -262,18 +250,12 @@ function Candidate({ match, disabled, onLink, onReject }: CandidateProps) {
               size="lg"
             />
             <span className={styles.showName}>{appearance.name}</span>
-            <span className={styles.detail}>
-              {formatDate(appearance.datePerformed)}
-            </span>
+            <span className={styles.detail}>{formatDate(appearance.datePerformed)}</span>
             {appearance.nameAsBilled !== latestName && (
-              <span className={styles.detail}>
-                as {appearance.nameAsBilled}
-              </span>
+              <span className={styles.detail}>as {appearance.nameAsBilled}</span>
             )}
             {appearance.roles.length > 0 && (
-              <span className={styles.detail}>
-                {appearance.roles.map(formatRole).join(', ')}
-              </span>
+              <span className={styles.detail}>{appearance.roles.map(formatRole).join(', ')}</span>
             )}
           </li>
         ))}
@@ -290,12 +272,7 @@ function Candidate({ match, disabled, onLink, onReject }: CandidateProps) {
         <Button size="sm" disabled={disabled} onClick={onLink}>
           Same person
         </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={disabled}
-          onClick={onReject}
-        >
+        <Button variant="secondary" size="sm" disabled={disabled} onClick={onReject}>
           Not them
         </Button>
       </div>

@@ -14,11 +14,7 @@ export async function generateMetadata({
   return { title: `Bios for ${performance.name}` };
 }
 
-export default function ImportBiosPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default function ImportBiosPage({ params }: { params: Promise<{ id: string }> }) {
   return (
     <Suspense fallback={<p>Loading...</p>}>
       <ImportBiosDetail params={params} />

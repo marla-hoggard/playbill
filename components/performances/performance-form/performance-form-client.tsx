@@ -9,25 +9,18 @@ import StateSelectMenu from '@/components/ui/StateSelectMenu/state-select-menu';
 import DateInput from '@/components/ui/DateInput/date-input';
 import TimeInput from '@/components/ui/TimeInput/time-input';
 import Button from '@/components/ui/Button/button';
-import ImageUpload, {
-  type ImageUploadValue,
-} from '@/components/ui/ImageUpload/image-upload';
+import ImageUpload, { type ImageUploadValue } from '@/components/ui/ImageUpload/image-upload';
 import { getPerformanceFieldErrors } from '@/actions/performances';
 import type { FormActionState } from '@/actions/types';
 import { ImageTooLargeError, uploadImage } from '@/lib/upload-image';
-import type {
-  CreatePerformanceData,
-  UpdatePerformanceData,
-} from '@/types/performance';
+import type { CreatePerformanceData, UpdatePerformanceData } from '@/types/performance';
 import styles from './performance-form.module.css';
 import { PERFORMANCE_LEVELS } from '@/types/constants';
 
 interface PerformanceFormClientProps {
   users: { id: string; firstName: string }[];
   initialValues: CreatePerformanceData;
-  action: (
-    formData: FormData,
-  ) => Promise<FormActionState<UpdatePerformanceData>>;
+  action: (formData: FormData) => Promise<FormActionState<UpdatePerformanceData>>;
   title: string;
   subtitle: string;
   submitLabel: string;
@@ -52,9 +45,7 @@ export function PerformanceFormClient({
     FormActionState<UpdatePerformanceData>['fieldErrors']
   >({});
   const [values, setValues] = useState<CreatePerformanceData>(initialValues);
-  const [cover, setCover] = useState<ImageUploadValue>(
-    initialValues.imageUrl ?? null,
-  );
+  const [cover, setCover] = useState<ImageUploadValue>(initialValues.imageUrl ?? null);
   const [isUploadingCover, setIsUploadingCover] = useState(false);
   const [hasTime, setHasTime] = useState(initialValues.timePerformed != null);
   const [prevInitialValues, setPrevInitialValues] = useState(initialValues);
@@ -68,12 +59,9 @@ export function PerformanceFormClient({
     setFieldErrors({});
   }
 
-  const handleChange = useCallback(
-    (key: keyof CreatePerformanceData, value: string) => {
-      setValues((prev) => ({ ...prev, [key]: value }));
-    },
-    [],
-  );
+  const handleChange = useCallback((key: keyof CreatePerformanceData, value: string) => {
+    setValues((prev) => ({ ...prev, [key]: value }));
+  }, []);
 
   const toggleSeenBy = useCallback((userId: string) => {
     setValues((prev) => {
@@ -99,10 +87,7 @@ export function PerformanceFormClient({
   }, [cancelHref, router]);
 
   /** Returns the uploaded cover's URL, or null after showing the user what went wrong */
-  const uploadCover = async (
-    file: File,
-    formData: FormData,
-  ): Promise<string | null> => {
+  const uploadCover = async (file: File, formData: FormData): Promise<string | null> => {
     try {
       const errors = await getPerformanceFieldErrors(formData);
       setFieldErrors(errors ?? {});
@@ -264,10 +249,7 @@ export function PerformanceFormClient({
             onChange={(value) => handleChange('timePerformed', value)}
             error={fieldError('timePerformed')}
           />
-          <Button
-            className={styles.timeToggle}
-            onClick={removeTime}
-          >
+          <Button className={styles.timeToggle} onClick={removeTime}>
             Remove time
           </Button>
         </>
@@ -279,9 +261,7 @@ export function PerformanceFormClient({
 
       <section className={styles.seenByGroup}>
         <h2 className={styles.seenByTitle}>Seen by</h2>
-        <p className={styles.seenByHint}>
-          Select the users who saw this performance.
-        </p>
+        <p className={styles.seenByHint}>Select the users who saw this performance.</p>
         <div className={styles.checkboxList}>
           {users.map((user) => {
             const checked = values.seenBy.includes(user.id);
@@ -305,23 +285,11 @@ export function PerformanceFormClient({
       </section>
 
       <div className={styles.actions}>
-        <Button
-          className={styles.cancelButton}
-          onClick={handleCancel}
-          disabled={isPending}
-        >
+        <Button className={styles.cancelButton} onClick={handleCancel} disabled={isPending}>
           Cancel
         </Button>
-        <Button
-          type="submit"
-          className={styles.submitButton}
-          disabled={isPending}
-        >
-          {isUploadingCover
-            ? 'Uploading cover...'
-            : isPending
-              ? 'Saving...'
-              : submitLabel}
+        <Button type="submit" className={styles.submitButton} disabled={isPending}>
+          {isUploadingCover ? 'Uploading cover...' : isPending ? 'Saving...' : submitLabel}
         </Button>
       </div>
     </form>

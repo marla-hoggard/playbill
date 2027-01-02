@@ -37,10 +37,7 @@ export default function UserMenu() {
         </div>
       }
     >
-      <MenuItem
-        disabled={isSigningOut}
-        onClick={() => startSignOut(() => signout())}
-      >
+      <MenuItem disabled={isSigningOut} onClick={() => startSignOut(() => signout())}>
         Sign out
       </MenuItem>
     </Menu>

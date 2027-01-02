@@ -1,9 +1,6 @@
 import Link from 'next/link';
 import IfSignedIn from '@/components/auth/if-signed-in';
-import type {
-  PerformanceCastCredit,
-  PerformanceCastMember,
-} from '@/types/performance';
+import type { PerformanceCastCredit, PerformanceCastMember } from '@/types/performance';
 import Headshot from '@/components/ui/Headshot/headshot';
 import Disclosure from '@/components/ui/Disclosure/disclosure';
 import { CreditBadges } from '@/components/performances/credit-badges/credit-badges';
@@ -19,16 +16,10 @@ interface CastListProps {
   castList: PerformanceCastCredit[];
 }
 
-export function CastList({
-  performanceId,
-  castMembers,
-  castList,
-}: CastListProps) {
+export function CastList({ performanceId, castMembers, castList }: CastListProps) {
   const hasCast = castMembers.length > 0;
   const memberIdsWithRoles = new Set(castList.map((c) => c.castMemberId));
-  const membersWithoutRoles = castMembers.filter(
-    ({ id }) => !memberIdsWithRoles.has(id),
-  );
+  const membersWithoutRoles = castMembers.filter(({ id }) => !memberIdsWithRoles.has(id));
 
   return (
     <section className={styles.cast}>
@@ -37,10 +28,7 @@ export function CastList({
         <div className={styles.actions}>
           {castMembers.some(({ bio }) => bio) && <ToggleBios />}
           <IfSignedIn>
-            <Link
-              href={`/performances/${performanceId}/cast/edit`}
-              className={styles.editLink}
-            >
+            <Link href={`/performances/${performanceId}/cast/edit`} className={styles.editLink}>
               {hasCast ? 'Edit cast' : 'Add cast'}
             </Link>
           </IfSignedIn>
@@ -76,35 +64,20 @@ interface CastListItemProps {
   didNotPerform?: boolean;
 }
 
-function CastListItem({
-  member,
-  credit,
-  didNotPerform = false,
-}: CastListItemProps) {
+function CastListItem({ member, credit, didNotPerform = false }: CastListItemProps) {
   return (
     <li className={styles.item}>
-      <Headshot
-        name={member.nameAsBilled}
-        imageUrl={member.headshotUrl}
-        alt=""
-      />
+      <Headshot name={member.nameAsBilled} imageUrl={member.headshotUrl} alt="" />
       <div className={styles.content}>
         <div className={styles.topLine}>
           <div className={styles.credit}>
-            <Link
-              href={`/performers/${member.personId}`}
-              className={styles.name}
-            >
+            <Link href={`/performers/${member.personId}`} className={styles.name}>
               {member.nameAsBilled}
             </Link>
-            {credit && (
-              <span className={styles.role}>{formatRole(credit)}</span>
-            )}
+            {credit && <span className={styles.role}>{formatRole(credit)}</span>}
           </div>
           {credit && <CreditBadges credit={credit} />}
-          {didNotPerform && (
-            <CreditBadges credit={{ isUnderstudy: false, performed: false }} />
-          )}
+          {didNotPerform && <CreditBadges credit={{ isUnderstudy: false, performed: false }} />}
         </div>
         {member.bio && (
           <Disclosure label="Bio">

@@ -11,11 +11,7 @@ interface PerformerRowProps {
 export function PerformerRow({ performer }: PerformerRowProps) {
   return (
     <li className={styles.row}>
-      <Headshot
-        name={performer.canonicalName}
-        imageUrl={performer.headshotUrl}
-        alt=""
-      />
+      <Headshot name={performer.canonicalName} imageUrl={performer.headshotUrl} alt="" />
       <div className={styles.content}>
         <Link href={`/performers/${performer.id}`} className={styles.name}>
           {performer.canonicalName}
@@ -23,10 +19,7 @@ export function PerformerRow({ performer }: PerformerRowProps) {
         <ul className={styles.performances}>
           {performer.performances.map((performance) => (
             <li key={performance.id}>
-              <Link
-                href={`/performances/${performance.id}`}
-                className={styles.performance}
-              >
+              <Link href={`/performances/${performance.id}`} className={styles.performance}>
                 {performance.name} · {formatDate(performance.datePerformed)}
               </Link>
             </li>

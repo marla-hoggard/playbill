@@ -1,11 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useState,
-  type ReactNode,
-} from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { clsx } from 'clsx';
 import styles from './toast.module.css';
 
@@ -77,9 +70,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: string)
     <div className={clsx(styles.toast, typeStyles)} role="alert">
       <div className={styles.toastContent}>
         <strong className={styles.toastTitle}>{toast.title}</strong>
-        {toast.description && (
-          <span className={styles.toastDescription}>{toast.description}</span>
-        )}
+        {toast.description && <span className={styles.toastDescription}>{toast.description}</span>}
       </div>
       <button
         className={styles.toastDismiss}

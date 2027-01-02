@@ -36,14 +36,20 @@ describe('match decisions', () => {
 
   it('should count a link or a "Not them" as an answer, and nothing else', () => {
     expect(hasAnswers(getDecision({}, 'Jane Doe'))).toBe(false);
-    expect(hasAnswers(getDecision(rejectPerson({}, 'Jane Doe', person('sam')), 'Jane Doe'))).toBe(true);
+    expect(hasAnswers(getDecision(rejectPerson({}, 'Jane Doe', person('sam')), 'Jane Doe'))).toBe(
+      true,
+    );
     const linked = linkPerson({}, 'Jane Doe', person('jane'));
     expect(hasAnswers(getDecision(linked, 'Jane Doe'))).toBe(true);
     expect(hasAnswers(getDecision(unlinkPerson(linked, 'Jane Doe'), 'Jane Doe'))).toBe(false);
   });
 
   it('should unlink a person who is then marked as different', () => {
-    const decisions = rejectPerson(linkPerson({}, 'Jane Doe', person('jane')), 'Jane Doe', person('jane'));
+    const decisions = rejectPerson(
+      linkPerson({}, 'Jane Doe', person('jane')),
+      'Jane Doe',
+      person('jane'),
+    );
 
     expect(toPersonFields(decisions, 'Jane Doe')).toEqual({ rejectedPersonIds: ['jane'] });
   });

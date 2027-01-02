@@ -29,7 +29,13 @@ interface CropViewToggleProps {
 export function CropViewToggle({ name, value, onChange, edgesHint }: CropViewToggleProps) {
   return (
     <>
-      <RadioGroup name={name} label="Show" options={VIEW_OPTIONS} value={value} onChange={onChange} />
+      <RadioGroup
+        name={name}
+        label="Show"
+        options={VIEW_OPTIONS}
+        value={value}
+        onChange={onChange}
+      />
       {value === 'edges' && <p className={styles.intro}>{edgesHint}</p>}
     </>
   );

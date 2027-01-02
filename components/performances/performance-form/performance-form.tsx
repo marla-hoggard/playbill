@@ -5,9 +5,7 @@ import type { CreatePerformanceData, UpdatePerformanceData } from '@/types/perfo
 
 interface PerformanceFormProps {
   initialValues: Omit<CreatePerformanceData, 'seenBy'> & { seenBy?: string[] };
-  action: (
-    formData: FormData,
-  ) => Promise<FormActionState<UpdatePerformanceData>>;
+  action: (formData: FormData) => Promise<FormActionState<UpdatePerformanceData>>;
   title: string;
   subtitle: string;
   submitLabel: string;

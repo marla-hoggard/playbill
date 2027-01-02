@@ -35,32 +35,19 @@ export function PerformerView({ performer }: PerformerViewProps) {
   );
 }
 
-function PerformanceItem({
-  performance,
-}: {
-  performance: PerformerPerformance;
-}) {
+function PerformanceItem({ performance }: { performance: PerformerPerformance }) {
   return (
     <li className={styles.item}>
-      <Headshot
-        name={performance.nameAsBilled}
-        imageUrl={performance.headshotUrl}
-        alt=""
-      />
+      <Headshot name={performance.nameAsBilled} imageUrl={performance.headshotUrl} alt="" />
       <div className={styles.content}>
         <div className={styles.details}>
           <h3 className={styles.title}>
-            <Link href={`/performances/${performance.id}`}>
-              {performance.name}
-            </Link>
+            <Link href={`/performances/${performance.id}`}>{performance.name}</Link>
           </h3>
           <span className={styles.meta}>
-            {formatDate(performance.datePerformed)} ·{' '}
-            {formatLocation(performance)}
+            {formatDate(performance.datePerformed)} · {formatLocation(performance)}
           </span>
-          <span className={styles.meta}>
-            Billed as {performance.nameAsBilled}
-          </span>
+          <span className={styles.meta}>Billed as {performance.nameAsBilled}</span>
         </div>
         {performance.roles.length > 0 && (
           <ul className={styles.roles}>

@@ -21,10 +21,7 @@ export function fitWithin(
  * Draws an image file onto a canvas, shrunk to fit within `maxEdge`. Returns null if this browser
  * can't read the format (such as HEIC in Chrome).
  */
-export async function drawToCanvas(
-  file: File,
-  maxEdge: number,
-): Promise<HTMLCanvasElement | null> {
+export async function drawToCanvas(file: File, maxEdge: number): Promise<HTMLCanvasElement | null> {
   // Applies the photo's EXIF rotation, which isn't carried over to the canvas
   const bitmap = await createImageBitmap(file, {
     imageOrientation: 'from-image',
@@ -55,14 +52,10 @@ export function getContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D 
   return context;
 }
 
-export function canvasToJpeg(
-  canvas: HTMLCanvasElement,
-  quality: number,
-): Promise<Blob> {
+export function canvasToJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
-      (blob) =>
-        blob ? resolve(blob) : reject(new Error('Could not save image')),
+      (blob) => (blob ? resolve(blob) : reject(new Error('Could not save image'))),
       'image/jpeg',
       quality,
     );
@@ -75,10 +68,7 @@ export function canvasToJpeg(
  *
  * Small images are re-saved too, because that drops the photo's metadata, including where it was taken.
  */
-export async function resizeImage(
-  file: File,
-  maxEdge = MAX_EDGE_PX,
-): Promise<Blob | null> {
+export async function resizeImage(file: File, maxEdge = MAX_EDGE_PX): Promise<Blob | null> {
   const canvas = await drawToCanvas(file, maxEdge);
   return canvas && canvasToJpeg(canvas, JPEG_QUALITY);
 }

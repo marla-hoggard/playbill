@@ -20,16 +20,10 @@ export function PerformanceRow({ performance }: PerformanceRowProps) {
   return (
     <div className={styles.rowWrapper}>
       <Link href={`/performances/${performance.id}`} className={styles.row}>
-        <ShowCover
-          imageUrl={performance.imageUrl}
-          alt=""
-          className={styles.cover}
-        />
+        <ShowCover imageUrl={performance.imageUrl} alt="" className={styles.cover} />
         <span className={styles.name}>{performance.name}</span>
         <span>{formatLocation(performance)}</span>
-        <span className={styles.date}>
-          {formatDate(performance.datePerformed)}
-        </span>
+        <span className={styles.date}>{formatDate(performance.datePerformed)}</span>
       </Link>
       <IfSignedIn>
         <button

@@ -1,0 +1,7 @@
+# Everything in .gitignore is skipped too
+
+# Generated
+pnpm-lock.yaml
+/server/db/migrations/
+# Partly written by `next dev`, which would put its own formatting back
+/AGENTS.md

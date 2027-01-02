@@ -10,11 +10,7 @@ import {
   useState,
 } from 'react';
 import { clsx } from 'clsx';
-import {
-  Trash2 as TrashIcon,
-  ZoomIn as ZoomInIcon,
-  ZoomOut as ZoomOutIcon,
-} from 'lucide-react';
+import { Trash2 as TrashIcon, ZoomIn as ZoomInIcon, ZoomOut as ZoomOutIcon } from 'lucide-react';
 import Button from '@/components/ui/Button/button';
 import { getOutline } from '@/lib/crop-image';
 import type { PerformanceCastMember } from '@/types/performance';
@@ -74,11 +70,7 @@ export default function PageOverview({
     if (!view || !isZoomed) return;
     const xs = shape.corners.map(({ x }) => x * view.scrollWidth);
     const ys = shape.corners.map(({ y }) => y * view.scrollHeight);
-    const [left, right, top] = [
-      Math.min(...xs),
-      Math.max(...xs),
-      Math.min(...ys),
-    ];
+    const [left, right, top] = [Math.min(...xs), Math.max(...xs), Math.min(...ys)];
     // With the name printed under it, which is what's being checked
     const bottom = Math.max(...ys) + (Math.max(...ys) - top) * CAPTION_SHARE;
     const isInView =
@@ -102,11 +94,7 @@ export default function PageOverview({
         className={styles.zoom}
         onClick={() => setIsZoomed(!isZoomed)}
       >
-        {isZoomed ? (
-          <ZoomOutIcon size={16} aria-hidden />
-        ) : (
-          <ZoomInIcon size={16} aria-hidden />
-        )}{' '}
+        {isZoomed ? <ZoomOutIcon size={16} aria-hidden /> : <ZoomInIcon size={16} aria-hidden />}{' '}
         {isZoomed ? 'Show the whole page' : 'Zoom in'}
       </Button>
       <div
@@ -142,10 +130,7 @@ export default function PageOverview({
             {headshots.map(({ key, shape }, i) => (
               <span
                 key={key}
-                className={clsx(
-                  styles.number,
-                  highlighted === key && styles.highlighted,
-                )}
+                className={clsx(styles.number, highlighted === key && styles.highlighted)}
                 style={{
                   left: `${shape.corners[0].x * 100}%`,
                   top: `${shape.corners[0].y * 100}%`,
@@ -166,10 +151,7 @@ export default function PageOverview({
               onPointerEnter={() => {
                 setHighlighted(headshot.key);
                 clearTimeout(hoverTimer.current);
-                hoverTimer.current = setTimeout(
-                  () => showHeadshot(headshot),
-                  HOVER_DELAY_MS,
-                );
+                hoverTimer.current = setTimeout(() => showHeadshot(headshot), HOVER_DELAY_MS);
               }}
               onPointerLeave={() => {
                 setHighlighted(null);
@@ -209,13 +191,7 @@ export default function PageOverview({
   );
 }
 
-function PagePhoto({
-  page,
-  onRatio,
-}: {
-  page: File;
-  onRatio: (ratio: number) => void;
-}) {
+function PagePhoto({ page, onRatio }: { page: File; onRatio: (ratio: number) => void }) {
   // Sets `src` here rather than in JSX so each object URL is revoked along with its <img>
   const showPage = useCallback(
     (img: HTMLImageElement | null) => {
@@ -234,8 +210,7 @@ function PagePhoto({
       className={styles.pagePhoto}
       alt="The playbill page, with each headshot outlined"
       onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => {
-        if (naturalWidth && naturalHeight)
-          onRatio(naturalWidth / naturalHeight);
+        if (naturalWidth && naturalHeight) onRatio(naturalWidth / naturalHeight);
       }}
     />
   );

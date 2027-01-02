@@ -43,13 +43,9 @@ export const ZPerformer = ZDbPerson.omit({ createdAt: true }).extend({
 export type Performer = z.infer<typeof ZPerformer>;
 
 /** A person as shown in a list of performers, with just enough to identify each performance */
-export const ZPerformerSummary = ZPerformer.omit({ performances: true }).extend(
-  {
-    performances: z.array(
-      ZPerformerPerformance.pick({ id: true, name: true, datePerformed: true }),
-    ),
-  },
-);
+export const ZPerformerSummary = ZPerformer.omit({ performances: true }).extend({
+  performances: z.array(ZPerformerPerformance.pick({ id: true, name: true, datePerformed: true })),
+});
 export type PerformerSummary = z.infer<typeof ZPerformerSummary>;
 
 /** Names to look for among the people in other performances */
@@ -74,9 +70,7 @@ export const ZFindPossibleMatchesPayload = z.object({
    */
   includeRejected: z.boolean().optional(),
 });
-export type FindPossibleMatchesPayload = z.infer<
-  typeof ZFindPossibleMatchesPayload
->;
+export type FindPossibleMatchesPayload = z.infer<typeof ZFindPossibleMatchesPayload>;
 
 /**
  * How closely a suggested person's name matches: the same name ignoring case and spaces, the same

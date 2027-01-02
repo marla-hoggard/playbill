@@ -55,10 +55,7 @@ export async function respondToPagePhoto(
     photos.length !== entries.length ||
     typeof performanceId !== 'string'
   ) {
-    return Response.json(
-      { message: 'Choose a JPEG, PNG, WebP or HEIC photo' },
-      { status: 400 },
-    );
+    return Response.json({ message: 'Choose a JPEG, PNG, WebP or HEIC photo' }, { status: 400 });
   }
   if (photos.length > maxPhotos) {
     return Response.json(
@@ -69,7 +66,10 @@ export async function respondToPagePhoto(
   const totalBytes = photos.reduce((total, { file }) => total + file.size, 0);
   if (totalBytes > MAX_IMAGE_BYTES) {
     return Response.json(
-      { message: photos.length === 1 ? 'This photo is too large' : 'These photos are too large together' },
+      {
+        message:
+          photos.length === 1 ? 'This photo is too large' : 'These photos are too large together',
+      },
       { status: 413 },
     );
   }

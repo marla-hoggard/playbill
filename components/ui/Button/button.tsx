@@ -32,7 +32,7 @@ export default function Button({
         styles[size],
         disabled && styles.buttonDisabled,
         loading && styles.buttonLoading,
-        className
+        className,
       )}
       disabled={disabled || loading}
       {...props}

@@ -1,10 +1,6 @@
 import * as schema from '@/server/db/schema';
 import { eq, sql } from 'drizzle-orm';
-import {
-  type UpdateUserData,
-  type User,
-  ZUpdateUserData,
-} from '@/types/user';
+import { type UpdateUserData, type User, ZUpdateUserData } from '@/types/user';
 import { getDb, type Db } from '@/server/db/client';
 import { users } from '@/server/db/schema';
 import { AnyPgColumn } from 'drizzle-orm/pg-core';
@@ -80,9 +76,7 @@ function createUserService(db: Db) {
      * @returns True if the user was deleted, false otherwise
      * */
     async deleteUser(id: string): Promise<boolean> {
-      const result = await db
-        .delete(schema.users)
-        .where(eq(schema.users.id, id));
+      const result = await db.delete(schema.users).where(eq(schema.users.id, id));
       return !!result.rowCount;
     },
   };

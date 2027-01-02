@@ -15,9 +15,7 @@ export function CreditBadges({ credit }: CreditBadgesProps) {
       {credit.isUnderstudy && credit.performed === true && (
         <Badge variant="success">Performed</Badge>
       )}
-      {credit.performed === false && (
-        <Badge variant="warning">Did not perform</Badge>
-      )}
+      {credit.performed === false && <Badge variant="warning">Did not perform</Badge>}
       {credit.performed === null && <Badge>Unsure if performed</Badge>}
     </div>
   );

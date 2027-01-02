@@ -44,10 +44,7 @@ export default function Menu({
     getItems(listRef.current)[0]?.focus();
 
     const handlePointerDown = (event: PointerEvent) => {
-      if (
-        event.target instanceof Node &&
-        !containerRef.current?.contains(event.target)
-      ) {
+      if (event.target instanceof Node && !containerRef.current?.contains(event.target)) {
         setIsOpen(false);
       }
     };
@@ -107,10 +104,7 @@ export default function Menu({
       >
         {trigger}
       </Button>
-      <div
-        className={clsx(styles.popover, styles[align])}
-        hidden={!isOpen}
-      >
+      <div className={clsx(styles.popover, styles[align])} hidden={!isOpen}>
         {header && <div className={styles.header}>{header}</div>}
         <div
           ref={listRef}
@@ -120,10 +114,7 @@ export default function Menu({
           className={styles.items}
           // Choosing any item closes the menu
           onClick={(event) => {
-            if (
-              event.target instanceof Element &&
-              event.target.closest('[role="menuitem"]')
-            ) {
+            if (event.target instanceof Element && event.target.closest('[role="menuitem"]')) {
               close({ restoreFocus: true });
             }
           }}
@@ -136,16 +127,10 @@ export default function Menu({
 }
 
 function getItems(list: HTMLElement | null): HTMLElement[] {
-  return Array.from(
-    list?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ??
-      [],
-  );
+  return Array.from(list?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? []);
 }
 
-type MenuItemProps = Omit<
-  React.ComponentProps<typeof Button>,
-  'variant' | 'size' | 'role'
->;
+type MenuItemProps = Omit<React.ComponentProps<typeof Button>, 'variant' | 'size' | 'role'>;
 
 /** An action in a Menu */
 export function MenuItem({ className, ...props }: MenuItemProps) {

@@ -13,11 +13,7 @@ export async function generateMetadata({
   return { title: performance.name };
 }
 
-export default function PerformancePage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default function PerformancePage({ params }: { params: Promise<{ id: string }> }) {
   return (
     <Suspense fallback={<p>Loading...</p>}>
       <PerformanceDetail params={params} />
@@ -25,11 +21,7 @@ export default function PerformancePage({
   );
 }
 
-async function PerformanceDetail({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+async function PerformanceDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const performance = await getPerformanceOr404(id);
 

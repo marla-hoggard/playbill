@@ -1,8 +1,5 @@
 import type { WriteCastMember, WriteCastRole } from '@/types/cast';
-import type {
-  PerformanceCastCredit,
-  PerformanceCastMember,
-} from '@/types/performance';
+import type { PerformanceCastCredit, PerformanceCastMember } from '@/types/performance';
 
 /** The editable state of one cast member in the cast form */
 export interface MemberRow {

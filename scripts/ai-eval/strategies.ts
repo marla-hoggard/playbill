@@ -19,7 +19,13 @@ import { HEADSHOT_PHOTOS_DIR } from '../label-headshots/labels';
  * - corners-border: the same, with the prompt describing the thin border printed around most pictures
  * - zoom: `corners` first, then asks again within a close-up of each headshot
  */
-export const STRATEGIES = ['corners', 'corners-high', 'corners-ultra', 'corners-border', 'zoom'] as const;
+export const STRATEGIES = [
+  'corners',
+  'corners-high',
+  'corners-ultra',
+  'corners-border',
+  'zoom',
+] as const;
 export type Strategy = (typeof STRATEGIES)[number];
 
 /** Saved answers, so running the same request again doesn't use up the free tier's daily limit */
@@ -58,7 +64,10 @@ async function snapToEdges(
   found: FoundHeadshot[],
   searchFraction?: number,
 ): Promise<FoundHeadshot[]> {
-  const { data, info } = await sharp(photoPath).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data, info } = await sharp(photoPath)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
   const image = toGrayImage(data, info.width, info.height);
   return found.map(({ name, corners }) => ({
     name,
@@ -75,7 +84,9 @@ const ZOOM_MAX_EDGE = 768;
 /** Close-ups per request: fewer requests, but each answer covers more pictures */
 const ZOOM_BATCH = 12;
 
-const ZOOM_PROMPT = (count: number) => `Each of the ${count} images above is a close-up from a photo of a playbill page, taken at an angle. Each close-up is centered on one printed headshot picture; parts of neighboring pictures or captions may show at its edges.
+const ZOOM_PROMPT = (
+  count: number,
+) => `Each of the ${count} images above is a close-up from a photo of a playbill page, taken at an angle. Each close-up is centered on one printed headshot picture; parts of neighboring pictures or captions may show at its edges.
 For each image, in the same order, return the four corners of the central picture: top-left, top-right, bottom-right, bottom-left, each as [y, x] on a 0-1000 scale of that image. Place each corner exactly on the picture's actual corner, where the printed photo meets the page, following any tilt. Leave out the caption.`;
 
 const ZZoomReply = (count: number) =>

@@ -34,9 +34,6 @@ export async function POST(request: Request) {
     return Response.json(imageService.signUpload(result.data, replacingUrl));
   } catch (error) {
     console.error('Could not sign image upload:', error);
-    return Response.json(
-      { message: 'Image uploads are not available' },
-      { status: 500 },
-    );
+    return Response.json({ message: 'Image uploads are not available' }, { status: 500 });
   }
 }

@@ -5,12 +5,7 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { APIError } from 'better-auth/api';
-import {
-  ZSigninData,
-  ZSignupData,
-  type SigninData,
-  type SignupData,
-} from '@/types/auth';
+import { ZSigninData, ZSignupData, type SigninData, type SignupData } from '@/types/auth';
 import { type FormActionState } from '@/actions/types';
 import auth, { EMAIL_NOT_ALLOWED } from '@/server/auth/auth';
 import { formatFullName } from '@/lib/format';
@@ -25,10 +20,7 @@ function refreshForAuthChange() {
 }
 
 /** Better Auth error codes that belong to a specific signup field */
-const SIGNUP_FIELD_ERRORS: Record<
-  string,
-  { field: keyof SignupData; message: string }
-> = {
+const SIGNUP_FIELD_ERRORS: Record<string, { field: keyof SignupData; message: string }> = {
   USERNAME_IS_ALREADY_TAKEN: {
     field: 'username',
     message: 'This username is already taken.',
@@ -96,8 +88,7 @@ export async function signup(
         success: false,
       };
     }
-    const message =
-      error instanceof Error ? error.message : 'Could not create account';
+    const message = error instanceof Error ? error.message : 'Could not create account';
     return {
       message,
       fieldErrors: {},

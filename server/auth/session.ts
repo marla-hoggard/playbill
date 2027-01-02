@@ -15,8 +15,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return null;
 
-  const { id, username, displayUsername, firstName, lastName, name } =
-    session.user;
+  const { id, username, displayUsername, firstName, lastName, name } = session.user;
   // The users table requires both, but Better Auth types them optional because its username plugin
   // allows users without one (ex: social sign in)
   if (!username || !displayUsername) {

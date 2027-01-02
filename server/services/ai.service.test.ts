@@ -68,9 +68,7 @@ function createTestLogger() {
 describe('AI Service', () => {
   describe('parseHeadshotsResponse', () => {
     it('turns [y, x] corners on a 0-1000 grid into fractions of the image', () => {
-      const headshots = parseHeadshotsResponse(
-        reply([{ name: 'Jackie Burns', corners: TILTED }]),
-      );
+      const headshots = parseHeadshotsResponse(reply([{ name: 'Jackie Burns', corners: TILTED }]));
 
       expect(headshots).toEqual([
         {
@@ -349,12 +347,15 @@ describe('AI Service', () => {
         ['minuteLimit', [dailyLimited, limited]],
         ['dayLimit', [dailyLimited, dailyLimited]],
         ['dayLimit', [dailyLimited, rejected]],
-      ])('stops when no model is worth trying again, explaining the soonest: %s', async (reason, errors) => {
-        respondWith(...errors);
+      ])(
+        'stops when no model is worth trying again, explaining the soonest: %s',
+        async (reason, errors) => {
+          respondWith(...errors);
 
-        await expect(service.findHeadshots(image)).rejects.toMatchObject({ reason });
-        expect(models()).toEqual([FIRST, SECOND]);
-      });
+          await expect(service.findHeadshots(image)).rejects.toMatchObject({ reason });
+          expect(models()).toEqual([FIRST, SECOND]);
+        },
+      );
 
       it('tries the other model but not again when they fail in another way', async () => {
         respondWith(rejected, rejected);
@@ -395,9 +396,9 @@ describe('AI Service', () => {
           throw new DOMException('This operation was aborted', 'AbortError');
         });
 
-        await expect(
-          service.findHeadshots(image, { signal: controller.signal }),
-        ).rejects.toBe(controller.signal.reason);
+        await expect(service.findHeadshots(image, { signal: controller.signal })).rejects.toBe(
+          controller.signal.reason,
+        );
         expect(models()).toEqual([FIRST]);
       });
 
@@ -454,7 +455,10 @@ describe('AI Service', () => {
       });
 
       it('keeps the usual message for a reply that finished but can’t be read', async () => {
-        generateContent.mockResolvedValue({ text: 'Sorry', candidates: [{ finishReason: 'STOP' }] });
+        generateContent.mockResolvedValue({
+          text: 'Sorry',
+          candidates: [{ finishReason: 'STOP' }],
+        });
 
         await expect(service.findHeadshots(photo)).rejects.toThrow('something unexpected');
       });
@@ -541,7 +545,12 @@ describe('AI Service', () => {
       it('logs which fields didn’t match when the JSON has the wrong shape, up to a limit', async () => {
         const { logger, lines } = createTestLogger();
         const text = JSON.stringify({
-          bios: Array.from({ length: 7 }, () => ({ name: 'Ian Liberto', firstName: 'Ian', role: null, bio: '' })),
+          bios: Array.from({ length: 7 }, () => ({
+            name: 'Ian Liberto',
+            firstName: 'Ian',
+            role: null,
+            bio: '',
+          })),
         });
         generateContent.mockReset();
         generateContent.mockResolvedValue({ text, candidates: [{ finishReason: 'STOP' }] });
@@ -738,7 +747,12 @@ describe('AI Service', () => {
       ['CLAIRE KWON (Claire) is a proud', 'Claire Kwon', 'Claire', ' is a proud'],
       ['STEVEN HUYNH (Oliver). Broadway', 'Steven Huynh', 'Oliver', '. Broadway'],
       ['KWABENA BAWUAH (u/s Compay), a native', 'Kwabena Bawuah', 'u/s Compay', ', a native'],
-      ['DESTINEE JIMENEZ (she/her) (Ensemble). Miami-born', 'Destinee Jimenez', 'Ensemble', '. Miami-born'],
+      [
+        'DESTINEE JIMENEZ (she/her) (Ensemble). Miami-born',
+        'Destinee Jimenez',
+        'Ensemble',
+        '. Miami-born',
+      ],
       ['LOUIS WILLIAMS JR. (Ensemble) STL native', 'Louis Williams Jr', 'Ensemble', ' STL native'],
       ['TAKIA “TIKI” HOPSON (Ensemble) is an', 'Takia “Tiki” Hopson', 'Ensemble', ' is an'],
       ['CHLOË CHEERS *Younger Allie*. NYC native', 'Chloë Cheers', 'Younger Allie', '. NYC native'],
@@ -771,7 +785,12 @@ describe('AI Service', () => {
           },
           { name: ' ', firstName: '', role: '', bio: 'No name' },
           { name: 'Joe Verga', firstName: 'Joe', role: 'Swing', bio: ' ' },
-          { name: 'Ingrid Michaelson', firstName: 'Ingrid', role: 'Music and Lyrics', bio: 'An accomplished singer' },
+          {
+            name: 'Ingrid Michaelson',
+            firstName: 'Ingrid',
+            role: 'Music and Lyrics',
+            bio: 'An accomplished singer',
+          },
         ]),
       );
 
@@ -797,10 +816,20 @@ describe('AI Service', () => {
 
     it('stores an accent the way keyboards type it, so names that look the same match', () => {
       const { bios } = parseBiosResponse(
-        biosReply([{ name: 'Chloe\u0308 Cheers', firstName: 'Chloe\u0308', role: '', bio: 'is a NYC native' }]),
+        biosReply([
+          {
+            name: 'Chloe\u0308 Cheers',
+            firstName: 'Chloe\u0308',
+            role: '',
+            bio: 'is a NYC native',
+          },
+        ]),
       );
 
-      expect(bios[0]).toMatchObject({ name: 'Chlo\u00eb Cheers', bio: 'Chlo\u00eb is a NYC native' });
+      expect(bios[0]).toMatchObject({
+        name: 'Chlo\u00eb Cheers',
+        bio: 'Chlo\u00eb is a NYC native',
+      });
     });
 
     it.each([
@@ -812,7 +841,10 @@ describe('AI Service', () => {
   });
 
   describe('findBios', () => {
-    const page = (byte: number) => ({ data: new Uint8Array([byte]), mimeType: 'image/jpeg' as const });
+    const page = (byte: number) => ({
+      data: new Uint8Array([byte]),
+      mimeType: 'image/jpeg' as const,
+    });
     const emptyReply = { text: JSON.stringify({ bios: [] }) };
     const getParts = () => generateContent.mock.calls[0][0].contents[0].parts;
 
@@ -825,10 +857,9 @@ describe('AI Service', () => {
       });
 
       const parts = getParts();
-      expect(parts.slice(0, 2).map((part: { inlineData: { data: string } }) => part.inlineData.data)).toEqual([
-        Buffer.from([1]).toString('base64'),
-        Buffer.from([2]).toString('base64'),
-      ]);
+      expect(
+        parts.slice(0, 2).map((part: { inlineData: { data: string } }) => part.inlineData.data),
+      ).toEqual([Buffer.from([1]).toString('base64'), Buffer.from([2]).toString('base64')]);
       expect(parts[2].text).toMatch(/already in the cast: Chloë Cheers; Al Carter, Jr\./);
     });
 
@@ -836,7 +867,9 @@ describe('AI Service', () => {
       generateContent.mockReset();
       generateContent.mockResolvedValue({
         text: JSON.stringify({
-          bios: [{ name: 'Chloë Cheers', firstName: 'Chloë', role: 'Younger Allie', bio: 'NYC native.' }],
+          bios: [
+            { name: 'Chloë Cheers', firstName: 'Chloë', role: 'Younger Allie', bio: 'NYC native.' },
+          ],
         }),
       });
       const { logger, lines } = createTestLogger();
@@ -858,7 +891,8 @@ describe('AI Service', () => {
       const dailyLimited = new ApiError({ message: 'GenerateRequestsPerDay', status: 429 });
       const limited = new ApiError({ message: 'GenerateRequestsPerMinute', status: 429 });
       const models = () => generateContent.mock.calls.map(([params]) => params.model);
-      const timeouts = () => generateContent.mock.calls.map(([params]) => params.config.httpOptions?.timeout);
+      const timeouts = () =>
+        generateContent.mock.calls.map(([params]) => params.config.httpOptions?.timeout);
       const service = createAiService({ apiKey: 'test', retryDelaysMs: [1, 1] });
 
       const respondWith = (...responses: (Error | { text: string })[]) => {
@@ -894,7 +928,10 @@ describe('AI Service', () => {
       it.each([
         ['its daily limit', dailyLimited],
         ['its per-minute limit', limited],
-        ['a failure trying again won’t fix', new ApiError({ message: 'API key not valid', status: 400 })],
+        [
+          'a failure trying again won’t fix',
+          new ApiError({ message: 'API key not valid', status: 400 }),
+        ],
       ])('switches to the backup right away at %s', async (_, error) => {
         respondWith(error, emptyReply);
 
@@ -930,7 +967,12 @@ describe('AI Service', () => {
 
         await service.findBios([page(1)]);
 
-        expect(models()).toEqual([BIOS_MODEL, BIOS_MODEL, BIOS_FALLBACK_MODEL, BIOS_FALLBACK_MODEL]);
+        expect(models()).toEqual([
+          BIOS_MODEL,
+          BIOS_MODEL,
+          BIOS_FALLBACK_MODEL,
+          BIOS_FALLBACK_MODEL,
+        ]);
       });
 
       it('cuts each try of the main model short, to leave time for the backup', async () => {
@@ -941,7 +983,9 @@ describe('AI Service', () => {
           throw new DOMException('This operation was aborted', 'AbortError');
         });
 
-        await expect(service.findBios([page(1)])).rejects.toThrow(new AiUnavailableError('overloaded'));
+        await expect(service.findBios([page(1)])).rejects.toThrow(
+          new AiUnavailableError('overloaded'),
+        );
 
         // 100s in all: 45s, then 25s leaving 30s, then too little for the main model, so the backup
         expect(models()).toEqual([BIOS_MODEL, BIOS_MODEL, BIOS_FALLBACK_MODEL]);
@@ -964,7 +1008,11 @@ describe('AI Service', () => {
     it('reports tokens as billed, counting thinking as output', async () => {
       generateContent.mockResolvedValue({
         text: '{}',
-        usageMetadata: { promptTokenCount: 1465, candidatesTokenCount: 900, thoughtsTokenCount: 2100 },
+        usageMetadata: {
+          promptTokenCount: 1465,
+          candidatesTokenCount: 900,
+          thoughtsTokenCount: 2100,
+        },
       });
 
       const response = await createGeminiClient('test').generateContent(params);
@@ -977,7 +1025,11 @@ describe('AI Service', () => {
 
     it.each([
       ['it stopped', { candidates: [{ finishReason: 'RECITATION' }] }, 'RECITATION'],
-      ['it blocked the request', { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } }, 'PROHIBITED_CONTENT'],
+      [
+        'it blocked the request',
+        { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } },
+        'PROHIBITED_CONTENT',
+      ],
     ])('reports why %s', async (_, response, stopReason) => {
       generateContent.mockResolvedValue(response);
 

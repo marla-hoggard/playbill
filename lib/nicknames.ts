@@ -163,8 +163,6 @@ export function areNicknames(a: string, b: string): boolean {
 
 /** Every other name listed with this one, for searching by each of them */
 export function getNicknames(name: string): string[] {
-  const names = (entriesByName.get(name) ?? []).flatMap(
-    (entry) => NICKNAMES[entry],
-  );
+  const names = (entriesByName.get(name) ?? []).flatMap((entry) => NICKNAMES[entry]);
   return [...new Set(names)].filter((other) => other !== name);
 }

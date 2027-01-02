@@ -103,8 +103,7 @@ describe('isShapeValid', () => {
 
   it('rejects crossed, dented and collapsed corners', () => {
     const [a, b, c, d] = FULL.corners;
-    const withCorners = (corners: CropShape['corners']) =>
-      isShapeValid({ ...FULL, corners });
+    const withCorners = (corners: CropShape['corners']) => isShapeValid({ ...FULL, corners });
 
     expect(withCorners([b, a, c, d])).toBe(false);
     expect(withCorners([{ x: 0.8, y: 0.8 }, b, c, d])).toBe(false);
@@ -149,12 +148,7 @@ describe('adjustShape', () => {
   });
 
   it('moves the whole shape, keeping its size at the edge of the photo', () => {
-    const moved = adjustShape(
-      TILTED,
-      { type: 'whole' },
-      { x: 5, y: -0.05 },
-      SQUARE_PHOTO,
-    );
+    const moved = adjustShape(TILTED, { type: 'whole' }, { x: 5, y: -0.05 }, SQUARE_PHOTO);
 
     TILTED.corners.forEach(({ x, y }, i) => {
       expectPoint(moved.corners[i], { x: x + 0.1, y: y - 0.05 });
@@ -238,9 +232,7 @@ describe('straighten', () => {
     straighten(source, target, shape);
 
     for (let i = 0; i < 20 * 20; i++) {
-      expect([...target.data.slice(i * 4, i * 4 + 4)]).toEqual([
-        255, 0, 0, 255,
-      ]);
+      expect([...target.data.slice(i * 4, i * 4 + 4)]).toEqual([255, 0, 0, 255]);
     }
   });
 });

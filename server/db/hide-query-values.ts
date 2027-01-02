@@ -34,7 +34,11 @@ export function hideQueryValues<T>(value: T): T | string {
   if (typeof value === 'string') return replaceParams(value, HIDDEN);
 
   const seen = new Set<Error>();
-  for (let error: unknown = value; error instanceof Error && !seen.has(error); error = error.cause) {
+  for (
+    let error: unknown = value;
+    error instanceof Error && !seen.has(error);
+    error = error.cause
+  ) {
     seen.add(error);
     if (error instanceof DrizzleQueryError && !done.has(error)) {
       done.add(error);

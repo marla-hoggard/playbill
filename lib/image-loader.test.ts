@@ -5,9 +5,7 @@ const base = 'https://res.cloudinary.com/demo/image/upload';
 
 describe('imageLoader', () => {
   it('asks Cloudinary for a resized image', () => {
-    expect(
-      imageLoader({ src: `${base}/v1/playbill/covers/abc.jpg`, width: 640 }),
-    ).toBe(
+    expect(imageLoader({ src: `${base}/v1/playbill/covers/abc.jpg`, width: 640 })).toBe(
       `${base}/c_limit,w_640,f_auto,q_auto/v1/playbill/covers/abc.jpg`,
     );
   });

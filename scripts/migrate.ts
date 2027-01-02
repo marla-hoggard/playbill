@@ -18,9 +18,7 @@ function readJournal(): Entry[] {
   return journal.entries.map((e) => ({
     ...e,
     hash: createHash('sha256')
-      .update(
-        readFileSync(path.join(MIGRATIONS_FOLDER, `${e.tag}.sql`), 'utf8'),
-      )
+      .update(readFileSync(path.join(MIGRATIONS_FOLDER, `${e.tag}.sql`), 'utf8'))
       .digest('hex'),
   }));
 }
@@ -59,9 +57,7 @@ function reportFailure(err: unknown) {
         `\nMigration FAILED: one of ${matches.map((m) => m.tag).join(', ')} (same statement appears in each)`,
       );
     } else {
-      console.error(
-        '\nMigration FAILED (could not match the statement to a migration file)',
-      );
+      console.error('\nMigration FAILED (could not match the statement to a migration file)');
     }
   } else {
     console.error('\nMigration FAILED');
@@ -80,10 +76,7 @@ function reportFailure(err: unknown) {
     'constraint',
   ]) {
     if (pg[key] !== undefined && pg[key] !== null)
-      console.error(
-        `  ${key[0].toUpperCase() + key.slice(1)}:`.padEnd(12) +
-          ` ${String(pg[key])}`,
-      );
+      console.error(`  ${key[0].toUpperCase() + key.slice(1)}:`.padEnd(12) + ` ${String(pg[key])}`);
   }
   if (query) console.error(`  Statement: ${query}`);
 
@@ -168,9 +161,7 @@ async function main() {
     if (ran.length === 0) {
       console.log('Already up to date, nothing to apply.');
     } else {
-      console.log(
-        `Applied ${ran.length} migration${ran.length === 1 ? '' : 's'}:`,
-      );
+      console.log(`Applied ${ran.length} migration${ran.length === 1 ? '' : 's'}:`);
       for (const e of ran) console.log(`  + ${e.tag}`);
     }
     if (backfilled > 0) {

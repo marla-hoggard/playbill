@@ -159,12 +159,9 @@ describe('Performance Service', () => {
     });
 
     it('should update name field', async () => {
-      const updated = await PerformanceService.updatePerformance(
-        performance.id,
-        {
-          name: 'Updated Name',
-        },
-      );
+      const updated = await PerformanceService.updatePerformance(performance.id, {
+        name: 'Updated Name',
+      });
 
       assert(updated);
       expect(updated.name).toBe('Updated Name');
@@ -179,12 +176,9 @@ describe('Performance Service', () => {
     });
 
     it('should update venue field', async () => {
-      const updated = await PerformanceService.updatePerformance(
-        performance.id,
-        {
-          venue: 'Updated Venue',
-        },
-      );
+      const updated = await PerformanceService.updatePerformance(performance.id, {
+        venue: 'Updated Venue',
+      });
 
       assert(updated);
       expect(updated.name).toBe('Original Name');
@@ -192,109 +186,86 @@ describe('Performance Service', () => {
     });
 
     it('should update city field', async () => {
-      const updated = await PerformanceService.updatePerformance(
-        performance.id,
-        {
-          city: 'Updated City',
-        },
-      );
+      const updated = await PerformanceService.updatePerformance(performance.id, {
+        city: 'Updated City',
+      });
 
       assert(updated);
       expect(updated.city).toBe('Updated City');
     });
 
     it('should update state field', async () => {
-      const updated = await PerformanceService.updatePerformance(
-        performance.id,
-        {
-          state: 'CA',
-        },
-      );
+      const updated = await PerformanceService.updatePerformance(performance.id, {
+        state: 'CA',
+      });
 
       assert(updated);
       expect(updated.state).toBe('CA');
     });
 
     it('should update country field', async () => {
-      const updated = await PerformanceService.updatePerformance(
-        performance.id,
-        {
-          country: 'Canada',
-        },
-      );
+      const updated = await PerformanceService.updatePerformance(performance.id, {
+        country: 'Canada',
+      });
 
       assert(updated);
       expect(updated.country).toBe('Canada');
     });
 
     it('should update datePerformed field', async () => {
-      const updated = await PerformanceService.updatePerformance(
-        performance.id,
-        {
-          datePerformed: '2024-12-25',
-        },
-      );
+      const updated = await PerformanceService.updatePerformance(performance.id, {
+        datePerformed: '2024-12-25',
+      });
 
       assert(updated);
       expect(updated.datePerformed).toBe('2024-12-25');
     });
 
     it('should update timePerformed field', async () => {
-      const updated = await PerformanceService.updatePerformance(
-        performance.id,
-        {
-          timePerformed: '20:00',
-        },
-      );
+      const updated = await PerformanceService.updatePerformance(performance.id, {
+        timePerformed: '20:00',
+      });
 
       assert(updated);
       expect(updated.timePerformed).toBe('20:00:00');
     });
 
     it('should remove the image when imageUrl is null', async () => {
-      const updated = await PerformanceService.updatePerformance(
-        performance.id,
-        { imageUrl: null },
-      );
+      const updated = await PerformanceService.updatePerformance(performance.id, {
+        imageUrl: null,
+      });
 
       expect(updated.imageUrl).toBeNull();
     });
 
     it('should keep the image when imageUrl is omitted', async () => {
-      const updated = await PerformanceService.updatePerformance(
-        performance.id,
-        { name: 'New Name' },
-      );
+      const updated = await PerformanceService.updatePerformance(performance.id, {
+        name: 'New Name',
+      });
 
       expect(updated.imageUrl).toBe('http://example.com/image.jpg');
     });
 
     it('should update imageUrl field', async () => {
-      const updated = await PerformanceService.updatePerformance(
-        performance.id,
-        {
-          imageUrl: 'http://example.com/new-image.jpg',
-        },
-      );
+      const updated = await PerformanceService.updatePerformance(performance.id, {
+        imageUrl: 'http://example.com/new-image.jpg',
+      });
 
       assert(updated);
       expect(updated.imageUrl).toBe('http://example.com/new-image.jpg');
     });
 
     it('should update multiple fields at once', async () => {
-      const updated = await PerformanceService.updatePerformance(
-        performance.id,
-        {
-          name: 'Multi Update',
-          venue: 'Multi Venue',
-          city: 'Multi City',
-          state: 'TX',
-          country: 'Mexico',
-          datePerformed: '2025-01-01',
-          timePerformed: '21:00',
-          imageUrl: 'http://example.com/multi.jpg',
-        },
-      );
+      const updated = await PerformanceService.updatePerformance(performance.id, {
+        name: 'Multi Update',
+        venue: 'Multi Venue',
+        city: 'Multi City',
+        state: 'TX',
+        country: 'Mexico',
+        datePerformed: '2025-01-01',
+        timePerformed: '21:00',
+        imageUrl: 'http://example.com/multi.jpg',
+      });
 
       assert(updated);
       expect(updated.name).toBe('Multi Update');
@@ -348,10 +319,9 @@ describe('Performance Service', () => {
       });
 
       it('should clear all seenBy when empty array is provided', async () => {
-        const updated = await PerformanceService.updatePerformance(
-          perfWithReviews.id,
-          { seenBy: [] },
-        );
+        const updated = await PerformanceService.updatePerformance(perfWithReviews.id, {
+          seenBy: [],
+        });
 
         assert(updated);
         expect(updated.seenBy).toEqual([]);
@@ -373,9 +343,7 @@ describe('Performance Service', () => {
 
         assert(updated);
         expect(updated.seenBy).toHaveLength(2);
-        expect(updated.seenBy.map((s) => s.userId).sort()).toEqual(
-          [user1.id, user2.id].sort(),
-        );
+        expect(updated.seenBy.map((s) => s.userId).sort()).toEqual([user1.id, user2.id].sort());
 
         // Verify review and rating persist for existing users
         const seen1 = updated.seenBy.find((s) => s.userId === user1.id);
@@ -394,9 +362,7 @@ describe('Performance Service', () => {
 
         assert(updated);
         expect(updated.seenBy).toHaveLength(2);
-        expect(updated.seenBy.map((s) => s.userId).sort()).toEqual(
-          [user1.id, user3.id].sort(),
-        );
+        expect(updated.seenBy.map((s) => s.userId).sort()).toEqual([user1.id, user3.id].sort());
 
         // Verify user1's review/rating persists
         const seen1 = updated.seenBy.find((s) => s.userId === user1.id);
@@ -438,19 +404,13 @@ describe('Performance Service', () => {
           .update(schema.seen)
           .set({ review: 'Amazing!', rating: '1' })
           .where(
-            and(
-              eq(schema.seen.performanceId, perfSingle.id),
-              eq(schema.seen.userId, user1.id),
-            ),
+            and(eq(schema.seen.performanceId, perfSingle.id), eq(schema.seen.userId, user1.id)),
           );
 
         // Update to only user2
-        const updated = await PerformanceService.updatePerformance(
-          perfSingle.id,
-          {
-            seenBy: [user2.id],
-          },
-        );
+        const updated = await PerformanceService.updatePerformance(perfSingle.id, {
+          seenBy: [user2.id],
+        });
 
         assert(updated);
         expect(updated.seenBy).toHaveLength(1);
@@ -464,10 +424,7 @@ describe('Performance Service', () => {
           .select()
           .from(schema.seen)
           .where(
-            and(
-              eq(schema.seen.performanceId, perfSingle.id),
-              eq(schema.seen.userId, user1.id),
-            ),
+            and(eq(schema.seen.performanceId, perfSingle.id), eq(schema.seen.userId, user1.id)),
           );
         expect(user1Seen).toHaveLength(0);
       });
@@ -600,20 +557,14 @@ describe('Performance Service', () => {
     });
 
     it('should throw NotFoundError for non-existent id', async () => {
-      await expect(
-        PerformanceService.getPerformanceById('nonexistent'),
-      ).rejects.toBeInstanceOf(NotFoundError);
+      await expect(PerformanceService.getPerformanceById('nonexistent')).rejects.toBeInstanceOf(
+        NotFoundError,
+      );
     });
   });
 
   describe('getPerformances', () => {
-    const performanceNames = [
-      'Later',
-      'NoTime',
-      'HasTime',
-      'LaterTime',
-      'Earlier',
-    ];
+    const performanceNames = ['Later', 'NoTime', 'HasTime', 'LaterTime', 'Earlier'];
 
     beforeEach(async () => {
       const performanceDates = [
@@ -623,13 +574,7 @@ describe('Performance Service', () => {
         '2024-02-15',
         '2024-01-01',
       ];
-      const performanceTimes = [
-        undefined,
-        undefined,
-        '19:30',
-        '20:00',
-        undefined,
-      ];
+      const performanceTimes = [undefined, undefined, '19:30', '20:00', undefined];
 
       const user = await insertTestUser(testDb, {
         username: 'seenuser',
@@ -696,9 +641,9 @@ describe('Performance Service', () => {
 
       await PerformanceService.deletePerformance(created.id);
 
-      await expect(
-        PerformanceService.getPerformanceById(created.id),
-      ).rejects.toBeInstanceOf(NotFoundError);
+      await expect(PerformanceService.getPerformanceById(created.id)).rejects.toBeInstanceOf(
+        NotFoundError,
+      );
     });
 
     it('should delete related seenBy references', async () => {
@@ -765,10 +710,8 @@ describe('Performance Service', () => {
         datePerformed: '2024-01-15',
         seenBy: [],
       };
-      const toDelete =
-        await PerformanceService.createPerformance(performanceData);
-      const toKeep =
-        await PerformanceService.createPerformance(performanceData);
+      const toDelete = await PerformanceService.createPerformance(performanceData);
+      const toKeep = await PerformanceService.createPerformance(performanceData);
 
       const toRole = (nameAsBilled: string) => ({
         nameAsBilled,
@@ -778,10 +721,7 @@ describe('Performance Service', () => {
       });
       const { castMembers } = await CastService.saveCast({
         performanceId: toDelete.id,
-        members: [
-          { nameAsBilled: 'In Both Shows' },
-          { nameAsBilled: 'In Deleted Show' },
-        ],
+        members: [{ nameAsBilled: 'In Both Shows' }, { nameAsBilled: 'In Deleted Show' }],
         roles: [toRole('In Both Shows'), toRole('In Deleted Show')],
       });
       const sharedPersonId = castMembers[0].personId;
@@ -793,19 +733,13 @@ describe('Performance Service', () => {
 
       await PerformanceService.deletePerformance(toDelete.id);
 
-      const credits = await testDb
-        .select({ id: schema.castCredits.id })
-        .from(schema.castCredits);
+      const credits = await testDb.select({ id: schema.castCredits.id }).from(schema.castCredits);
       expect(credits).toEqual([{ id: kept.castList[0].id }]);
 
-      const members = await testDb
-        .select({ id: schema.castMembers.id })
-        .from(schema.castMembers);
+      const members = await testDb.select({ id: schema.castMembers.id }).from(schema.castMembers);
       expect(members).toEqual([{ id: kept.castMembers[0].id }]);
 
-      const people = await testDb
-        .select({ id: schema.people.id })
-        .from(schema.people);
+      const people = await testDb.select({ id: schema.people.id }).from(schema.people);
       expect(people).toEqual([{ id: sharedPersonId }]);
     });
   });

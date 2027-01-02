@@ -64,9 +64,7 @@ describe('Test Infrastructure', () => {
 
 describe('Database Connection', () => {
   it('should be able to query the database', async () => {
-    const result = await testDb.execute<{ test: number }>(
-      sql`SELECT 1 as test`,
-    );
+    const result = await testDb.execute<{ test: number }>(sql`SELECT 1 as test`);
     expect(result.rows[0]?.test).toBe(1);
   });
 

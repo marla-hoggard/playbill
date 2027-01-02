@@ -1,1 +1,1 @@
-export { getDb } from "@/server/db/client";
+export { getDb } from '@/server/db/client';

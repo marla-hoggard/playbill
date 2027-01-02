@@ -19,10 +19,7 @@ import {
   useProgressSteps,
 } from '@/components/ui/ProgressSteps/use-progress-steps';
 import { useToast } from '@/components/ui/Toast/toast';
-import {
-  confirmLeaving,
-  useWarnBeforeLeaving,
-} from '@/components/layout/unsaved-changes';
+import { confirmLeaving, useWarnBeforeLeaving } from '@/components/layout/unsaved-changes';
 import EditTitle from '@/components/performances/edit-title/edit-title';
 import {
   getDecision,
@@ -81,8 +78,7 @@ const NEW_HEADSHOT_SHAPE = createStraightShape([
 
 const FINDING_STEP: ProgressStep = {
   text: 'Finding headshots…',
-  slowText:
-    'Still finding headshots. The AI may be busy, so this can take up to two minutes.',
+  slowText: 'Still finding headshots. The AI may be busy, so this can take up to two minutes.',
 };
 
 interface HeadshotImportProps {
@@ -150,16 +146,11 @@ export default function HeadshotImport({
   useEffect(() => () => request.current?.abort(), []);
   const isBusy = ['reading', 'finding', 'saving'].includes(status.type);
   // Headshots found on a page but not saved yet. Saved headshots are adjusted and saved one at a time.
-  const hasUnsavedChanges =
-    status.type === 'review' || status.type === 'saving';
+  const hasUnsavedChanges = status.type === 'review' || status.type === 'saving';
   useWarnBeforeLeaving(hasUnsavedChanges);
   // Saving shows the crops it's uploading
   const step: Step | null =
-    status.type === 'review'
-      ? status.step
-      : status.type === 'saving'
-        ? 'crops'
-        : null;
+    status.type === 'review' ? status.step : status.type === 'saving' ? 'crops' : null;
 
   const reset = () => {
     setPage(null);
@@ -205,22 +196,13 @@ export default function HeadshotImport({
 
     // The AI's corners are rough, so each is moved onto the picture's printed edge in the photo
     const pixels = await readPixels(original, PAGE_MAX_EDGE);
-    const gray =
-      pixels && toGrayImage(pixels.data, pixels.width, pixels.height);
+    const gray = pixels && toGrayImage(pixels.data, pixels.width, pixels.height);
     const snapped = result.headshots.map(({ corners }) =>
       gray ? snapCorners(gray, corners) : { corners, snappedSides: 0 },
     );
-    const snappedSides = snapped.reduce(
-      (sum, { snappedSides: sides }) => sum + sides,
-      0,
-    );
-    const shapes = snapped.map(({ corners }) =>
-      insetShape(createStraightShape(corners), AI_TRIM),
-    );
-    if (
-      !snapped.length ||
-      snappedSides / (snapped.length * 4) < MIN_SNAPPED_SHARE
-    ) {
+    const snappedSides = snapped.reduce((sum, { snappedSides: sides }) => sum + sides, 0);
+    const shapes = snapped.map(({ corners }) => insetShape(createStraightShape(corners), AI_TRIM));
+    if (!snapped.length || snappedSides / (snapped.length * 4) < MIN_SNAPPED_SHARE) {
       setProblem('edges');
     }
     const rendered = await renderHeadshots(original, shapes);
@@ -237,12 +219,7 @@ export default function HeadshotImport({
   };
 
   /** Asks the AI, showing what went wrong if it fails, and keeping any headshots already found */
-  const find = async (
-    original: File,
-    image: Blob,
-    precise: boolean,
-    signal: AbortSignal,
-  ) => {
+  const find = async (original: File, image: Blob, precise: boolean, signal: AbortSignal) => {
     const hadHeadshots = headshots.length > 0;
     try {
       await findHeadshots(original, image, precise, signal);
@@ -254,14 +231,10 @@ export default function HeadshotImport({
       }
       console.error('Could not find headshots:', findError);
       setImportError(
-        findError instanceof Error
-          ? findError.message
-          : 'Something went wrong. Please try again.',
+        findError instanceof Error ? findError.message : 'Something went wrong. Please try again.',
       );
       setProblem('failed');
-      setStatus(
-        hadHeadshots ? { type: 'review', step: 'page' } : { type: 'idle' },
-      );
+      setStatus(hadHeadshots ? { type: 'review', step: 'page' } : { type: 'idle' });
     }
   };
 
@@ -273,16 +246,13 @@ export default function HeadshotImport({
     progress.start({ text: 'Preparing photo…' });
     const signal = startRequest();
     try {
-      if (!file.type.startsWith('image/'))
-        throw new Error('Please choose an image');
+      if (!file.type.startsWith('image/')) throw new Error('Please choose an image');
       const original = await copyToMemory(file);
       // The AI reads a 2000px copy as well as the original, and it uploads much faster.
       // Headshots are cropped in this browser, so it has to be able to read the photo.
       const image = await resizeImage(original);
       if (!image) {
-        throw new Error(
-          'This browser can’t read this photo. Please choose a JPEG or PNG.',
-        );
+        throw new Error('This browser can’t read this photo. Please choose a JPEG or PNG.');
       }
       setPage(original);
       setAiImage(image);
@@ -291,9 +261,7 @@ export default function HeadshotImport({
     } catch (readError) {
       console.error('Could not read the photo:', readError);
       setImportError(
-        readError instanceof Error
-          ? readError.message
-          : 'Something went wrong. Please try again.',
+        readError instanceof Error ? readError.message : 'Something went wrong. Please try again.',
       );
       setStatus({ type: 'idle' });
     }
@@ -308,9 +276,7 @@ export default function HeadshotImport({
   };
 
   const update = (key: string, changes: Partial<ReviewHeadshot>) =>
-    setHeadshots((current) =>
-      current.map((h) => (h.key === key ? { ...h, ...changes } : h)),
-    );
+    setHeadshots((current) => current.map((h) => (h.key === key ? { ...h, ...changes } : h)));
   const rename = (key: string, name: string) => {
     const oldName = headshots.find((h) => h.key === key)?.name ?? '';
     setDecisions((current) => renameDecision(current, oldName, name));
@@ -321,15 +287,10 @@ export default function HeadshotImport({
    * Only names that aren't in this cast are asked about. Someone already in it has their person,
    * and linking a different one would merge the two, which isn't what reviewing a page is for.
    */
-  const isNewName = (name: string) =>
-    !!name.trim() && !findByName(name, castMembers);
+  const isNewName = (name: string) => !!name.trim() && !findByName(name, castMembers);
   const { getMatches } = usePossibleMatches(
     performanceId,
-    step
-      ? headshots
-          .filter(({ name }) => isNewName(name))
-          .map(({ name }) => ({ name }))
-      : [],
+    step ? headshots.filter(({ name }) => isNewName(name)).map(({ name }) => ({ name })) : [],
   );
   const getMatchProps = (name: string) => {
     const decision = getDecision(decisions, name);
@@ -347,34 +308,24 @@ export default function HeadshotImport({
     return getOpenMatches(matches, decision, linkedElsewhere).length > 0;
   }).length;
 
-  const renderMatch = (
-    { key, name, image }: ReviewHeadshot,
-    fullWidth = false,
-  ) =>
+  const renderMatch = ({ key, name, image }: ReviewHeadshot, fullWidth = false) =>
     isNewName(name) && (
       <PersonMatchSuggestion
         name={name}
         {...getMatchProps(name)}
-        ownHeadshot={
-          image && <LocalImage image={image} className={styles.preview} />
-        }
+        ownHeadshot={image && <LocalImage image={image} className={styles.preview} />}
         disabled={isBusy}
         fullWidth={fullWidth}
-        onLink={(match) =>
-          setDecisions((current) => linkPerson(current, name, match))
-        }
+        onLink={(match) => setDecisions((current) => linkPerson(current, name, match))}
         onUnlink={() => setDecisions((current) => unlinkPerson(current, name))}
-        onReject={(match) =>
-          setDecisions((current) => rejectPerson(current, name, match))
-        }
+        onReject={(match) => setDecisions((current) => rejectPerson(current, name, match))}
         onUnreject={(personId) =>
           setDecisions((current) => unrejectPerson(current, name, personId))
         }
         onRename={(newName) => rename(key, newName)}
       />
     );
-  const remove = (key: string) =>
-    setHeadshots((current) => current.filter((h) => h.key !== key));
+  const remove = (key: string) => setHeadshots((current) => current.filter((h) => h.key !== key));
 
   const nameErrors = getNameErrors(headshots);
 
@@ -407,9 +358,7 @@ export default function HeadshotImport({
   const save = async () => {
     if (!page || !checkNames()) return;
     if (headshots.some(({ image }) => !image)) {
-      setReviewError(
-        'Please adjust the headshots that couldn’t be cropped, or remove them',
-      );
+      setReviewError('Please adjust the headshots that couldn’t be cropped, or remove them');
       return;
     }
     setReviewError(null);
@@ -476,18 +425,14 @@ export default function HeadshotImport({
     } catch (saveError) {
       console.error('Could not save headshots:', saveError);
       setReviewError(
-        saveError instanceof Error
-          ? saveError.message
-          : 'Could not save the headshots',
+        saveError instanceof Error ? saveError.message : 'Could not save the headshots',
       );
       setStatus({ type: 'review', step: 'crops' });
     }
   };
 
   const editingHeadshot =
-    editing && 'key' in editing
-      ? headshots.find((h) => h.key === editing.key)
-      : null;
+    editing && 'key' in editing ? headshots.find((h) => h.key === editing.key) : null;
   const count = countHeadshots(headshots);
   const reviewErrorMessage = reviewError && (
     <p className={styles.error} role="alert">
@@ -525,8 +470,8 @@ export default function HeadshotImport({
       <section className={styles.section}>
         <h2 className={styles.heading}>Import from a photo</h2>
         <p className={styles.intro}>
-          Take or choose a photo of the page of headshots. The AI finds each
-          headshot and the name under it, then you can check them before saving.
+          Take or choose a photo of the page of headshots. The AI finds each headshot and the name
+          under it, then you can check them before saving.
         </p>
 
         <PhotoButtons
@@ -540,8 +485,7 @@ export default function HeadshotImport({
         {hasSaved && (
           <div ref={savedPrompt} className={styles.saved}>
             <p className={styles.intro}>
-              Headshots saved. Choose another photo if there are more, or go on
-              to the cast list.
+              Headshots saved. Choose another photo if there are more, or go on to the cast list.
             </p>
             <ButtonLink href={`/performances/${performanceId}/cast/edit#roles`}>
               Next: cast list <ArrowRightIcon size={16} aria-hidden />
@@ -550,12 +494,7 @@ export default function HeadshotImport({
         )}
 
         {/* A <div> because the steps are a list */}
-        <div
-          ref={reviewTop}
-          className={styles.status}
-          role="status"
-          aria-atomic={false}
-        >
+        <div ref={reviewTop} className={styles.status} role="status" aria-atomic={false}>
           {isBusy && <ProgressSteps steps={progress.steps} />}
           {step === 'page' &&
             `Found ${count} in ${seconds.toFixed(1)}s. Check that each one is outlined, in order, with the right name.`}
@@ -589,20 +528,12 @@ export default function HeadshotImport({
             )}
             <div className={styles.actions}>
               {problem === 'failed' && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => tryAgain(usedPrecise)}
-                >
+                <Button variant="secondary" size="sm" onClick={() => tryAgain(usedPrecise)}>
                   Try again
                 </Button>
               )}
               {!usedPrecise && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => tryAgain(true)}
-                >
+                <Button variant="secondary" size="sm" onClick={() => tryAgain(true)}>
                   Try the precise model
                 </Button>
               )}
@@ -625,11 +556,7 @@ export default function HeadshotImport({
             {reviewErrorMessage}
             <div className={styles.actions}>
               {addButton}
-              <Button
-                size="sm"
-                disabled={isBusy || headshots.length === 0}
-                onClick={goToCrops}
-              >
+              <Button size="sm" disabled={isBusy || headshots.length === 0} onClick={goToCrops}>
                 Next: check crops <ArrowRightIcon size={16} aria-hidden />
               </Button>
             </div>
@@ -659,15 +586,9 @@ export default function HeadshotImport({
                 <ArrowLeftIcon size={16} aria-hidden /> Back to the page
               </Button>
               {addButton}
-              <Button
-                size="sm"
-                disabled={isBusy || headshots.length === 0}
-                onClick={save}
-              >
+              <Button size="sm" disabled={isBusy || headshots.length === 0} onClick={save}>
                 {/* The progress itself rather than a spinner, since a large page takes a while */}
-                {status.type === 'saving'
-                  ? progress.steps.at(-1)?.text
-                  : `Save ${count}`}
+                {status.type === 'saving' ? progress.steps.at(-1)?.text : `Save ${count}`}
               </Button>
             </div>
           </>
@@ -685,9 +606,7 @@ export default function HeadshotImport({
           page={page}
           shape={editingHeadshot?.shape ?? NEW_HEADSHOT_SHAPE}
           title={
-            editingHeadshot
-              ? `Adjust ${editingHeadshot.name || 'headshot'}`
-              : 'Add a headshot'
+            editingHeadshot ? `Adjust ${editingHeadshot.name || 'headshot'}` : 'Add a headshot'
           }
           onCrop={async (shape, rendered) => {
             if (editingHeadshot) {
@@ -746,8 +665,6 @@ async function mapInParallel<T, R>(
       results[i] = await task(items[i]);
     }
   };
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, worker),
-  );
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return results;
 }

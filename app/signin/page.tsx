@@ -65,11 +65,7 @@ function SigninForm() {
           error={state.fieldErrors.password?.[0]}
         />
 
-        <Button
-          type="submit"
-          loading={isPending}
-          disabled={!values.username || !values.password}
-        >
+        <Button type="submit" loading={isPending} disabled={!values.username || !values.password}>
           Sign in
         </Button>
 

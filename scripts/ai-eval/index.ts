@@ -86,17 +86,17 @@ function renderReport(
   });
 
   const sections = runs.map(({ strategy, photo, seconds, found, score, error }) => {
-      const labels = labelsByPhoto.get(photo);
-      const src = escapeHtml(encodeURI(path.relative(reportDir, photo)));
-      const names = score?.wrongNames.length
-        ? `<p>Names: ${score.wrongNames.map(({ expected, found: f }) => `${escapeHtml(f)} (should be ${escapeHtml(expected)})`).join(', ')}</p>`
-        : '';
-      return `<section>
+    const labels = labelsByPhoto.get(photo);
+    const src = escapeHtml(encodeURI(path.relative(reportDir, photo)));
+    const names = score?.wrongNames.length
+      ? `<p>Names: ${score.wrongNames.map(({ expected, found: f }) => `${escapeHtml(f)} (should be ${escapeHtml(expected)})`).join(', ')}</p>`
+      : '';
+    return `<section>
   <h2>${escapeHtml(path.basename(photo))} <small>${strategy} · ${seconds.toFixed(1)}s · ${found?.length ?? 0} found${score ? ` · ${score.worstErrors.filter((e) => e !== null && e <= ACCEPTABLE_ERROR).length}/${score.worstErrors.length} acceptable` : ''}</small></h2>
   ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}${names}
   <div class="photo"><img src="${src}"><svg viewBox="0 0 1000 1000" preserveAspectRatio="none">${polygons(labels?.headshots ?? [], 'label')}${polygons(found ?? [], 'found')}</svg></div>
 </section>`;
-    });
+  });
 
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>AI eval</title><style>
@@ -120,14 +120,22 @@ ${rows.join('\n')}</table>
 ${sections.join('\n')}</body></html>`;
 }
 
-const emptyUsage = (): RunUsage => ({ input: 0, output: 0, thinking: 0, requests: 0, unrecorded: 0 });
+const emptyUsage = (): RunUsage => ({
+  input: 0,
+  output: 0,
+  thinking: 0,
+  requests: 0,
+  unrecorded: 0,
+});
 
 /** Average tokens per photo across runs, such as "1,465 in / 3,200 out (2,100 thinking), 1 request" */
 function formatUsage(runs: Run[]): string {
   const recorded = runs.filter((r) => r.usage.requests > 0 && r.usage.unrecorded === 0);
   if (!recorded.length) return 'tokens not recorded';
   const average = (pick: (u: RunUsage) => number) =>
-    Math.round(recorded.reduce((sum, r) => sum + pick(r.usage), 0) / recorded.length).toLocaleString('en-US');
+    Math.round(
+      recorded.reduce((sum, r) => sum + pick(r.usage), 0) / recorded.length,
+    ).toLocaleString('en-US');
   const requests = average((u) => u.requests);
   const skipped = runs.length - recorded.length;
   return `${average((u) => u.input)} in / ${average((u) => u.output)} out (${average((u) => u.thinking)} thinking), ${requests} ${requests === '1' ? 'request' : 'requests'}${skipped ? `; ${skipped} photo(s) without counts` : ''}`;
@@ -154,7 +162,8 @@ async function main() {
   console.log(models);
   const strategies = values.strategy.split(',').map((s) => {
     const strategy = STRATEGIES.find((name) => name === s.trim());
-    if (!strategy) throw new Error(`Unknown strategy "${s}". Choose from: ${STRATEGIES.join(', ')}`);
+    if (!strategy)
+      throw new Error(`Unknown strategy "${s}". Choose from: ${STRATEGIES.join(', ')}`);
     return strategy;
   });
   const cachedClient = createEvalClient(apiKey, !values.fresh, values['cached-only']);
@@ -193,7 +202,14 @@ async function main() {
       usage = emptyUsage();
       const result: Run = { strategy, photo, seconds: 0, usage };
       try {
-        result.found = await runStrategy(strategy, { client, model, zoomModel, snap: values.snap, snapRange: values['snap-range'] ? Number(values['snap-range']) : undefined, photoPath: photo });
+        result.found = await runStrategy(strategy, {
+          client,
+          model,
+          zoomModel,
+          snap: values.snap,
+          snapRange: values['snap-range'] ? Number(values['snap-range']) : undefined,
+          photoPath: photo,
+        });
         const labels = labelsByPhoto.get(photo);
         const size = sizes.get(photo);
         if (labels && size) result.score = scorePhoto(labels, result.found, size);
@@ -201,7 +217,9 @@ async function main() {
         const message = error instanceof Error ? error.message : String(error);
         // The free tier allows a few requests per model per day, and the rest would fail too
         if (message.includes('PerDay') || message.includes('daily limit')) {
-          throw new Error(`Daily request limit reached. Try tomorrow, another --model, or a paid key.`);
+          throw new Error(
+            `Daily request limit reached. Try tomorrow, another --model, or a paid key.`,
+          );
         }
         result.error = message.slice(0, 200);
       }
@@ -212,17 +230,18 @@ async function main() {
       ).length;
       console.log(
         `${strategy.padEnd(14)} ${path.basename(photo).padEnd(30)} ${result.seconds.toFixed(1).padStart(5)}s  ${
-          result.error ?? `${result.found?.length} found, ${acceptable ?? '?'}/${result.score?.worstErrors.length ?? '?'} acceptable`
+          result.error ??
+          `${result.found?.length} found, ${acceptable ?? '?'}/${result.score?.worstErrors.length ?? '?'} acceptable`
         }  ${formatUsage([result])}`,
       );
     }
   }
 
-  console.log('\nstrategy       acceptable  within 2x  median  p90     worst   missed  names    tokens per photo');
+  console.log(
+    '\nstrategy       acceptable  within 2x  median  p90     worst   missed  names    tokens per photo',
+  );
   for (const strategy of strategies) {
-    const s = summarize(
-      runs.flatMap((r) => (r.strategy === strategy && r.score ? [r.score] : [])),
-    );
+    const s = summarize(runs.flatMap((r) => (r.strategy === strategy && r.score ? [r.score] : [])));
     console.log(
       `${strategy.padEnd(14)} ${pct(s.acceptable).padStart(10)} ${pct(s.nearlyAcceptable).padStart(10)} ${pct(s.medianCorner).padStart(7)} ${pct(s.p90Corner).padStart(7)} ${pct(s.maxCorner).padStart(7)} ${String(s.missed).padStart(7)}  ${`${s.namesCorrect}/${s.headshots - s.missed}`.padEnd(7)}  ${formatUsage(runs.filter((r) => r.strategy === strategy))}`,
     );

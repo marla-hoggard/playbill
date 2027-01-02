@@ -37,9 +37,7 @@ describe('signUpload', () => {
     });
     const { signature, api_key: _apiKey, ...signed } = fields;
 
-    expect(signature).toBe(
-      cloudinary.utils.api_sign_request(signed, config.apiSecret),
-    );
+    expect(signature).toBe(cloudinary.utils.api_sign_request(signed, config.apiSecret));
   });
 
   it('never returns the API secret', () => {
@@ -55,21 +53,19 @@ describe('signUpload', () => {
       labels: { show: 'A=B|C', originalFilename: 'IMG_1.jpg' },
     });
 
-    expect(fields.context).toBe(
-      'show=A\\=B\\|C|original_filename=IMG_1.jpg',
-    );
+    expect(fields.context).toBe('show=A\\=B\\|C|original_filename=IMG_1.jpg');
   });
 
   it('rejects a hash that could change the folder', () => {
-    expect(() =>
-      ImageService.signUpload({ kind: 'cover', hash: '../other', labels: {} }),
-    ).toThrow('Invalid image hash');
+    expect(() => ImageService.signUpload({ kind: 'cover', hash: '../other', labels: {} })).toThrow(
+      'Invalid image hash',
+    );
   });
 
   it('throws when Cloudinary is not configured', () => {
-    expect(() =>
-      createImageService({}).signUpload({ kind: 'cover', hash, labels: {} }),
-    ).toThrow('Cloudinary environment variables are missing');
+    expect(() => createImageService({}).signUpload({ kind: 'cover', hash, labels: {} })).toThrow(
+      'Cloudinary environment variables are missing',
+    );
   });
 });
 

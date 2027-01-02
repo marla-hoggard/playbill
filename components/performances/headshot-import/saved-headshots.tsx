@@ -72,8 +72,7 @@ export default function SavedHeadshots({
   const [contexts, setContexts] = useState(new Map<string, File | null>());
 
   const croppable = castMembers.filter(
-    (member): member is CroppableMember =>
-      !!member.headshotUrl && !!member.headshotSource,
+    (member): member is CroppableMember => !!member.headshotUrl && !!member.headshotSource,
   );
 
   /**
@@ -136,8 +135,7 @@ export default function SavedHeadshots({
       console.error('Could not save the answer:', saveError);
       setMemberError({
         id: member.id,
-        message:
-          'Couldn’t save that answer. Check your connection and try again.',
+        message: 'Couldn’t save that answer. Check your connection and try again.',
       });
       return false;
     } finally {
@@ -152,8 +150,7 @@ export default function SavedHeadshots({
     const response = await fetch(
       imageLoader({ src: pageUrl, width: PAGE_FETCH_WIDTH, quality: 95 }),
     );
-    if (!response.ok)
-      throw new Error(`Could not load the page photo (${response.status})`);
+    if (!response.ok) throw new Error(`Could not load the page photo (${response.status})`);
     const blob = await response.blob();
     const page = new File([blob], 'page', { type: blob.type });
     pages.current.set(pageUrl, page);
@@ -162,9 +159,7 @@ export default function SavedHeadshots({
 
   /** The headshots still to draw for the edges view, drawn, or null if there are none */
   const drawMissingEdges = useEffectEvent(() => {
-    const missing = croppable.filter(
-      (member) => !contexts.has(member.headshotUrl),
-    );
+    const missing = croppable.filter((member) => !contexts.has(member.headshotUrl));
     return missing.length ? drawEdges(missing, loadPage) : null;
   });
   // Changes when a headshot is added or re-cropped, so those are drawn too
@@ -177,15 +172,12 @@ export default function SavedHeadshots({
     let cancelled = false;
     drawing.then(
       (drawn) => {
-        if (!cancelled)
-          setContexts((current) => new Map([...current, ...drawn]));
+        if (!cancelled) setContexts((current) => new Map([...current, ...drawn]));
       },
       (loadError: unknown) => {
         console.error('Could not show the crop edges:', loadError);
         if (cancelled) return;
-        setEdgesError(
-          'Couldn’t load the page photo to show the crop edges. Try again later.',
-        );
+        setEdgesError('Couldn’t load the page photo to show the crop edges. Try again later.');
         setView('finished');
       },
     );
@@ -196,8 +188,7 @@ export default function SavedHeadshots({
 
   if (!croppable.length) return null;
   const isLoadingEdges =
-    view === 'edges' &&
-    croppable.some((member) => !contexts.has(member.headshotUrl));
+    view === 'edges' && croppable.some((member) => !contexts.has(member.headshotUrl));
 
   const startAdjusting = async (member: CroppableMember) => {
     setMemberError(null);
@@ -211,8 +202,7 @@ export default function SavedHeadshots({
       console.error('Could not load the page photo:', loadError);
       setMemberError({
         id: member.id,
-        message:
-          'Couldn’t load the page photo. Check your connection and try again.',
+        message: 'Couldn’t load the page photo. Check your connection and try again.',
       });
     } finally {
       setLoadingId(null);
@@ -282,11 +272,7 @@ export default function SavedHeadshots({
                 <SavedEdges context={contexts.get(member.headshotUrl)} />
               )}
               {loadingId === member.id && (
-                <LoaderIcon
-                  className={styles.previewSpinner}
-                  size={32}
-                  aria-hidden
-                />
+                <LoaderIcon className={styles.previewSpinner} size={32} aria-hidden />
               )}
             </Button>
             <span className={styles.savedName}>{member.nameAsBilled}</span>
@@ -319,9 +305,7 @@ export default function SavedHeadshots({
                     rejectedPersonIds: [match.personId],
                   })
                 ) {
-                  setDecisions((current) =>
-                    rejectPerson(current, member.nameAsBilled, match),
-                  );
+                  setDecisions((current) => rejectPerson(current, member.nameAsBilled, match));
                 }
               }}
             />
@@ -397,12 +381,8 @@ async function drawEdges(
   loadPage: (pageUrl: string) => Promise<File>,
 ): Promise<Map<string, File | null>> {
   const drawn = new Map<string, File | null>();
-  for (const pageUrl of new Set(
-    members.map((member) => member.headshotSource.pageUrl),
-  )) {
-    const fromPage = members.filter(
-      (member) => member.headshotSource.pageUrl === pageUrl,
-    );
+  for (const pageUrl of new Set(members.map((member) => member.headshotSource.pageUrl))) {
+    const fromPage = members.filter((member) => member.headshotSource.pageUrl === pageUrl);
     const images = await renderContexts(
       await loadPage(pageUrl),
       fromPage.map((member) => member.headshotSource.shape),

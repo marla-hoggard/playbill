@@ -13,7 +13,8 @@ export function createAiLog(task: string, logger: AiLogger) {
   const label = `[ai ${task} ${generateId(4)}]`;
   return {
     info: (message: string) => logger.info(`${label} ${message}`),
-    warn: (message: string, ...details: unknown[]) => logger.warn(`${label} ${message}`, ...details),
+    warn: (message: string, ...details: unknown[]) =>
+      logger.warn(`${label} ${message}`, ...details),
     error: (message: string, ...details: unknown[]) =>
       logger.error(`${label} ${message}`, ...details),
   };

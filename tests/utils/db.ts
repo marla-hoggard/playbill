@@ -14,8 +14,7 @@ export interface TestDb {
 let current: TestDb | undefined;
 
 export function getTestDb(): Db {
-  if (!current)
-    throw new Error('Test DB not initialised: is tests/setup.ts in setupFiles?');
+  if (!current) throw new Error('Test DB not initialised: is tests/setup.ts in setupFiles?');
   return current.db;
 }
 
@@ -30,9 +29,7 @@ export async function initTestDb(adminUrl: string): Promise<TestDb> {
         break;
       } catch (error) {
         if (attempt >= 9) throw error;
-        await new Promise((resolve) =>
-          setTimeout(resolve, 200 * (attempt + 1)),
-        );
+        await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
       }
     }
   } finally {

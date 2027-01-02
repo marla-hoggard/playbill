@@ -2,11 +2,7 @@ export class AppError extends Error {
   statusCode: number;
   data?: object;
 
-  constructor(options: {
-    message: string;
-    statusCode?: number;
-    data?: object;
-  }) {
+  constructor(options: { message: string; statusCode?: number; data?: object }) {
     super(options.message);
     this.name = this.constructor.name;
     this.statusCode = options.statusCode ?? 400;

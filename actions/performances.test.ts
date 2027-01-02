@@ -6,11 +6,7 @@ import { signUpTestUser } from '@/tests/utils/auth';
 import { getRedirectUrl } from '@/tests/utils/redirect';
 import * as schema from '@/server/db/schema';
 import { createPerformanceService } from '@/server/services/performance.service';
-import {
-  createPerformance,
-  deletePerformance,
-  updatePerformance,
-} from '@/actions/performances';
+import { createPerformance, deletePerformance, updatePerformance } from '@/actions/performances';
 
 // Outside a real request, Next can't supply request headers or revalidate pages.
 // Everything else is real: the actions check the session with the real Better Auth.
@@ -40,8 +36,7 @@ function toFormData(fields: Record<string, string>) {
 }
 
 const signOut = () => vi.mocked(headers).mockResolvedValue(new Headers());
-const signIn = async () =>
-  vi.mocked(headers).mockResolvedValue(await signUpTestUser(testDb));
+const signIn = async () => vi.mocked(headers).mockResolvedValue(await signUpTestUser(testDb));
 
 async function addPerformance() {
   return PerformanceService.createPerformance({
@@ -64,9 +59,7 @@ describe('performance actions', () => {
 
   describe('createPerformance', () => {
     it('redirects to sign in without creating anything when signed out', async () => {
-      const url = await getRedirectUrl(
-        createPerformance(toFormData(PERFORMANCE_FIELDS)),
-      );
+      const url = await getRedirectUrl(createPerformance(toFormData(PERFORMANCE_FIELDS)));
 
       expect(url).toBe('/signin');
       expect(await testDb.select().from(schema.performances)).toEqual([]);
@@ -75,9 +68,7 @@ describe('performance actions', () => {
     it('creates the performance when signed in', async () => {
       await signIn();
 
-      const url = await getRedirectUrl(
-        createPerformance(toFormData(PERFORMANCE_FIELDS)),
-      );
+      const url = await getRedirectUrl(createPerformance(toFormData(PERFORMANCE_FIELDS)));
 
       const performances = await testDb.select().from(schema.performances);
       expect(performances).toHaveLength(1);
@@ -117,9 +108,7 @@ describe('performance actions', () => {
     it('redirects to sign in without deleting anything when signed out', async () => {
       const { id } = await addPerformance();
 
-      const url = await getRedirectUrl(
-        deletePerformance(initialState, toFormData({ id })),
-      );
+      const url = await getRedirectUrl(deletePerformance(initialState, toFormData({ id })));
 
       expect(url).toBe('/signin');
       expect(await findPerformance(id)).toBeDefined();
@@ -129,9 +118,7 @@ describe('performance actions', () => {
       const { id } = await addPerformance();
       await signIn();
 
-      const url = await getRedirectUrl(
-        deletePerformance(initialState, toFormData({ id })),
-      );
+      const url = await getRedirectUrl(deletePerformance(initialState, toFormData({ id })));
 
       expect(url).toBe('/performances');
       expect(await findPerformance(id)).toBeUndefined();

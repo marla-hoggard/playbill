@@ -11,36 +11,20 @@ export const ZSignupData = z
     username: z
       .string()
       .trim()
-      .min(
-        USERNAME_MIN_LENGTH,
-        `Username must be at least ${USERNAME_MIN_LENGTH} characters`,
-      )
-      .max(
-        USERNAME_MAX_LENGTH,
-        `Username must be at most ${USERNAME_MAX_LENGTH} characters`,
-      )
+      .min(USERNAME_MIN_LENGTH, `Username must be at least ${USERNAME_MIN_LENGTH} characters`)
+      .max(USERNAME_MAX_LENGTH, `Username must be at most ${USERNAME_MAX_LENGTH} characters`)
       // Matches the default validator of Better Auth's username plugin, so errors show inline
       .regex(
         /^[a-zA-Z0-9_.]+$/,
         'Username can only contain letters, numbers, underscores and periods',
       ),
-    email: z
-      .string()
-      .trim()
-      .toLowerCase()
-      .pipe(z.email('Please enter a valid email address')),
+    email: z.string().trim().toLowerCase().pipe(z.email('Please enter a valid email address')),
     firstName: ZFirstName,
     lastName: ZLastName,
     password: z
       .string()
-      .min(
-        PASSWORD_MIN_LENGTH,
-        `Password must be at least ${PASSWORD_MIN_LENGTH} characters`,
-      )
-      .max(
-        PASSWORD_MAX_LENGTH,
-        `Password must be at most ${PASSWORD_MAX_LENGTH} characters`,
-      ),
+      .min(PASSWORD_MIN_LENGTH, `Password must be at least ${PASSWORD_MIN_LENGTH} characters`)
+      .max(PASSWORD_MAX_LENGTH, `Password must be at most ${PASSWORD_MAX_LENGTH} characters`),
     confirmPassword: z.string(),
   })
   .refine((data) => data.password === data.confirmPassword, {
