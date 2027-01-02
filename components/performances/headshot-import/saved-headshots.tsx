@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Crop as CropIcon } from 'lucide-react';
+import { Loader2 as LoaderIcon } from 'lucide-react';
 import { importHeadshots, savePersonMatch } from '@/actions/cast';
 import {
   getDecision,
@@ -59,7 +59,10 @@ export default function SavedHeadshots({
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [edgesError, setEdgesError] = useState<string | null>(null);
   /** Shown on the member's own tile, since the top of the section may be scrolled out of view */
-  const [memberError, setMemberError] = useState<{ id: string; message: string } | null>(null);
+  const [memberError, setMemberError] = useState<{
+    id: string;
+    message: string;
+  } | null>(null);
   // Several headshots usually come from one page, so each is downloaded once
   const pages = useRef(new Map<string, File>());
   // As saved by default, since these were already checked once before saving
@@ -69,7 +72,8 @@ export default function SavedHeadshots({
   const [contexts, setContexts] = useState(new Map<string, File | null>());
 
   const croppable = castMembers.filter(
-    (member): member is CroppableMember => !!member.headshotUrl && !!member.headshotSource,
+    (member): member is CroppableMember =>
+      !!member.headshotUrl && !!member.headshotSource,
   );
 
   /**
@@ -85,7 +89,10 @@ export default function SavedHeadshots({
   const { getMatches, isChecking } = usePossibleMatches(
     performanceId,
     matchChecks
-      ? croppable.map(({ nameAsBilled, personId }) => ({ name: nameAsBilled, personId }))
+      ? croppable.map(({ nameAsBilled, personId }) => ({
+          name: nameAsBilled,
+          personId,
+        }))
       : [],
     { version: matchChecks, includeRejected },
   );
@@ -111,7 +118,13 @@ export default function SavedHeadshots({
     try {
       const result = await savePersonMatch({
         performanceId,
-        members: [{ nameAsBilled: member.nameAsBilled, castMemberId: member.id, ...answer }],
+        members: [
+          {
+            nameAsBilled: member.nameAsBilled,
+            castMemberId: member.id,
+            ...answer,
+          },
+        ],
       });
       if (!result.saved) {
         setMemberError({ id: member.id, message: result.message });
@@ -123,7 +136,8 @@ export default function SavedHeadshots({
       console.error('Could not save the answer:', saveError);
       setMemberError({
         id: member.id,
-        message: 'Couldn’t save that answer. Check your connection and try again.',
+        message:
+          'Couldn’t save that answer. Check your connection and try again.',
       });
       return false;
     } finally {
@@ -138,7 +152,8 @@ export default function SavedHeadshots({
     const response = await fetch(
       imageLoader({ src: pageUrl, width: PAGE_FETCH_WIDTH, quality: 95 }),
     );
-    if (!response.ok) throw new Error(`Could not load the page photo (${response.status})`);
+    if (!response.ok)
+      throw new Error(`Could not load the page photo (${response.status})`);
     const blob = await response.blob();
     const page = new File([blob], 'page', { type: blob.type });
     pages.current.set(pageUrl, page);
@@ -147,7 +162,9 @@ export default function SavedHeadshots({
 
   /** The headshots still to draw for the edges view, drawn, or null if there are none */
   const drawMissingEdges = useEffectEvent(() => {
-    const missing = croppable.filter((member) => !contexts.has(member.headshotUrl));
+    const missing = croppable.filter(
+      (member) => !contexts.has(member.headshotUrl),
+    );
     return missing.length ? drawEdges(missing, loadPage) : null;
   });
   // Changes when a headshot is added or re-cropped, so those are drawn too
@@ -160,12 +177,15 @@ export default function SavedHeadshots({
     let cancelled = false;
     drawing.then(
       (drawn) => {
-        if (!cancelled) setContexts((current) => new Map([...current, ...drawn]));
+        if (!cancelled)
+          setContexts((current) => new Map([...current, ...drawn]));
       },
       (loadError: unknown) => {
         console.error('Could not show the crop edges:', loadError);
         if (cancelled) return;
-        setEdgesError('Couldn’t load the page photo to show the crop edges. Try again later.');
+        setEdgesError(
+          'Couldn’t load the page photo to show the crop edges. Try again later.',
+        );
         setView('finished');
       },
     );
@@ -176,18 +196,23 @@ export default function SavedHeadshots({
 
   if (!croppable.length) return null;
   const isLoadingEdges =
-    view === 'edges' && croppable.some((member) => !contexts.has(member.headshotUrl));
+    view === 'edges' &&
+    croppable.some((member) => !contexts.has(member.headshotUrl));
 
   const startAdjusting = async (member: CroppableMember) => {
     setMemberError(null);
     setLoadingId(member.id);
     try {
-      setAdjusting({ member, page: await loadPage(member.headshotSource.pageUrl) });
+      setAdjusting({
+        member,
+        page: await loadPage(member.headshotSource.pageUrl),
+      });
     } catch (loadError) {
       console.error('Could not load the page photo:', loadError);
       setMemberError({
         id: member.id,
-        message: 'Couldn’t load the page photo. Check your connection and try again.',
+        message:
+          'Couldn’t load the page photo. Check your connection and try again.',
       });
     } finally {
       setLoadingId(null);
@@ -237,18 +262,31 @@ export default function SavedHeadshots({
       <ul className={styles.grid}>
         {croppable.map((member) => (
           <li key={member.id} className={styles.tile}>
-            {/* The headshot opens the cropper too, since adjusting is all there is to do with it */}
+            {/* The whole headshot is the button that opens the cropper */}
             <Button
               variant="ghost"
               className={styles.previewButton}
               disabled={!!loadingId}
               aria-label={`Adjust ${member.nameAsBilled}`}
+              aria-busy={loadingId === member.id}
               onClick={() => startAdjusting(member)}
             >
               {view === 'finished' ? (
-                <Headshot name={member.nameAsBilled} alt="" imageUrl={member.headshotUrl} size="lg" />
+                <Headshot
+                  name={member.nameAsBilled}
+                  alt=""
+                  imageUrl={member.headshotUrl}
+                  size="lg"
+                />
               ) : (
                 <SavedEdges context={contexts.get(member.headshotUrl)} />
+              )}
+              {loadingId === member.id && (
+                <LoaderIcon
+                  className={styles.previewSpinner}
+                  size={32}
+                  aria-hidden
+                />
               )}
             </Button>
             <span className={styles.savedName}>{member.nameAsBilled}</span>
@@ -256,9 +294,15 @@ export default function SavedHeadshots({
               name={member.nameAsBilled}
               {...getMatchProps(member)}
               ownHeadshot={
-                <Headshot name={member.nameAsBilled} alt="" imageUrl={member.headshotUrl} size="lg" />
+                <Headshot
+                  name={member.nameAsBilled}
+                  alt=""
+                  imageUrl={member.headshotUrl}
+                  size="lg"
+                />
               }
               disabled={!!answeringId || !!loadingId}
+              fullWidth
               error={memberError?.id === member.id ? memberError.message : null}
               linkNote="Here, “Same person” is saved right away, putting all of their shows under one performer."
               onLink={async (match) => {
@@ -270,22 +314,17 @@ export default function SavedHeadshots({
                 }
               }}
               onReject={async (match) => {
-                if (await saveAnswer(member, { rejectedPersonIds: [match.personId] })) {
-                  setDecisions((current) => rejectPerson(current, member.nameAsBilled, match));
+                if (
+                  await saveAnswer(member, {
+                    rejectedPersonIds: [match.personId],
+                  })
+                ) {
+                  setDecisions((current) =>
+                    rejectPerson(current, member.nameAsBilled, match),
+                  );
                 }
               }}
             />
-            <div className={styles.tileActions}>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={!!loadingId}
-                loading={loadingId === member.id}
-                onClick={() => startAdjusting(member)}
-              >
-                <CropIcon size={16} aria-hidden /> Adjust
-              </Button>
-            </div>
             {memberError?.id === member.id && (
               <p className={styles.error} role="alert">
                 {memberError.message}
@@ -304,7 +343,10 @@ export default function SavedHeadshots({
             const { member } = adjusting;
             const headshotUrl = await uploadImage(image, {
               kind: 'headshot',
-              labels: { show: performanceName, originalFilename: member.nameAsBilled },
+              labels: {
+                show: performanceName,
+                originalFilename: member.nameAsBilled,
+              },
               replaceHeadshotOf: member.id,
             });
             const result = await importHeadshots({
@@ -320,7 +362,10 @@ export default function SavedHeadshots({
             });
             if (!result.saved) throw new Error(result.message);
             setAdjusting(null);
-            toast({ type: 'success', title: `Updated ${member.nameAsBilled}’s headshot` });
+            toast({
+              type: 'success',
+              title: `Updated ${member.nameAsBilled}’s headshot`,
+            });
             router.refresh();
           }}
           onCancel={() => setAdjusting(null)}
@@ -352,8 +397,12 @@ async function drawEdges(
   loadPage: (pageUrl: string) => Promise<File>,
 ): Promise<Map<string, File | null>> {
   const drawn = new Map<string, File | null>();
-  for (const pageUrl of new Set(members.map((member) => member.headshotSource.pageUrl))) {
-    const fromPage = members.filter((member) => member.headshotSource.pageUrl === pageUrl);
+  for (const pageUrl of new Set(
+    members.map((member) => member.headshotSource.pageUrl),
+  )) {
+    const fromPage = members.filter(
+      (member) => member.headshotSource.pageUrl === pageUrl,
+    );
     const images = await renderContexts(
       await loadPage(pageUrl),
       fromPage.map((member) => member.headshotSource.shape),

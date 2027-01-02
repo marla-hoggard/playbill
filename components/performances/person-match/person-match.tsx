@@ -2,6 +2,7 @@
 
 import { type ReactNode, useState } from 'react';
 import Link from 'next/link';
+import { clsx } from 'clsx';
 import {
   ExternalLink as ExternalLinkIcon,
   UserCheck as UserCheckIcon,
@@ -26,7 +27,8 @@ const STRENGTH_LABELS: Record<MatchStrength, string> = {
 };
 
 /** The name a person was billed as most recently, since appearances are most recent first */
-const getLatestName = ({ appearances }: PersonMatch) => appearances[0]?.nameAsBilled ?? '';
+const getLatestName = ({ appearances }: PersonMatch) =>
+  appearances[0]?.nameAsBilled ?? '';
 
 interface PersonMatchProps {
   /** The name being checked, as it is in the form */
@@ -39,6 +41,8 @@ interface PersonMatchProps {
   /** This member's own headshot, shown beside the others to compare */
   ownHeadshot?: ReactNode;
   disabled?: boolean;
+  /** Makes the button that opens the matches fill the space it's in, for narrow tiles */
+  fullWidth?: boolean;
   /** Why an answer couldn't be saved, where each is saved right away while the dialog may be open */
   error?: string | null;
   /** What "Same person" does, when it's saved right away rather than with the form */
@@ -68,6 +72,7 @@ export default function PersonMatchSuggestion({
   linkedElsewhere,
   ownHeadshot,
   disabled,
+  fullWidth = false,
   error,
   linkNote,
   onLink,
@@ -84,7 +89,7 @@ export default function PersonMatchSuggestion({
     const linkedName = getLatestName(decision.linked);
     return (
       <div className={styles.linked}>
-        <Badge variant="success">
+        <Badge variant="success" className={styles.linkedBadge}>
           <UserCheckIcon size={12} aria-hidden /> Same person as {linkedName}
         </Badge>
         {onRename && linkedName && linkedName !== name.trim() && (
@@ -116,16 +121,23 @@ export default function PersonMatchSuggestion({
   return (
     <>
       {open.length > 0 && (
-        <Button
-          variant="secondary"
-          size="sm"
-          className={styles.openButton}
-          disabled={disabled}
-          onClick={() => setIsOpen(true)}
-        >
-          <UsersIcon size={14} aria-hidden /> Seen before? {open.length} possible{' '}
-          {open.length === 1 ? 'match' : 'matches'}
-        </Button>
+        <div className={styles.open}>
+          <Button
+            variant="secondary"
+            size="sm"
+            className={clsx(fullWidth && styles.fullWidth)}
+            disabled={disabled}
+            onClick={() => setIsOpen(true)}
+          >
+            <span className={styles.openLabel}>
+              <UsersIcon size={14} aria-hidden />
+              Seen before?
+              <span className={styles.viewMatches}>
+                View {open.length === 1 ? 'match' : 'matches'}
+              </span>
+            </span>
+          </Button>
+        </div>
       )}
       {onUnreject && ruledOut.length > 0 && (
         <ul className={styles.ruledOut}>
@@ -149,7 +161,9 @@ export default function PersonMatchSuggestion({
       <Modal isOpen={isOpen} onClose={() => setIsOpen(false)} size="xl">
         <div className={styles.dialog}>
           <header className={styles.header}>
-            <h2 className={styles.title}>Is “{name.trim()}” someone from another show?</h2>
+            <h2 className={styles.title}>
+              Is “{name.trim()}” someone from another show?
+            </h2>
             <Button
               variant="ghost"
               size="sm"
@@ -160,8 +174,10 @@ export default function PersonMatchSuggestion({
             </Button>
           </header>
           <p className={styles.hint}>
-            Compare the headshots, and check any bios for a mention of this show. “Not them” stops suggesting that person for {name.trim()}. Anyone
-            you don’t answer about is suggested again next time.{linkNote && ` ${linkNote}`}
+            Compare the headshots, and check any bios for a mention of this
+            show. “Not them” stops suggesting that person for {name.trim()}.
+            Anyone you don’t answer about is suggested again next time.
+            {linkNote && ` ${linkNote}`}
           </p>
 
           <div className={styles.compare}>
@@ -220,8 +236,12 @@ function Candidate({ match, disabled, onLink, onReject }: CandidateProps) {
     <li className={styles.candidate}>
       <div className={styles.candidateHeader}>
         <span className={styles.candidateName}>{latestName}</span>
-        <span className={styles.strength}>{STRENGTH_LABELS[match.strength]}</span>
-        {match.wasRejected && <Badge variant="warning">You said “Not them” before</Badge>}
+        <span className={styles.strength}>
+          {STRENGTH_LABELS[match.strength]}
+        </span>
+        {match.wasRejected && (
+          <Badge variant="warning">You said “Not them” before</Badge>
+        )}
         {/* A new tab, so the form and its unsaved changes stay as they are */}
         <Link
           href={`/performers/${match.personId}`}
@@ -242,12 +262,18 @@ function Candidate({ match, disabled, onLink, onReject }: CandidateProps) {
               size="lg"
             />
             <span className={styles.showName}>{appearance.name}</span>
-            <span className={styles.detail}>{formatDate(appearance.datePerformed)}</span>
+            <span className={styles.detail}>
+              {formatDate(appearance.datePerformed)}
+            </span>
             {appearance.nameAsBilled !== latestName && (
-              <span className={styles.detail}>as {appearance.nameAsBilled}</span>
+              <span className={styles.detail}>
+                as {appearance.nameAsBilled}
+              </span>
             )}
             {appearance.roles.length > 0 && (
-              <span className={styles.detail}>{appearance.roles.map(formatRole).join(', ')}</span>
+              <span className={styles.detail}>
+                {appearance.roles.map(formatRole).join(', ')}
+              </span>
             )}
           </li>
         ))}
@@ -264,7 +290,12 @@ function Candidate({ match, disabled, onLink, onReject }: CandidateProps) {
         <Button size="sm" disabled={disabled} onClick={onLink}>
           Same person
         </Button>
-        <Button variant="secondary" size="sm" disabled={disabled} onClick={onReject}>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={disabled}
+          onClick={onReject}
+        >
           Not them
         </Button>
       </div>

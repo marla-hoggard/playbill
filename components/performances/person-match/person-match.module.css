@@ -4,8 +4,17 @@
   gap: 0.25rem;
   align-items: center;
 
-  svg {
-    vertical-align: text-bottom;
+  /* Wraps, unlike other badges, since a long name doesn't fit on one line in a narrow tile */
+  .linkedBadge {
+    gap: 0.25rem;
+    max-width: 100%;
+    border-radius: 0.625rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+
+    svg {
+      flex: none;
+    }
   }
 }
 
@@ -27,11 +36,36 @@
   }
 }
 
-.openButton {
-  align-self: flex-start;
+/* Measures the space for the button, so its label can be shortened where it wouldn't fit on one line */
+.open {
+  container-type: inline-size;
 
-  svg {
-    vertical-align: text-bottom;
+  .fullWidth {
+    width: 100%;
+    padding-inline: 0.5rem;
+
+    /* The smallest tiles only have room for the words */
+    @container (max-width: 135px) {
+      svg {
+        display: none;
+      }
+    }
+  }
+
+  .openLabel {
+    display: flex;
+    gap: 0.375rem;
+    align-items: center;
+    white-space: nowrap;
+  }
+
+  .viewMatches {
+    display: none;
+
+    /* Just wide enough for the button with its full label */
+    @container (min-width: 240px) {
+      display: inline;
+    }
   }
 }
 
