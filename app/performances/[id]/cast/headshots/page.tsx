@@ -14,11 +14,7 @@ export async function generateMetadata({
   return { title: `Headshots for ${performance.name}` };
 }
 
-export default function ImportHeadshotsPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default function ImportHeadshotsPage({ params }: { params: Promise<{ id: string }> }) {
   return (
     <Suspense fallback={<p>Loading...</p>}>
       <ImportHeadshotsDetail params={params} />
@@ -26,11 +22,7 @@ export default function ImportHeadshotsPage({
   );
 }
 
-async function ImportHeadshotsDetail({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+async function ImportHeadshotsDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   // Signed-out visitors get the read-only performance instead
   await redirectIfNotAuthed(`/performances/${id}`);

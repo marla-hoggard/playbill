@@ -80,11 +80,7 @@ describe('User Service', () => {
 
       const users = await UserService.getAllUsers();
 
-      expect(users.map((u) => u.username).sort()).toEqual([
-        'user1',
-        'user2',
-        'user3',
-      ]);
+      expect(users.map((u) => u.username).sort()).toEqual(['user1', 'user2', 'user3']);
     });
 
     it('should return empty array when no users exist', async () => {

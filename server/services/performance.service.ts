@@ -40,9 +40,7 @@ const publicPerformanceColumns = {
 
 function createPerformanceService(db: Db) {
   const service = {
-    async createPerformance(
-      data: CreatePerformanceData,
-    ): Promise<CompletePerformance> {
+    async createPerformance(data: CreatePerformanceData): Promise<CompletePerformance> {
       const performanceId = generateId();
       const normalizedData = ZCreatePerformanceData.parse(data);
 
@@ -93,10 +91,7 @@ function createPerformanceService(db: Db) {
       }
     },
 
-    async updatePerformance(
-      id: string,
-      data: UpdatePerformanceData,
-    ): Promise<CompletePerformance> {
+    async updatePerformance(id: string, data: UpdatePerformanceData): Promise<CompletePerformance> {
       const normalizedData = ZUpdatePerformanceData.parse(data);
 
       try {
@@ -222,15 +217,13 @@ function createPerformanceService(db: Db) {
         const { seen, ...rest } = performance;
         return {
           ...rest,
-          seenBy: sortBy(seen, ['user.lastName', 'user.firstName']).map(
-            (s) => ({
-              userId: s.user.id,
-              firstName: s.user.firstName,
-              lastName: s.user.lastName,
-              review: s.review,
-              rating: s.rating,
-            }),
-          ),
+          seenBy: sortBy(seen, ['user.lastName', 'user.firstName']).map((s) => ({
+            userId: s.user.id,
+            firstName: s.user.firstName,
+            lastName: s.user.lastName,
+            review: s.review,
+            rating: s.rating,
+          })),
           // TODO: Decide whether this endpoint needs the cast
           castMembers: [],
           castList: [],
@@ -242,9 +235,7 @@ function createPerformanceService(db: Db) {
       await db.transaction(async (tx) => {
         // Cascades automatically to seenBy, castMembers and castCredits, but not to people,
         // so we need to clean those up manually after deleting the performance
-        await tx
-          .delete(schema.performances)
-          .where(eq(schema.performances.id, id));
+        await tx.delete(schema.performances).where(eq(schema.performances.id, id));
         await deleteOrphanedPeople(tx);
       });
     },

@@ -2,8 +2,7 @@
 
 import type { ImageLoaderProps } from 'next/image';
 
-const CLOUDINARY_UPLOAD_URL =
-  /^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(.+)$/;
+const CLOUDINARY_UPLOAD_URL = /^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(.+)$/;
 
 /** Whether the loader can resize this image */
 export function isCloudinaryImage(src: string): boolean {

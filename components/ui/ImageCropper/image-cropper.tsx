@@ -106,10 +106,7 @@ export default function ImageCropper({
     if (isShapeValid(next)) setShape(next);
   };
 
-  const handlePointerDown = (
-    event: React.PointerEvent<HTMLButtonElement>,
-    target: CropTarget,
-  ) => {
+  const handlePointerDown = (event: React.PointerEvent<HTMLButtonElement>, target: CropTarget) => {
     // Only the first finger drags. Checking `drag` instead would ignore a drag that starts right
     // after another, before the state has updated.
     if (!imageRef.current || isCropping || !event.isPrimary) return;
@@ -141,14 +138,7 @@ export default function ImageCropper({
     event.preventDefault();
     const step = event.shiftKey ? LARGE_KEY_STEP : KEY_STEP;
     const distance = { x: direction.x * step, y: direction.y * step };
-    updateShape(
-      adjustShape(
-        shape,
-        target,
-        distance,
-        imageRef.current.getBoundingClientRect(),
-      ),
-    );
+    updateShape(adjustShape(shape, target, distance, imageRef.current.getBoundingClientRect()));
   };
 
   const handleCrop = async () => {
@@ -195,15 +185,11 @@ export default function ImageCropper({
 
         <div className={styles.panels}>
           <section
-            className={clsx(
-              styles.panel,
-              view !== 'outline' && styles.hiddenOnSmall,
-            )}
+            className={clsx(styles.panel, view !== 'outline' && styles.hiddenOnSmall)}
             aria-label="Outline"
           >
             <p className={styles.hint}>
-              Drag the blue dots to the corners, then the white dots onto any
-              curved edges.
+              Drag the blue dots to the corners, then the white dots onto any curved edges.
             </p>
             <div className={styles.stage}>
               {/* eslint-disable-next-line @next/next/no-img-element -- a local file has nothing to optimize */}
@@ -277,10 +263,7 @@ export default function ImageCropper({
           </section>
 
           <section
-            className={clsx(
-              styles.panel,
-              view !== 'preview' && styles.hiddenOnSmall,
-            )}
+            className={clsx(styles.panel, view !== 'preview' && styles.hiddenOnSmall)}
             aria-label="Preview"
           >
             <p className={styles.hint}>
@@ -307,21 +290,11 @@ export default function ImageCropper({
         )}
 
         <footer className={styles.actions}>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={isCropping}
-            onClick={onCancel}
-          >
+          <Button variant="ghost" size="sm" disabled={isCropping} onClick={onCancel}>
             Cancel
           </Button>
           {onSkip && (
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={isCropping}
-              onClick={onSkip}
-            >
+            <Button variant="secondary" size="sm" disabled={isCropping} onClick={onSkip}>
               Use full photo
             </Button>
           )}

@@ -154,12 +154,12 @@ playbill/
 
 Create the performance first, then fill in its cast. Each step saves on its own, in any order, and any can be skipped or done later:
 
-| Step | Input | Adds to the member |
-| --- | --- | --- |
-| Names | Typed or pasted list, or a photo of any page with the names | Name |
-| Headshots | Photo of the headshot page | Headshot |
-| Cast list | Photo of the cast list | Roles and billing order (replaces existing roles) |
-| Bios | Photos of all bio pages together, since a bio can run across two | Bio |
+| Step      | Input                                                            | Adds to the member                                |
+| --------- | ---------------------------------------------------------------- | ------------------------------------------------- |
+| Names     | Typed or pasted list, or a photo of any page with the names      | Name                                              |
+| Headshots | Photo of the headshot page                                       | Headshot                                          |
+| Cast list | Photo of the cast list                                           | Roles and billing order (replaces existing roles) |
+| Bios      | Photos of all bio pages together, since a bio can run across two | Bio                                               |
 
 - Every step matches names to the performance's members (`findByName`), and fills in only what it provides. `importCastMembers` and `importCastRoles` in `cast.service.ts` do this.
 - **Name not in the cast:** added automatically if the performance has no members yet. Otherwise nothing is saved until the user matches it to a member, confirms it as new, or skips it.
@@ -185,6 +185,7 @@ NOT built in v1. Schema is ready: `users` table (username, email, password_hash)
 6. **Cloudinary integration**: `image.service.ts` + `/api/images` (signed upload URL generation). Client upload component. Validate: upload image → get Cloudinary URL.
 
    **Next, in this order:** 7 (auth), 8 and 9 (AI), 10 (linking people). Auth comes before any AI work, so that the AI endpoint is never open to the public. It must also limit who can sign up.
+
 7. **Auth**: wire NextAuth credentials provider, sign in page, middleware, session. Protect write routes. Validate: authenticated user can access admin routes.
 8. **AI processing (Gemini)**: `ai.service.ts` + `/api/ai` endpoint. Prompt templates for each image type. Validate: send test images → parse structured JSON.
 9. **Admin upload flow**: `/admin/performances/new` multi-step page: upload → AI → review → save. Wire all services together. Validate: full playbill entry end-to-end.

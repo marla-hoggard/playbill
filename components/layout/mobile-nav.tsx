@@ -23,10 +23,7 @@ export default function MobileNav({ links }: MobileNavProps) {
     if (!isOpen) return;
 
     const handlePointerDown = (event: PointerEvent) => {
-      if (
-        event.target instanceof Node &&
-        !containerRef.current?.contains(event.target)
-      ) {
+      if (event.target instanceof Node && !containerRef.current?.contains(event.target)) {
         setIsOpen(false);
       }
     };
@@ -63,12 +60,7 @@ export default function MobileNav({ links }: MobileNavProps) {
       </Button>
       <nav id="mobile-nav-menu" className={styles.menu} hidden={!isOpen}>
         {links.map(({ href, label }) => (
-          <NavLink
-            key={href}
-            href={href}
-            className={styles.link}
-            onClick={() => setIsOpen(false)}
-          >
+          <NavLink key={href} href={href} className={styles.link} onClick={() => setIsOpen(false)}>
             {label}
           </NavLink>
         ))}

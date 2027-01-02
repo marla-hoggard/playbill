@@ -73,8 +73,8 @@ export function AddNames({
       {unexpectedNames.length > 0 && (
         <div className={styles.unexpected} role="status">
           <p className={styles.unexpectedMessage}>
-            These names aren’t in the saved cast. Add them, or skip any that
-            don’t belong or are already listed with a different spelling.
+            These names aren’t in the saved cast. Add them, or skip any that don’t belong or are
+            already listed with a different spelling.
           </p>
           <ul className={styles.unexpectedList}>
             {unexpectedNames.map((name) => (
@@ -101,18 +101,10 @@ export function AddNames({
           </ul>
           {unexpectedNames.length > 1 && (
             <div className={styles.options}>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => onAdd(unexpectedNames)}
-              >
+              <Button variant="secondary" size="sm" onClick={() => onAdd(unexpectedNames)}>
                 Add all
               </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => onSkip(unexpectedNames)}
-              >
+              <Button variant="ghost" size="sm" onClick={() => onSkip(unexpectedNames)}>
                 Skip all
               </Button>
             </div>

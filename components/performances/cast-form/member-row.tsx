@@ -109,9 +109,7 @@ export function MemberRow({
         <Button
           variant="ghost"
           size="sm"
-          aria-label={
-            hasRole ? `Delete ${rowName} and their roles` : `Delete ${rowName}`
-          }
+          aria-label={hasRole ? `Delete ${rowName} and their roles` : `Delete ${rowName}`}
           onClick={onDelete}
         >
           <TrashIcon size={16} />

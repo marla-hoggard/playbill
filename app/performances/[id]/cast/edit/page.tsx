@@ -14,11 +14,7 @@ export async function generateMetadata({
   return { title: `Edit cast of ${performance.name}` };
 }
 
-export default function EditCastPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default function EditCastPage({ params }: { params: Promise<{ id: string }> }) {
   return (
     <Suspense fallback={<p>Loading...</p>}>
       <EditCastDetail params={params} />

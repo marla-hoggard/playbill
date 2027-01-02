@@ -64,11 +64,6 @@ export async function uploadImage(
 
 async function hashFile(file: File): Promise<string> {
   // crypto.subtle only exists over HTTPS or on localhost, not at a local network address
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    await file.arrayBuffer(),
-  );
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('');
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }

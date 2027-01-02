@@ -5,8 +5,7 @@ const PRODUCTION_HOST = 'ep-quiet-sun-123456.us-east-1.aws.neon.tech';
 const productionUrl = `postgresql://user:pass@${PRODUCTION_HOST}/neondb?sslmode=require`;
 const pooledProductionUrl =
   'postgresql://user:pass@ep-quiet-sun-123456-pooler.us-east-1.aws.neon.tech/neondb';
-const previewUrl =
-  'postgresql://user:pass@ep-bold-moon-654321.us-east-1.aws.neon.tech/neondb';
+const previewUrl = 'postgresql://user:pass@ep-bold-moon-654321.us-east-1.aws.neon.tech/neondb';
 
 const preview = { VERCEL_ENV: 'preview', PRODUCTION_DATABASE_HOST: PRODUCTION_HOST };
 
@@ -35,9 +34,9 @@ describe('assertSafeMigrationTarget', () => {
   });
 
   it('requires the production host on preview deployments', () => {
-    expect(() =>
-      assertSafeMigrationTarget(previewUrl, { VERCEL_ENV: 'preview' }),
-    ).toThrow('PRODUCTION_DATABASE_HOST must be set');
+    expect(() => assertSafeMigrationTarget(previewUrl, { VERCEL_ENV: 'preview' })).toThrow(
+      'PRODUCTION_DATABASE_HOST must be set',
+    );
   });
 
   it('allows production, local and other runs', () => {

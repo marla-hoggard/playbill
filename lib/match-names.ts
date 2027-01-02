@@ -49,9 +49,7 @@ export function findByName<T extends { nameAsBilled: string }>(
 
   const looseKey = getLooseNameKey(name);
   if (!looseKey) return undefined;
-  const matches = members.filter(
-    (m) => getLooseNameKey(m.nameAsBilled) === looseKey,
-  );
+  const matches = members.filter((m) => getLooseNameKey(m.nameAsBilled) === looseKey);
   return matches.length === 1 ? matches[0] : undefined;
 }
 
@@ -61,9 +59,7 @@ export function findByName<T extends { nameAsBilled: string }>(
  */
 export function isSimilarName(a: string, b: string): boolean {
   const looseKey = getLooseNameKey(a);
-  return (
-    looseKey !== '' && looseKey === getLooseNameKey(b) && getNameKey(a) !== getNameKey(b)
-  );
+  return looseKey !== '' && looseKey === getLooseNameKey(b) && getNameKey(a) !== getNameKey(b);
 }
 
 /** Written after a comma within a name, as in "Al Carter, Jr." */
@@ -132,7 +128,6 @@ export function getInitials(name: string): string {
  * and a misread letter or two. Accents never count.
  */
 
-
 /** How two given names matched, best first */
 const GIVEN_MATCHES = ['same', 'prefix', 'initial', 'nickname'] as const;
 type GivenMatch = (typeof GIVEN_MATCHES)[number];
@@ -184,23 +179,21 @@ function parseName(name: string): NameParts {
     .filter(Boolean);
   // In a name printed all in capitals, "AL CARTER", there's no telling a short name from initials
   const isAllCapitals = !/\p{Ll}/u.test(unquoted);
-  const words = raws.flatMap(
-    (raw, i): (GivenName & { parts: string[] })[] => {
-      const isInitials =
-        DOTTED_INITIALS.test(raw) ||
-        (i < raws.length - 1 && !isAllCapitals && CAPITAL_INITIALS.test(raw));
-      if (isInitials) {
-        return [...raw.replace(/\./g, '')]
-          .map(getLooseNameKey)
-          .filter(Boolean)
-          .map((text) => ({ text, isInitial: true, parts: [] }));
-      }
-      const text = getLooseNameKey(raw);
-      if (!text) return [];
-      const parts = raw.split(/[-‐–]/).map(getLooseNameKey).filter(Boolean);
-      return [{ text, isInitial: text.length === 1, parts: parts.length > 1 ? parts : [] }];
-    },
-  );
+  const words = raws.flatMap((raw, i): (GivenName & { parts: string[] })[] => {
+    const isInitials =
+      DOTTED_INITIALS.test(raw) ||
+      (i < raws.length - 1 && !isAllCapitals && CAPITAL_INITIALS.test(raw));
+    if (isInitials) {
+      return [...raw.replace(/\./g, '')]
+        .map(getLooseNameKey)
+        .filter(Boolean)
+        .map((text) => ({ text, isInitial: true, parts: [] }));
+    }
+    const text = getLooseNameKey(raw);
+    if (!text) return [];
+    const parts = raw.split(/[-‐–]/).map(getLooseNameKey).filter(Boolean);
+    return [{ text, isInitial: text.length === 1, parts: parts.length > 1 ? parts : [] }];
+  });
   if (words.length < 2) {
     return { givenNames: [], surnames: [], laterWords: [], suffix };
   }
@@ -275,10 +268,7 @@ function compareSurnames(a: NameParts, b: NameParts): number | null {
     for (const surname of surnames) {
       for (const word of laterWords) {
         const distance = getEditDistance(surname, word);
-        if (
-          distance <= getAllowedDistance(surname, word) &&
-          (best === null || distance < best)
-        ) {
+        if (distance <= getAllowedDistance(surname, word) && (best === null || distance < best)) {
           best = distance;
         }
       }

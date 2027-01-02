@@ -7,8 +7,7 @@
   gap: 1.25rem;
   padding: 0 1.5rem;
   height: 4rem;
-  border-bottom: 1px solid
-    color-mix(in srgb, var(--foreground) 10%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
   background: var(--background);
 }
 

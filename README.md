@@ -34,29 +34,29 @@ The app runs at [http://localhost:3000](http://localhost:3000).
 
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| `pnpm dev` | Runs the app locally |
-| `pnpm test` | Runs the tests. Docker must be running: they start their own Postgres. |
-| `pnpm lint` | Lints the code |
-| `pnpm db:generate` | Writes a migration for changes to `server/db/schema.ts` |
-| `pnpm db:migrate` | Applies new migrations to the database in `DATABASE_URL` |
-| `pnpm db:seed-cast` | Adds sample performances with overlapping casts, for development only |
+| Command             | What it does                                                           |
+| ------------------- | ---------------------------------------------------------------------- |
+| `pnpm dev`          | Runs the app locally                                                   |
+| `pnpm test`         | Runs the tests. Docker must be running: they start their own Postgres. |
+| `pnpm lint`         | Lints the code                                                         |
+| `pnpm db:generate`  | Writes a migration for changes to `server/db/schema.ts`                |
+| `pnpm db:migrate`   | Applies new migrations to the database in `DATABASE_URL`               |
+| `pnpm db:seed-cast` | Adds sample performances with overlapping casts, for development only  |
 
 ## Where things are
 
-| Folder | Contents |
-| --- | --- |
-| `app/` | Pages and routes |
-| `components/` | React components. `components/ui/` is the design system, used instead of plain HTML elements. |
-| `actions/` | Server Actions, thin wrappers that call the services |
-| `server/services/` | Business logic and database queries, with their tests alongside |
-| `server/db/` | Schema, migrations and the database client |
-| `types/` | Zod schemas and the types inferred from them |
-| `lib/` | Shared helpers, such as image resizing and cropping |
-| `scripts/` | The migration and seed scripts |
-| `tests/` | Test setup and shared fixtures |
-| `docs/plans/` | The original plans: a guide to goals and upcoming work, though parts are out of date |
+| Folder             | Contents                                                                                      |
+| ------------------ | --------------------------------------------------------------------------------------------- |
+| `app/`             | Pages and routes                                                                              |
+| `components/`      | React components. `components/ui/` is the design system, used instead of plain HTML elements. |
+| `actions/`         | Server Actions, thin wrappers that call the services                                          |
+| `server/services/` | Business logic and database queries, with their tests alongside                               |
+| `server/db/`       | Schema, migrations and the database client                                                    |
+| `types/`           | Zod schemas and the types inferred from them                                                  |
+| `lib/`             | Shared helpers, such as image resizing and cropping                                           |
+| `scripts/`         | The migration and seed scripts                                                                |
+| `tests/`           | Test setup and shared fixtures                                                                |
+| `docs/plans/`      | The original plans: a guide to goals and upcoming work, though parts are out of date          |
 
 `CLAUDE.md` describes the code conventions.
 

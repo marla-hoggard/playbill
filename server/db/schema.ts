@@ -19,10 +19,7 @@ import type { HeadshotSource } from '@/types/image';
 
 export const performanceLevel = pgEnum('performance_level', PERFORMANCE_LEVELS);
 
-export const performanceRating = pgEnum(
-  'performance_rating',
-  PERFORMANCE_RATINGS,
-);
+export const performanceRating = pgEnum('performance_rating', PERFORMANCE_RATINGS);
 
 /*
  * The auth tables (users, sessions, accounts, verifications) follow the shape Better Auth expects
@@ -45,9 +42,7 @@ export const users = pgTable(
     /** Full name, required by Better Auth. Derived from firstName + lastName, never set directly */
     name: text('name').notNull(),
     image: text('image'),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .defaultNow()
       .$onUpdate(() => new Date())
@@ -71,9 +66,7 @@ export const sessions = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     ipAddress: text('ip_address'),
     userAgent: text('user_agent'),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .defaultNow()
       .$onUpdate(() => new Date())
@@ -104,9 +97,7 @@ export const accounts = pgTable(
     }),
     scope: text('scope'),
     password: text('password'),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .defaultNow()
       .$onUpdate(() => new Date())
@@ -123,9 +114,7 @@ export const verifications = pgTable(
     identifier: text('identifier').notNull(),
     value: text('value').notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .defaultNow()
       .$onUpdate(() => new Date())
@@ -147,9 +136,7 @@ export const performances = pgTable(
     datePerformed: date('date_performed').notNull(),
     timePerformed: time('time_performed'),
     imageUrl: text('image_url'),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     index('performances_date_performed_idx').on(t.datePerformed),
@@ -160,9 +147,7 @@ export const performances = pgTable(
 export const people = pgTable('people', {
   id: text('id').primaryKey(),
   canonicalName: text('canonical_name').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true })
-    .defaultNow()
-    .notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 /**
@@ -178,16 +163,11 @@ export const personDistinctions = pgTable(
     otherPersonId: text('other_person_id')
       .notNull()
       .references(() => people.id, { onDelete: 'cascade' }),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.personId, t.otherPersonId] }),
-    check(
-      'person_distinctions_ordered',
-      sql`${t.personId} < ${t.otherPersonId}`,
-    ),
+    check('person_distinctions_ordered', sql`${t.personId} < ${t.otherPersonId}`),
     // The primary key covers lookups by personId
     index('person_distinctions_other_person_idx').on(t.otherPersonId),
   ],
@@ -213,15 +193,10 @@ export const castMembers = pgTable(
     // The order the members were listed in, which is all there is to go by until they have roles.
     // The order of the cast list itself is each role's billingOrder
     position: integer('position').notNull().default(0),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
-    uniqueIndex('cast_members_performance_person_unique').on(
-      t.performanceId,
-      t.personId,
-    ),
+    uniqueIndex('cast_members_performance_person_unique').on(t.performanceId, t.personId),
     // Roles, headshots and bios are matched to members by name, so a name can't be ambiguous
     uniqueIndex('cast_members_performance_name_lower_unique').on(
       t.performanceId,
@@ -250,9 +225,7 @@ export const castCredits = pgTable(
     billingOrder: integer('billing_order').notNull().default(0),
     isUnderstudy: boolean('is_understudy').notNull().default(false),
     performed: boolean('performed'),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index('cast_credits_cast_member_idx').on(t.castMemberId)],
 );
@@ -269,11 +242,7 @@ export const seen = pgTable(
       .references(() => performances.id, { onDelete: 'cascade' }),
     review: text('review'),
     rating: performanceRating('rating'),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => [
-    uniqueIndex('seen_user_performance_unique').on(t.userId, t.performanceId),
-  ],
+  (t) => [uniqueIndex('seen_user_performance_unique').on(t.userId, t.performanceId)],
 );

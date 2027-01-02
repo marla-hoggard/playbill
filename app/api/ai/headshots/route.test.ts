@@ -54,9 +54,7 @@ describe('POST /api/ai/headshots', () => {
   });
 
   it('rejects a request without a photo with 400', async () => {
-    const response = await POST(
-      headshotsRequest({ image: 'not a file', performanceId: 'any' }),
-    );
+    const response = await POST(headshotsRequest({ image: 'not a file', performanceId: 'any' }));
 
     expect(response.status).toBe(400);
   });
@@ -100,9 +98,7 @@ describe('POST /api/ai/headshots', () => {
       ],
       model: 'test-model',
     };
-    const findHeadshots = vi
-      .spyOn(aiService, 'findHeadshots')
-      .mockResolvedValue(result);
+    const findHeadshots = vi.spyOn(aiService, 'findHeadshots').mockResolvedValue(result);
 
     const response = await POST(headshotsRequest({ performanceId: performance.id }));
 

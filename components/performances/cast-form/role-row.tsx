@@ -58,9 +58,7 @@ export function RoleRow({
 }: RoleRowProps) {
   const fields = useRef<HTMLDivElement>(null);
   const fieldId = (field: string) => `${row.key}-${field}`;
-  const performedOption = PERFORMED_OPTIONS.find(
-    (option) => option.performed === row.performed,
-  );
+  const performedOption = PERFORMED_OPTIONS.find((option) => option.performed === row.performed);
   const rowName = row.role.trim() || 'unnamed role';
   // A name is blank while the user is retyping it. That person can't be chosen, but stays in the
   // menu of a role they already have, which would otherwise look like nobody was chosen.
@@ -96,11 +94,7 @@ export function RoleRow({
               label="Cast member"
               value={row.memberKey}
               onChange={(value) =>
-                onChange(
-                  value === ADD_NEW
-                    ? { newMemberName: '' }
-                    : { memberKey: value },
-                )
+                onChange(value === ADD_NEW ? { newMemberName: '' } : { memberKey: value })
               }
               // Once someone is chosen, any problem with their name is shown on the member instead
               error={row.memberKey ? null : errors?.nameAsBilled}
@@ -124,9 +118,7 @@ export function RoleRow({
               error={errors?.nameAsBilled}
               onChange={(newMemberName) => onChange({ newMemberName })}
               onAdd={(name) => closeNewMember(() => onAddMember(name))}
-              onCancel={() =>
-                closeNewMember(() => onChange({ newMemberName: undefined }))
-              }
+              onCancel={() => closeNewMember(() => onChange({ newMemberName: undefined }))}
             />
           )}
         </div>
@@ -148,8 +140,7 @@ export function RoleRow({
             onChange={(value) =>
               onChange({
                 performed:
-                  PERFORMED_OPTIONS.find((option) => option.value === value)
-                    ?.performed ?? null,
+                  PERFORMED_OPTIONS.find((option) => option.value === value)?.performed ?? null,
               })
             }
           >
@@ -191,12 +182,7 @@ export function RoleRow({
         >
           <PlusIcon size={16} />
         </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={`Delete ${rowName}`}
-          onClick={onDelete}
-        >
+        <Button variant="ghost" size="sm" aria-label={`Delete ${rowName}`} onClick={onDelete}>
           <TrashIcon size={16} />
         </Button>
       </div>
@@ -214,14 +200,7 @@ interface NewMemberFieldProps {
 }
 
 /** Replaces a role's cast member menu while typing the name of someone who isn't in the cast */
-function NewMemberField({
-  id,
-  value,
-  error,
-  onChange,
-  onAdd,
-  onCancel,
-}: NewMemberFieldProps) {
+function NewMemberField({ id, value, error, onChange, onAdd, onCancel }: NewMemberFieldProps) {
   const container = useRef<HTMLDivElement>(null);
   // It only appears when the user asks for it, so they're ready to type
   useEffect(() => container.current?.querySelector('input')?.focus(), []);
@@ -249,11 +228,7 @@ function NewMemberField({
         autoComplete="off"
       />
       <div className={styles.newMemberActions}>
-        <Button
-          size="sm"
-          disabled={!value.trim()}
-          onClick={() => onAdd(value)}
-        >
+        <Button size="sm" disabled={!value.trim()} onClick={() => onAdd(value)}>
           Add
         </Button>
         <Button variant="ghost" size="sm" onClick={onCancel}>

@@ -9,13 +9,7 @@ const SOURCE_MAX_EDGE_PX = 1200;
 const PREVIEW_MAX_EDGE_PX = 800;
 
 /** Shows the finished image as the crop changes, under guide lines for checking it's level */
-export default function CropPreview({
-  photo,
-  shape,
-}: {
-  photo: File;
-  shape: CropShape;
-}) {
+export default function CropPreview({ photo, shape }: { photo: File; shape: CropShape }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [source, setSource] = useState<ImageData | null>(null);
 

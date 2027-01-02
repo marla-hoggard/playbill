@@ -68,11 +68,7 @@ const FIRST_MODEL_PREFERRED: ReadonlySet<AiTask> = new Set(['bios']);
 const BACKUP_RESERVE_MS = 30_000;
 
 /** Whether `model` is one of a task's backup models rather than its first, or one chosen for it */
-function isBackupModel(
-  task: AiTask,
-  model: string,
-  chosen: string | undefined,
-): boolean {
+function isBackupModel(task: AiTask, model: string, chosen: string | undefined): boolean {
   return !chosen && model !== TASK_MODELS[task][0];
 }
 
@@ -140,10 +136,7 @@ export interface AiClient {
 }
 
 /** Asks one model, with a timeout instead of the client's own if there is one */
-type ModelRequest = (
-  model: string,
-  timeoutMs: number | undefined,
-) => Promise<AiResponse>;
+type ModelRequest = (model: string, timeoutMs: number | undefined) => Promise<AiResponse>;
 
 interface AiConfig {
   apiKey?: string;
@@ -167,10 +160,8 @@ interface AiConfig {
 type AiUnavailableReason = 'overloaded' | 'minuteLimit' | 'dayLimit' | 'failed';
 
 const UNAVAILABLE_MESSAGES: Record<AiUnavailableReason, string> = {
-  overloaded:
-    'The AI is overloaded right now. Please try again in a few minutes.',
-  minuteLimit:
-    'Too many AI requests in the last minute. Please wait a minute and try again.',
+  overloaded: 'The AI is overloaded right now. Please try again in a few minutes.',
+  minuteLimit: 'Too many AI requests in the last minute. Please wait a minute and try again.',
   dayLimit: 'The AI’s daily limit has been reached. Please try again tomorrow.',
   failed: 'Something went wrong with the AI. Please try again.',
 };
@@ -219,9 +210,7 @@ export class AiResponseError extends AppError {
   constructor(problem: string, stopReason?: string) {
     const blockedMessage = stopReason && BLOCKED_MESSAGES[stopReason];
     super({
-      message:
-        blockedMessage ||
-        'The AI returned something unexpected. Please try again.',
+      message: blockedMessage || 'The AI returned something unexpected. Please try again.',
       statusCode: 502,
     });
     this.name = 'AiResponseError';
@@ -274,10 +263,7 @@ const ZHeadshotsResponse = z.object({
  * is rarely straight on: scored against hand-placed corners, boxes were never close enough to use
  * without adjusting, while about half of the corners were. See `pnpm ai:eval`.
  */
-function getHeadshotsPrompt(
-  knownNames: string[],
-  { borderHint = false } = {},
-): string {
+function getHeadshotsPrompt(knownNames: string[], { borderHint = false } = {}): string {
   const lines = [
     'This is a photo of a page from a theater playbill with headshots of the cast.',
     'Each headshot is a printed picture with the performer’s name under or beside it.',
@@ -424,8 +410,7 @@ export const BIOS_THINKING_LEVEL = ThinkingLevel.MEDIUM;
  * Bio pages are dense, small print. At the usual detail, models sometimes left out every italic on
  * a page and misread more words.
  */
-export const BIOS_MEDIA_RESOLUTION =
-  PartMediaResolutionLevel.MEDIA_RESOLUTION_ULTRA_HIGH;
+export const BIOS_MEDIA_RESOLUTION = PartMediaResolutionLevel.MEDIA_RESOLUTION_ULTRA_HIGH;
 
 function getBiosPrompt(knownNames: string[]): string {
   if (!knownNames.length) return BIOS_PROMPT;
@@ -446,11 +431,7 @@ const looseLetters = (text: string) =>
  * Takes the header off a bio copied whole: the name, however it's capitalized, then the roles and
  * pronouns in parentheses, or the role in italics. Text that doesn't start with the name is kept.
  */
-export function removeBioHeader(
-  text: string,
-  name: string,
-  role: string,
-): string {
+export function removeBioHeader(text: string, name: string, role: string): string {
   const target = looseLetters(name);
   if (!target) return text;
   // The shortest start of the text with the name's letters, ending at the end of a word
@@ -565,22 +546,16 @@ function parseResponse<T>(text: string | undefined, schema: z.ZodType<T>): T {
  * Reads the AI's reply to the headshots prompt. Drops any headshot without a name, or whose
  * corners enclose nothing, since it can't be cropped.
  */
-export function parseHeadshotsResponse(
-  text: string | undefined,
-): FoundHeadshot[] {
-  return parseResponse(text, ZHeadshotsResponse).headshots.flatMap(
-    ({ name, corners }) => {
-      const tidiedName = tidyName(name);
-      const found = toCorners(corners);
-      return found && tidiedName ? [{ name: tidiedName, corners: found }] : [];
-    },
-  );
+export function parseHeadshotsResponse(text: string | undefined): FoundHeadshot[] {
+  return parseResponse(text, ZHeadshotsResponse).headshots.flatMap(({ name, corners }) => {
+    const tidiedName = tidyName(name);
+    const found = toCorners(corners);
+    return found && tidiedName ? [{ name: tidiedName, corners: found }] : [];
+  });
 }
 
 /** Reads the AI's reply to the cast list prompt. Drops any row without a name. */
-export function parseCastListResponse(
-  text: string | undefined,
-): Omit<FindCastListResult, 'model'> {
+export function parseCastListResponse(text: string | undefined): Omit<FindCastListResult, 'model'> {
   const { roles, skipped } = parseResponse(text, ZCastListResponse);
   // An accent can be stored in two ways that look the same, and NFC is the one keyboards type.
   // Without this, a name could look identical to a cast member's and not match it.
@@ -597,9 +572,7 @@ export function parseCastListResponse(
  * Reads the AI's reply to the bios prompt, beginning each bio with the person's first name where
  * its text carries on from the header. Drops any bio without a name or text.
  */
-export function parseBiosResponse(
-  text: string | undefined,
-): Pick<FindBiosResult, 'bios'> {
+export function parseBiosResponse(text: string | undefined): Pick<FindBiosResult, 'bios'> {
   const { bios } = parseResponse(text, ZBiosResponse);
   // See `parseCastListResponse` for why NFC
   const tidy = (value: string) => tidyName(value.normalize('NFC'));
@@ -636,14 +609,12 @@ function getReachedLimits(error: unknown): string[] {
 
 /** Whether the same request could work in a moment */
 function isTemporary(error: unknown): boolean {
-  if (error instanceof ApiError)
-    return error.status === 408 || error.status >= 500;
+  if (error instanceof ApiError) return error.status === 408 || error.status >= 500;
   if (!(error instanceof Error)) return false;
   // The request timed out, or `fetch` couldn't connect or lost the connection
   return (
     ['AbortError', 'TimeoutError'].includes(error.name) ||
-    (error instanceof TypeError &&
-      /fetch failed|terminated/.test(error.message))
+    (error instanceof TypeError && /fetch failed|terminated/.test(error.message))
   );
 }
 
@@ -652,9 +623,7 @@ const isOverloaded = (error: AiUnavailableError | AiResponseError) =>
 
 /** Sorts out why a request failed, keeping the original error as the cause */
 function toUnavailableError(error: unknown): AiUnavailableError {
-  let reason: AiUnavailableReason = isTemporary(error)
-    ? 'overloaded'
-    : 'failed';
+  let reason: AiUnavailableReason = isTemporary(error) ? 'overloaded' : 'failed';
   if (error instanceof ApiError && error.status === 429) {
     reason = error.message.includes('PerDay') ? 'dayLimit' : 'minuteLimit';
   }
@@ -706,12 +675,7 @@ function getErrorToShow(
   // Asking again right away often gets a readable reply
   const unreadable = errors.find((error) => error instanceof AiResponseError);
   if (unreadable) return unreadable;
-  const order: AiUnavailableReason[] = [
-    'overloaded',
-    'minuteLimit',
-    'dayLimit',
-    'failed',
-  ];
+  const order: AiUnavailableReason[] = ['overloaded', 'minuteLimit', 'dayLimit', 'failed'];
   const [soonest] = errors
     .filter((error) => error instanceof AiUnavailableError)
     .toSorted((a, b) => order.indexOf(a.reason) - order.indexOf(b.reason));
@@ -725,10 +689,7 @@ function createAiService(config: AiConfig) {
   function getClient(): AiClient {
     if (client) return client;
     if (!config.apiKey) {
-      throw new AiUnavailableError(
-        'failed',
-        'The GEMINI_API_KEY environment variable is missing',
-      );
+      throw new AiUnavailableError('failed', 'The GEMINI_API_KEY environment variable is missing');
     }
     client = createGeminiClient(config.apiKey);
     return client;
@@ -843,9 +804,7 @@ function createAiService(config: AiConfig) {
             ...(error.cause ? [error.cause] : []),
           );
         } else if (signal?.aborted) {
-          log.info(
-            `${label} was cancelled after ${formatSecondsSince(started)}`,
-          );
+          log.info(`${label} was cancelled after ${formatSecondsSince(started)}`);
         }
         throw error;
       }
@@ -865,8 +824,7 @@ function createAiService(config: AiConfig) {
     for (const [round, delay] of delays.entries()) {
       const isLastRound = round === delays.length - 1;
       // Whether the backups wait for a later round, while the first model may answer in a moment
-      const holdsBackOthers =
-        prefersFirst && !isLastRound && models.includes(first);
+      const holdsBackOthers = prefersFirst && !isLastRound && models.includes(first);
       if (deadline - Date.now() < delay + MIN_TRY_MS) {
         log.warn('Too little time left to try again');
         break;
@@ -881,28 +839,20 @@ function createAiService(config: AiConfig) {
       for (const [i, model] of models.entries()) {
         const timeLeft = deadline - Date.now();
         if (timeLeft < MIN_TRY_MS) break;
-        const leavesTimeForOthers =
-          prefersFirst && model === first && models.length > 1;
+        const leavesTimeForOthers = prefersFirst && model === first && models.length > 1;
         const timeoutMs = Math.min(
           FAST_REQUEST_TIMEOUT_MS,
           leavesTimeForOthers ? timeLeft - BACKUP_RESERVE_MS : timeLeft,
         );
         if (timeoutMs < MIN_TRY_MS) {
-          log.info(
-            `Too little time left to try ${model} and still try the others`,
-          );
+          log.info(`Too little time left to try ${model} and still try the others`);
           continue;
         }
         if (i > 0) log.info(`Switching to ${model}`);
         try {
           return await tryModel(model, timeoutMs);
         } catch (error) {
-          if (
-            !(
-              error instanceof AiUnavailableError ||
-              error instanceof AiResponseError
-            )
-          )
+          if (!(error instanceof AiUnavailableError || error instanceof AiResponseError))
             throw error;
           errors.set(model, error);
           // Only busy, so it's tried again before the backups. A limit or other failure won't pass.
@@ -917,9 +867,7 @@ function createAiService(config: AiConfig) {
       });
       if (!models.length) throw getErrorToShow([...errors.values()]);
     }
-    throw (
-      findBlocked([...errors.values()]) ?? new AiUnavailableError('overloaded')
-    );
+    throw findBlocked([...errors.values()]) ?? new AiUnavailableError('overloaded');
   }
 
   /**
@@ -954,16 +902,8 @@ function createAiService(config: AiConfig) {
       `Started with ${photos} and ${formatCount(options.knownNames?.length ?? 0, 'known name')}`,
     );
     try {
-      const { result, model } = await generateForTask(
-        task,
-        options,
-        log,
-        request,
-        parse,
-      );
-      log.info(
-        `Finished in ${formatSecondsSince(started)}: ${describe(result)} from ${model}`,
-      );
+      const { result, model } = await generateForTask(task, options, log, request, parse);
+      log.info(`Finished in ${formatSecondsSince(started)}: ${describe(result)} from ${model}`);
       return { ...result, model };
     } catch (error) {
       const time = formatSecondsSince(started);
@@ -1087,11 +1027,7 @@ function createAiService(config: AiConfig) {
       });
       return {
         ...result,
-        isBackupModel: isBackupModel(
-          'bios',
-          result.model,
-          options.model ?? config.models?.bios,
-        ),
+        isBackupModel: isBackupModel('bios', result.model, options.model ?? config.models?.bios),
       };
     },
   };
@@ -1112,8 +1048,7 @@ export function createGeminiClient(apiKey: string): AiClient {
       const thinking = usage?.thoughtsTokenCount ?? 0;
       // A blocked prompt has no candidates, so its reason is given separately
       const stopReason =
-        response.promptFeedback?.blockReason ??
-        response.candidates?.[0]?.finishReason;
+        response.promptFeedback?.blockReason ?? response.candidates?.[0]?.finishReason;
       return {
         text: response.text,
         ...(stopReason && { stopReason }),
@@ -1135,12 +1070,8 @@ export function createGeminiClient(apiKey: string): AiClient {
  */
 function getDefaultClient(): AiClient | undefined {
   const { GEMINI_API_KEY, GEMINI_CACHE_DIR, NODE_ENV } = process.env;
-  if (!GEMINI_API_KEY || !GEMINI_CACHE_DIR || NODE_ENV === 'production')
-    return undefined;
-  return createCachingAiClient(
-    createGeminiClient(GEMINI_API_KEY),
-    GEMINI_CACHE_DIR,
-  );
+  if (!GEMINI_API_KEY || !GEMINI_CACHE_DIR || NODE_ENV === 'production') return undefined;
+  return createCachingAiClient(createGeminiClient(GEMINI_API_KEY), GEMINI_CACHE_DIR);
 }
 
 /**

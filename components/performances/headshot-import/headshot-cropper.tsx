@@ -55,10 +55,7 @@ interface HeadshotCropperProps {
   shape: CropShape;
   title: string;
   /** Receives the new outline on the page, and the headshot cropped with it */
-  onCrop: (
-    shape: CropShape,
-    rendered: { image: File; context: File | null },
-  ) => Promise<void>;
+  onCrop: (shape: CropShape, rendered: { image: File; context: File | null }) => Promise<void>;
   onCancel: () => void;
   onUnreadable: () => void;
 }

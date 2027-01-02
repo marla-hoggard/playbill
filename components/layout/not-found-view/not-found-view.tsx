@@ -8,11 +8,7 @@ interface NotFoundViewProps {
   backLabel: string;
 }
 
-export function NotFoundView({
-  title,
-  backHref,
-  backLabel,
-}: NotFoundViewProps) {
+export function NotFoundView({ title, backHref, backLabel }: NotFoundViewProps) {
   return (
     <section className={styles.notFound}>
       <h1 className={styles.title}>{title}</h1>

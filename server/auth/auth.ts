@@ -115,7 +115,10 @@ function createAuth(db: Db, { allowedSignupEmails }: CreateAuthOptions = {}) {
     logger: {
       // Better Auth logs failed queries whole, which would put session tokens in the logs
       log(level, message, ...details) {
-        console[level](`[Better Auth] ${hideQueryValues(message)}`, ...details.map(hideQueryValues));
+        console[level](
+          `[Better Auth] ${hideQueryValues(message)}`,
+          ...details.map(hideQueryValues),
+        );
       },
     },
     advanced: {

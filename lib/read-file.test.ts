@@ -38,9 +38,7 @@ describe('copyToMemory', () => {
 
   it('rejects when the file stays unreadable', async () => {
     const photo = createPhoto();
-    const read = vi
-      .spyOn(photo, 'arrayBuffer')
-      .mockRejectedValue(notReadable());
+    const read = vi.spyOn(photo, 'arrayBuffer').mockRejectedValue(notReadable());
 
     await expect(copyToMemory(photo)).rejects.toThrow('No access');
     expect(read).toHaveBeenCalledTimes(3);

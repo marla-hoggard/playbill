@@ -149,12 +149,16 @@ export default function BioImport({ performanceId, performanceName, castMembers 
         name={name}
         matches={getMatches(name)}
         decision={getDecision(decisions, name)}
-        linkedElsewhere={new Set([...getLinkedElsewhere(decisions, name, addedNames), ...peopleInCast])}
+        linkedElsewhere={
+          new Set([...getLinkedElsewhere(decisions, name, addedNames), ...peopleInCast])
+        }
         disabled={isBusy}
         onLink={(match) => setDecisions((current) => linkPerson(current, name, match))}
         onUnlink={() => setDecisions((current) => unlinkPerson(current, name))}
         onReject={(match) => setDecisions((current) => rejectPerson(current, name, match))}
-        onUnreject={(personId) => setDecisions((current) => unrejectPerson(current, name, personId))}
+        onUnreject={(personId) =>
+          setDecisions((current) => unrejectPerson(current, name, personId))
+        }
       />
     );
 
@@ -167,7 +171,9 @@ export default function BioImport({ performanceId, performanceName, castMembers 
           name.
         </p>
         <div className={styles.actions}>
-          <ButtonLink href={`/performances/${performanceId}/cast/headshots`}>Import headshots</ButtonLink>
+          <ButtonLink href={`/performances/${performanceId}/cast/headshots`}>
+            Import headshots
+          </ButtonLink>
           <ButtonLink href={`/performances/${performanceId}/cast/edit#roles`} variant="secondary">
             Edit cast
           </ButtonLink>
@@ -268,7 +274,9 @@ export default function BioImport({ performanceId, performanceName, castMembers 
     } catch (readError) {
       if (controller.signal.aborted) return;
       console.error('Could not read the bios:', readError);
-      setImportError(readError instanceof Error ? readError.message : 'Something went wrong. Please try again.');
+      setImportError(
+        readError instanceof Error ? readError.message : 'Something went wrong. Please try again.',
+      );
     } finally {
       if (!controller.signal.aborted) setStatus('idle');
     }
@@ -315,9 +323,9 @@ export default function BioImport({ performanceId, performanceName, castMembers 
       <section className={styles.section}>
         <h2 className={styles.heading}>Import from photos</h2>
         <p className={styles.intro}>
-          Take or choose a photo of each bio page, in page order, including any inserts. The AI fills
-          in the bios below for you to check. Saving replaces the bios of the people on these pages,
-          and leaves everyone else as they are.
+          Take or choose a photo of each bio page, in page order, including any inserts. The AI
+          fills in the bios below for you to check. Saving replaces the bios of the people on these
+          pages, and leaves everyone else as they are.
         </p>
         {photos.length > 0 && (
           // Focusable, so it can be scrolled with the keyboard
@@ -383,9 +391,9 @@ export default function BioImport({ performanceId, performanceName, castMembers 
         </div>
         {readBy?.ai?.isBackupModel && status !== 'reading' && (
           <p className={styles.notice}>
-            The main model couldn’t read these pages, so the backup model, {readBy.ai.model}, read these pages.
-            It reads bios less accurately, especially italics, so check each one closely, or read
-            the pages again later to try the main model.
+            The main model couldn’t read these pages, so the backup model, {readBy.ai.model}, read
+            these pages. It reads bios less accurately, especially italics, so check each one
+            closely, or read the pages again later to try the main model.
           </p>
         )}
         {importError && (
@@ -417,7 +425,11 @@ export default function BioImport({ performanceId, performanceName, castMembers 
               autoFocus
             />
             <div className={styles.actions}>
-              <Button size="sm" disabled={isBusy || !pasted.trim()} onClick={() => readPasted(pasted)}>
+              <Button
+                size="sm"
+                disabled={isBusy || !pasted.trim()}
+                onClick={() => readPasted(pasted)}
+              >
                 {status === 'pasting' ? 'Filling in…' : 'Fill in the bios'}
               </Button>
               <Button size="sm" variant="secondary" disabled={isBusy} onClick={closePaste}>
@@ -467,12 +479,18 @@ export default function BioImport({ performanceId, performanceName, castMembers 
                 key={other.key}
                 other={other}
                 castMembers={castMembers}
-                givenTo={other.target.type === 'member' ? membersById.get(other.target.memberId) : undefined}
+                givenTo={
+                  other.target.type === 'member'
+                    ? membersById.get(other.target.memberId)
+                    : undefined
+                }
                 error={showErrors ? otherErrors[other.key] : undefined}
                 match={renderMatch(other)}
                 onRetarget={(target) => retarget(other.key, target)}
                 onChange={(bio) =>
-                  setOthers((current) => current.map((item) => (item.key === other.key ? { ...item, bio } : item)))
+                  setOthers((current) =>
+                    current.map((item) => (item.key === other.key ? { ...item, bio } : item)),
+                  )
                 }
               />
             ))}
@@ -494,14 +512,24 @@ export default function BioImport({ performanceId, performanceName, castMembers 
           {changedCount ? 'Cancel' : 'Done'}
         </Button>
         <Button disabled={isBusy || !changedCount} onClick={save}>
-          {status === 'saving' ? 'Saving…' : changedCount ? `Save ${countBios(changedCount)}` : 'No changes'}
+          {status === 'saving'
+            ? 'Saving…'
+            : changedCount
+              ? `Save ${countBios(changedCount)}`
+              : 'No changes'}
         </Button>
       </div>
     </div>
   );
 }
 
-function Header({ performanceId, performanceName }: { performanceId: string; performanceName: string }) {
+function Header({
+  performanceId,
+  performanceName,
+}: {
+  performanceId: string;
+  performanceName: string;
+}) {
   return (
     <header>
       <EditTitle title="Bios" performanceId={performanceId} performanceName={performanceName} />
@@ -536,7 +564,9 @@ function BioEditor({ row, isPasted, disabled, onChange, onRestore }: BioEditorPr
       <div className={styles.bioHeader}>
         <span className={styles.name}>{nameAsBilled}</span>
         {read?.role && <span className={styles.role}>{read.role}</span>}
-        {read && read.name !== nameAsBilled && <span className={styles.role}>Read as “{read.name}”</span>}
+        {read && read.name !== nameAsBilled && (
+          <span className={styles.role}>Read as “{read.name}”</span>
+        )}
         {read && <Badge>{isPasted ? 'Pasted' : 'From the photo'}</Badge>}
         {changed && (
           <Badge variant="warning">
@@ -591,7 +621,15 @@ interface OtherBioEditorProps {
 }
 
 /** A bio for someone who isn't in the cast, left out unless the user places it */
-function OtherBioEditor({ other, castMembers, givenTo, error, match, onRetarget, onChange }: OtherBioEditorProps) {
+function OtherBioEditor({
+  other,
+  castMembers,
+  givenTo,
+  error,
+  match,
+  onRetarget,
+  onChange,
+}: OtherBioEditorProps) {
   const { key, name, role, bio, target } = other;
   const value = target.type === 'member' ? target.memberId : target.type;
 
@@ -608,7 +646,11 @@ function OtherBioEditor({ other, castMembers, givenTo, error, match, onRetarget,
         inline
         value={value}
         onChange={(chosen) =>
-          onRetarget(chosen === 'none' || chosen === 'new' ? { type: chosen } : { type: 'member', memberId: chosen })
+          onRetarget(
+            chosen === 'none' || chosen === 'new'
+              ? { type: chosen }
+              : { type: 'member', memberId: chosen },
+          )
         }
       >
         <option value="none">No, leave it out</option>
@@ -628,7 +670,9 @@ function OtherBioEditor({ other, castMembers, givenTo, error, match, onRetarget,
       )}
       {target.type === 'member' && (
         <p className={styles.hint}>
-          {givenTo ? `Now in ${givenTo.nameAsBilled}’s bio above.` : 'Now in a cast member’s bio above.'}
+          {givenTo
+            ? `Now in ${givenTo.nameAsBilled}’s bio above.`
+            : 'Now in a cast member’s bio above.'}
         </p>
       )}
       {match}

@@ -3,6 +3,7 @@
 # Project Basics
 
 - This repo uses `pnpm`. Never run `npm` or `yarn` commands in it.
+- Prettier formats this repo, with the rules in `.prettierrc`. After changing files, run `pnpm exec prettier --write <files>` on the ones you changed.
 - The original plans are in `docs/plans/`: `complete-implementation.md` (overall) and `crud-implementation.md` (expands the CRUD steps). Treat them as a big-picture guide to goals and upcoming work, not as fact: parts are outdated. Where they disagree with the code or this file, the code and this file win.
 
 # Architecture Patterns (established during implementation)

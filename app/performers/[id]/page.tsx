@@ -13,11 +13,7 @@ export async function generateMetadata({
   return { title: performer.canonicalName };
 }
 
-export default function PerformerPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default function PerformerPage({ params }: { params: Promise<{ id: string }> }) {
   return (
     <Suspense fallback={<p>Loading...</p>}>
       <PerformerDetail params={params} />
@@ -25,11 +21,7 @@ export default function PerformerPage({
   );
 }
 
-async function PerformerDetail({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+async function PerformerDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const performer = await getPerformerOr404(id);
 

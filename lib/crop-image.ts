@@ -1,10 +1,4 @@
-import {
-  canvasToJpeg,
-  drawToCanvas,
-  fitWithin,
-  getContext,
-  MAX_EDGE_PX,
-} from '@/lib/resize-image';
+import { canvasToJpeg, drawToCanvas, fitWithin, getContext, MAX_EDGE_PX } from '@/lib/resize-image';
 import type { CropShape, CurvePoint, Point } from '@/types/image';
 
 // Defined with the other image types, so saved shapes can be checked
@@ -182,11 +176,7 @@ function crossProduct(a: Point, b: Point, c: Point): number {
   return (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
 }
 
-function replacePoint(
-  points: FourPoints,
-  index: number,
-  point: Point,
-): FourPoints {
+function replacePoint(points: FourPoints, index: number, point: Point): FourPoints {
   const [a, b, c, d] = points;
   return [
     index === 0 ? point : a,
@@ -214,14 +204,11 @@ function createSmoothCurve(points: Point[]): (x: number) => number {
     const segment = segments[index];
     const neighbor = segments[neighborIndex] ?? segment;
     const tangent =
-      ((2 * segment.width + neighbor.width) * segment.slope -
-        segment.width * neighbor.slope) /
+      ((2 * segment.width + neighbor.width) * segment.slope - segment.width * neighbor.slope) /
       (segment.width + neighbor.width);
     if (tangent * segment.slope <= 0) return 0;
     const limit = 3 * Math.abs(segment.slope);
-    return segment.slope * neighbor.slope <= 0
-      ? clamp(tangent, -limit, limit)
-      : tangent;
+    return segment.slope * neighbor.slope <= 0 ? clamp(tangent, -limit, limit) : tangent;
   };
 
   const last = segments.length - 1;
@@ -233,10 +220,7 @@ function createSmoothCurve(points: Point[]): (x: number) => number {
     if (before.slope * after.slope <= 0) return 0;
     const beforeWeight = 2 * after.width + before.width;
     const afterWeight = after.width + 2 * before.width;
-    return (
-      (beforeWeight + afterWeight) /
-      (beforeWeight / before.slope + afterWeight / after.slope)
-    );
+    return (beforeWeight + afterWeight) / (beforeWeight / before.slope + afterWeight / after.slope);
   });
 
   return (x) => {
@@ -317,10 +301,7 @@ function createPerspective([p0, p1, p2, p3]: FourPoints) {
  * Returns a function from a position in the flattened rectangle to the matching one in the photo.
  * Each side's curve is added to the perspective, fading out towards the opposite side.
  */
-export function createShapeMap({
-  corners,
-  curves,
-}: CropShape): (position: Point) => Point {
+export function createShapeMap({ corners, curves }: CropShape): (position: Point) => Point {
   const perspective = createPerspective(corners);
   const [top, right, bottom, left] = curves.map(createCurveTable);
 
@@ -360,8 +341,7 @@ export function isShapeValid(shape: CropShape): boolean {
   const { corners } = shape;
   const areCornersValid = corners.every(
     (corner, i) =>
-      crossProduct(corner, corners[(i + 1) % 4], corners[(i + 2) % 4]) >
-      MIN_CORNER_CROSS_PRODUCT,
+      crossProduct(corner, corners[(i + 1) % 4], corners[(i + 2) % 4]) > MIN_CORNER_CROSS_PRODUCT,
   );
   if (!areCornersValid) return false;
 
@@ -394,9 +374,7 @@ export function getTargetPoint(
   if (target.type === 'corner') return corners[target.index];
 
   const { position, offset } = curves[target.side][target.index];
-  const straight = createPerspective(corners).toPhoto(
-    getSidePosition(target.side, position),
-  );
+  const straight = createPerspective(corners).toPhoto(getSidePosition(target.side, position));
   return { x: straight.x + offset.x, y: straight.y + offset.y };
 }
 
@@ -432,8 +410,7 @@ function moveCurvePoint(
 
   // How far along the straight side the point is in the photo, then with perspective undone
   const fraction =
-    ((point.x - start.x) * photo.width * sideX +
-      (point.y - start.y) * photo.height * sideY) /
+    ((point.x - start.x) * photo.width * sideX + (point.y - start.y) * photo.height * sideY) /
     lengthSquared;
   const startDepth = perspective.getDepth(getSidePosition(side, 0));
   const endDepth = perspective.getDepth(getSidePosition(side, 1));
@@ -446,8 +423,7 @@ function moveCurvePoint(
 
   // The distance from the straight side, at a right angle to it
   const distance =
-    ((point.y - start.y) * photo.height * sideX -
-      (point.x - start.x) * photo.width * sideY) /
+    ((point.y - start.y) * photo.height * sideX - (point.x - start.x) * photo.width * sideY) /
     lengthSquared;
   return {
     position,
@@ -491,9 +467,7 @@ export function adjustShape(
 
   const movedCurvePoint = moveCurvePoint(shape, target, moved, photo);
   const getCurve = (side: number) =>
-    side === target.side
-      ? curves[side].with(target.index, movedCurvePoint)
-      : curves[side];
+    side === target.side ? curves[side].with(target.index, movedCurvePoint) : curves[side];
   return {
     ...shape,
     curves: [getCurve(0), getCurve(1), getCurve(2), getCurve(3)],
@@ -501,21 +475,15 @@ export function adjustShape(
 }
 
 /** The size of the finished rectangle: the average distance between each pair of corners */
-export function getCroppedSize(
-  { corners }: CropShape,
-  photo: Size,
-  maxEdge = MAX_EDGE_PX,
-): Size {
+export function getCroppedSize({ corners }: CropShape, photo: Size, maxEdge = MAX_EDGE_PX): Size {
   const distance = (a: Point, b: Point) =>
     Math.hypot((a.x - b.x) * photo.width, (a.y - b.y) * photo.height);
   const [topLeft, topRight, bottomRight, bottomLeft] = corners;
 
   return fitWithin(
     {
-      width:
-        (distance(topLeft, topRight) + distance(bottomLeft, bottomRight)) / 2,
-      height:
-        (distance(topLeft, bottomLeft) + distance(topRight, bottomRight)) / 2,
+      width: (distance(topLeft, topRight) + distance(bottomLeft, bottomRight)) / 2,
+      height: (distance(topLeft, bottomLeft) + distance(topRight, bottomRight)) / 2,
     },
     maxEdge,
   );
@@ -532,8 +500,7 @@ export function createRotationMap(
   const radians = (degrees * Math.PI) / 180;
   const sin = Math.sin(radians);
   const cos = Math.cos(radians);
-  const zoom =
-    cos + Math.max(width / height, height / width) * Math.abs(sin);
+  const zoom = cos + Math.max(width / height, height / width) * Math.abs(sin);
 
   return ({ x, y }) => {
     const fromCenterX = ((x - 0.5) * width) / zoom;
@@ -551,11 +518,7 @@ export interface Pixels extends Size {
 }
 
 /** Fills `target` with the flattened, turned shape from `source`, blending the nearest pixels */
-export function straighten(
-  source: Pixels,
-  target: Pixels,
-  shape: CropShape,
-): void {
+export function straighten(source: Pixels, target: Pixels, shape: CropShape): void {
   const toPhoto = createShapeMap(shape);
   const rotate = createRotationMap(shape.rotation, target);
   const { data } = source;
@@ -581,11 +544,9 @@ export function straighten(
       const toBottom = top + 1 < source.height ? source.width * 4 : 0;
 
       for (let channel = topLeft; channel < topLeft + 4; channel++) {
-        const upper =
-          data[channel] * (1 - xWeight) + data[channel + toRight] * xWeight;
+        const upper = data[channel] * (1 - xWeight) + data[channel + toRight] * xWeight;
         const lower =
-          data[channel + toBottom] * (1 - xWeight) +
-          data[channel + toBottom + toRight] * xWeight;
+          data[channel + toBottom] * (1 - xWeight) + data[channel + toBottom + toRight] * xWeight;
         target.data[offset++] = upper * (1 - yWeight) + lower * yWeight;
       }
     }
@@ -593,15 +554,9 @@ export function straighten(
 }
 
 /** Reads a photo's pixels, shrunk to fit within `maxEdge`. Null if this browser can't read it. */
-export async function readPixels(
-  file: File,
-  maxEdge: number,
-): Promise<ImageData | null> {
+export async function readPixels(file: File, maxEdge: number): Promise<ImageData | null> {
   const canvas = await drawToCanvas(file, maxEdge);
-  return (
-    canvas &&
-    getContext(canvas).getImageData(0, 0, canvas.width, canvas.height)
-  );
+  return canvas && getContext(canvas).getImageData(0, 0, canvas.width, canvas.height);
 }
 
 /** Draws the finished image, shrunk to fit within `maxEdge` */

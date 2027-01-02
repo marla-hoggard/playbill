@@ -52,12 +52,7 @@ export const ZCropShape = z.object({
    * almost flat after that, which a single arc can't follow.
    */
   curves: z
-    .tuple([
-      z.array(ZCurvePoint),
-      z.array(ZCurvePoint),
-      z.array(ZCurvePoint),
-      z.array(ZCurvePoint),
-    ])
+    .tuple([z.array(ZCurvePoint), z.array(ZCurvePoint), z.array(ZCurvePoint), z.array(ZCurvePoint)])
     .readonly(),
   /** Degrees to turn the flattened image clockwise */
   rotation: z.number(),

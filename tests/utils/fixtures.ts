@@ -16,9 +16,7 @@ type SeenInsert = InferInsertModel<typeof schema.seen>;
  * A user row without a password. Use createAuth(testDb).api.signUpEmail instead when a test
  * needs to sign in.
  */
-export function createTestUser(
-  overrides: Partial<UserInsert> = {},
-): UserInsert {
+export function createTestUser(overrides: Partial<UserInsert> = {}): UserInsert {
   const {
     username = `user_${generateId(6)}`,
     firstName = 'Test',
@@ -40,14 +38,8 @@ export function createTestUser(
   };
 }
 
-export async function insertTestUser(
-  db: Db,
-  overrides: Partial<UserInsert> = {},
-): Promise<User> {
-  const [user] = await db
-    .insert(schema.users)
-    .values(createTestUser(overrides))
-    .returning();
+export async function insertTestUser(db: Db, overrides: Partial<UserInsert> = {}): Promise<User> {
+  const [user] = await db.insert(schema.users).values(createTestUser(overrides)).returning();
   return user;
 }
 
@@ -69,9 +61,7 @@ export function createTestPerformance(
   };
 }
 
-export function createTestPerson(
-  overrides: Partial<PersonInsert> = {},
-): PersonInsert {
+export function createTestPerson(overrides: Partial<PersonInsert> = {}): PersonInsert {
   return {
     id: generateId(),
     canonicalName: `Test Person ${generateId(4)}`,

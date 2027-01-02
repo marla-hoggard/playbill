@@ -14,10 +14,7 @@ export interface TimeInputProps {
 type Period = 'AM' | 'PM';
 
 const HOURS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-const MINUTES = [
-  '00', '05', '10', '15', '20', '25', '30', '35', '40', '45',
-  '50', '55',
-];
+const MINUTES = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'];
 
 function pad(number: number): string {
   return number.toString().padStart(2, '0');
@@ -72,9 +69,7 @@ export default function TimeInput({
           id={`${id}-hour`}
           name={`${id}-hour`}
           value={hour12}
-          onChange={(event) =>
-            handleChange(Number(event.target.value), minute, period)
-          }
+          onChange={(event) => handleChange(Number(event.target.value), minute, period)}
           required={required}
         >
           {HOURS.map((hour) => (
@@ -88,9 +83,7 @@ export default function TimeInput({
           id={`${id}-minute`}
           name={`${id}-minute`}
           value={minute}
-          onChange={(event) =>
-            handleChange(hour12, event.target.value, period)
-          }
+          onChange={(event) => handleChange(hour12, event.target.value, period)}
           required={required}
         >
           {MINUTES.map((min) => (
@@ -103,9 +96,7 @@ export default function TimeInput({
           id={`${id}-period`}
           name={`${id}-period`}
           value={period}
-          onChange={(event) =>
-            handleChange(hour12, minute, event.target.value as Period)
-          }
+          onChange={(event) => handleChange(hour12, minute, event.target.value as Period)}
           required={required}
         >
           <option value="AM">AM</option>

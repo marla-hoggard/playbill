@@ -11,7 +11,12 @@
   border-radius: 8px;
   cursor: pointer;
   outline: none;
-  transition: opacity 0.2s, transform 0.1s, background-color 0.2s, color 0.2s, border-color 0.2s;
+  transition:
+    opacity 0.2s,
+    transform 0.1s,
+    background-color 0.2s,
+    color 0.2s,
+    border-color 0.2s;
 
   &:not(:disabled) {
     &:hover {

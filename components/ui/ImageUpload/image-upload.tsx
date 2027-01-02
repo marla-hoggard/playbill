@@ -2,11 +2,7 @@
 
 import { useCallback, useId, useRef, useState } from 'react';
 import Image from 'next/image';
-import {
-  Camera as CameraIcon,
-  Crop as CropIcon,
-  ImagePlus as ImagePlusIcon,
-} from 'lucide-react';
+import { Camera as CameraIcon, Crop as CropIcon, ImagePlus as ImagePlusIcon } from 'lucide-react';
 import Button from '@/components/ui/Button/button';
 import ImageCropper from '@/components/ui/ImageCropper/image-cropper';
 import { type CropShape, cropImage, DEFAULT_CROP_SHAPE } from '@/lib/crop-image';
@@ -84,9 +80,7 @@ export default function ImageUpload({
     setIsLoadingSaved(true);
     try {
       // Through the loader so the browser gets a format it can read, whatever was uploaded
-      const response = await fetch(
-        imageLoader({ src: savedUrl, width: 2000, quality: 90 }),
-      );
+      const response = await fetch(imageLoader({ src: savedUrl, width: 2000, quality: 90 }));
       if (!response.ok) {
         throw new Error(`Loading the image failed (${response.status})`);
       }
@@ -152,13 +146,7 @@ export default function ImageUpload({
       )}
 
       {/* Unnamed, so the files aren't included when the surrounding form is submitted */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        hidden
-        onChange={handleFile}
-      />
+      <input ref={fileInputRef} type="file" accept="image/*" hidden onChange={handleFile} />
       {/* `capture` opens the camera directly. It's a separate input because some Android
           browsers offer only the photo library without it, and only the camera with it. */}
       <input
@@ -187,8 +175,7 @@ export default function ImageUpload({
           loading={isReadingFile}
           onClick={() => fileInputRef.current?.click()}
         >
-          <ImagePlusIcon size={16} aria-hidden />{' '}
-          {value ? 'Replace photo' : 'Choose photo'}
+          <ImagePlusIcon size={16} aria-hidden /> {value ? 'Replace photo' : 'Choose photo'}
         </Button>
         {typeof value === 'string' && (
           <Button
@@ -206,20 +193,13 @@ export default function ImageUpload({
             variant="secondary"
             size="sm"
             disabled={isDisabled}
-            onClick={() =>
-              openCropper(currentSource.original, currentSource.shape)
-            }
+            onClick={() => openCropper(currentSource.original, currentSource.shape)}
           >
             <CropIcon size={16} aria-hidden /> Adjust crop
           </Button>
         )}
         {value && (
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={isDisabled}
-            onClick={handleRemove}
-          >
+          <Button variant="ghost" size="sm" disabled={isDisabled} onClick={handleRemove}>
             Remove photo
           </Button>
         )}
@@ -278,9 +258,7 @@ function FilePreview({ file }: { file: File }) {
   // Some browsers can't display every format a phone can save, such as HEIC.
   // The upload still works, because Cloudinary converts the image.
   if (failedFile === file) {
-    return (
-      <p className={styles.noPreview}>{file.name} (preview not available)</p>
-    );
+    return <p className={styles.noPreview}>{file.name} (preview not available)</p>;
   }
 
   return (

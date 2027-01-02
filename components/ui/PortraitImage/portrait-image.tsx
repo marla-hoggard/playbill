@@ -47,11 +47,7 @@ export default function PortraitImage({
   // With an image, the <img> alt carries the label. The fallback is
   // labelled as a whole, so screen readers don't spell out initials.
   const a11yProps =
-    alt === ''
-      ? { 'aria-hidden': true }
-      : showImage
-        ? {}
-        : { role: 'img', 'aria-label': alt };
+    alt === '' ? { 'aria-hidden': true } : showImage ? {} : { role: 'img', 'aria-label': alt };
 
   return (
     <span

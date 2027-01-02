@@ -45,10 +45,7 @@ export const unlinkPerson = (decisions: MatchDecisions, name: string) =>
 export const rejectPerson = (decisions: MatchDecisions, name: string, match: PersonMatch) =>
   setDecision(decisions, name, (decision) => ({
     ...(decision.linked?.personId !== match.personId && { linked: decision.linked }),
-    rejected: [
-      ...decision.rejected.filter(({ personId }) => personId !== match.personId),
-      match,
-    ],
+    rejected: [...decision.rejected.filter(({ personId }) => personId !== match.personId), match],
   }));
 
 /** Takes back a "Not them" that hasn't been saved, so that person is suggested again */

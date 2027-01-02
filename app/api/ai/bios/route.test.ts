@@ -22,7 +22,10 @@ const testDb = getTestDb();
 function biosRequest(performanceId: string, pages = [1]) {
   const body = new FormData();
   for (const page of pages) {
-    body.append('image', new File([new Uint8Array([page])], `page-${page}.jpg`, { type: 'image/jpeg' }));
+    body.append(
+      'image',
+      new File([new Uint8Array([page])], `page-${page}.jpg`, { type: 'image/jpeg' }),
+    );
   }
   body.append('performanceId', performanceId);
   return new Request('http://localhost:3000/api/ai/bios', { method: 'POST', body });
@@ -95,7 +98,9 @@ describe('POST /api/ai/bios', () => {
     body.append('image', new File(['hi'], 'notes.txt', { type: 'text/plain' }));
     body.append('performanceId', 'any');
 
-    const response = await POST(new Request('http://localhost:3000/api/ai/bios', { method: 'POST', body }));
+    const response = await POST(
+      new Request('http://localhost:3000/api/ai/bios', { method: 'POST', body }),
+    );
 
     expect(response.status).toBe(400);
   });

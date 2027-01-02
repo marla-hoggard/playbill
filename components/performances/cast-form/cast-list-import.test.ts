@@ -59,11 +59,14 @@ describe('importCastList', () => {
     ['Ensemble', true],
     ['Ensemble / Swing', true],
     ['Omara', true],
-  ])('should mark the role "%s" as performed: %s, and never as an understudy', (role, performed) => {
-    const { roles } = importCastList(EMPTY, [{ role, name: 'Jane Doe' }], REPLACE);
+  ])(
+    'should mark the role "%s" as performed: %s, and never as an understudy',
+    (role, performed) => {
+      const { roles } = importCastList(EMPTY, [{ role, name: 'Jane Doe' }], REPLACE);
 
-    expect(roles).toMatchObject([{ performed, isUnderstudy: false }]);
-  });
+      expect(roles).toMatchObject([{ performed, isUnderstudy: false }]);
+    },
+  );
 
   it('should give roles to the saved member with the same name, whatever its case', () => {
     const cast = importCastList(
@@ -234,7 +237,9 @@ describe('combineMembers', () => {
 
     const combined = combineMembers(cast, similar, 'Chloë Cheers');
 
-    expect(combined.members).toEqual([{ ...saved('m1', 'Chloe Cheers'), nameAsBilled: 'Chloë Cheers' }]);
+    expect(combined.members).toEqual([
+      { ...saved('m1', 'Chloe Cheers'), nameAsBilled: 'Chloë Cheers' },
+    ]);
     expect(combined.roles).toEqual([
       credit('r1', 'm1', 'Ensemble', { performed: false }),
       credit('r3', 'm1', 'Younger Allie'),

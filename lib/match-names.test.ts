@@ -10,8 +10,7 @@ import {
 } from './match-names';
 import { areNicknames, getNicknames } from './nicknames';
 
-const toMembers = (...names: string[]) =>
-  names.map((nameAsBilled) => ({ nameAsBilled }));
+const toMembers = (...names: string[]) => names.map((nameAsBilled) => ({ nameAsBilled }));
 
 describe('findByName', () => {
   it.each([
@@ -41,17 +40,17 @@ describe('findByName', () => {
   });
 
   it('should not guess between several loose matches', () => {
-    expect(
-      findByName('Josè Cruz', toMembers('José Cruz', 'Jose Cruz')),
-    ).toBeUndefined();
+    expect(findByName('Josè Cruz', toMembers('José Cruz', 'Jose Cruz'))).toBeUndefined();
   });
 });
 
 describe('parseNames', () => {
   it('should read one name per line, skipping blanks and repeats', () => {
-    expect(
-      parseNames('Jane Doe\r\n\n  Al Carter,  Jr. \njane doe\nBex'),
-    ).toEqual(['Jane Doe', 'Al Carter, Jr.', 'Bex']);
+    expect(parseNames('Jane Doe\r\n\n  Al Carter,  Jr. \njane doe\nBex')).toEqual([
+      'Jane Doe',
+      'Al Carter, Jr.',
+      'Bex',
+    ]);
   });
 
   it('should read names separated by commas, on one line or several', () => {
@@ -64,9 +63,12 @@ describe('parseNames', () => {
   });
 
   it('should keep a suffix after a comma with its name', () => {
-    expect(
-      parseNames('Al Carter, Jr., Jane Doe, sr, Max Fox,III\nLee Park, II.'),
-    ).toEqual(['Al Carter, Jr.', 'Jane Doe, sr', 'Max Fox, III', 'Lee Park, II.']);
+    expect(parseNames('Al Carter, Jr., Jane Doe, sr, Max Fox,III\nLee Park, II.')).toEqual([
+      'Al Carter, Jr.',
+      'Jane Doe, sr',
+      'Max Fox, III',
+      'Lee Park, II.',
+    ]);
   });
 
   it('should return nothing for blank text', () => {
@@ -81,7 +83,7 @@ describe('tidyName', () => {
     ['Takia “Tiki ” Hopson', 'Takia “Tiki” Hopson'],
     ['Takia " Tiki " Hopson', 'Takia "Tiki" Hopson'],
     ['Takia ‘ Tiki ’ Hopson', 'Takia ‘Tiki’ Hopson'],
-    ["Irving Aday O’Connor", "Irving Aday O’Connor"],
+    ['Irving Aday O’Connor', 'Irving Aday O’Connor'],
     ["Calvin L'mont Cooper", "Calvin L'mont Cooper"],
     ['John Smith Iv', 'John Smith IV'],
     ['John Smith, Iii', 'John Smith, III'],

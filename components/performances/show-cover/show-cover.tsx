@@ -5,11 +5,5 @@ import PortraitImage, {
 
 /** A thumbnail of a show's playbill cover. Falls back to a theater icon. */
 export function ShowCover(props: Omit<PortraitImageProps, 'fallback' | 'fitFrame'>) {
-  return (
-    <PortraitImage
-      {...props}
-      fitFrame
-      fallback={<TheaterIcon size={24} aria-hidden />}
-    />
-  );
+  return <PortraitImage {...props} fitFrame fallback={<TheaterIcon size={24} aria-hidden />} />;
 }

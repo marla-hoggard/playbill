@@ -83,7 +83,10 @@ export function toGrayImage(rgba: ArrayLike<number>, width: number, height: numb
 export function snapCorners(
   image: GrayImage,
   corners: Corners,
-  { searchFraction = DEFAULT_SEARCH_FRACTION, minContrast = DEFAULT_MIN_CONTRAST }: SnapOptions = {},
+  {
+    searchFraction = DEFAULT_SEARCH_FRACTION,
+    minContrast = DEFAULT_MIN_CONTRAST,
+  }: SnapOptions = {},
 ): SnapResult {
   const px = corners.map(({ x, y }) => ({ x: x * image.width, y: y * image.height }));
   const center = {
@@ -95,8 +98,15 @@ export function snapCorners(
   const sides = px.map((from, i): Line => {
     const to = px[(i + 1) % 4];
     // The picture's size across this side: the average length of the two sides next to it
-    const across = (distance(px[(i + 1) % 4], px[(i + 2) % 4]) + distance(px[(i + 3) % 4], from)) / 2;
-    const found = findEdge(image, { from, to }, center, Math.max(4, Math.round(searchFraction * across)), minContrast);
+    const across =
+      (distance(px[(i + 1) % 4], px[(i + 2) % 4]) + distance(px[(i + 3) % 4], from)) / 2;
+    const found = findEdge(
+      image,
+      { from, to },
+      center,
+      Math.max(4, Math.round(searchFraction * across)),
+      minContrast,
+    );
     if (found) snappedSides++;
     return found ?? { from, to };
   });
@@ -132,7 +142,10 @@ function findEdge(
 ): Line | null {
   const length = distance(side.from, side.to);
   if (length < 1) return null;
-  const direction = { x: (side.to.x - side.from.x) / length, y: (side.to.y - side.from.y) / length };
+  const direction = {
+    x: (side.to.x - side.from.x) / length,
+    y: (side.to.y - side.from.y) / length,
+  };
   let normal = { x: -direction.y, y: direction.x };
   const middle = { x: (side.from.x + side.to.x) / 2, y: (side.from.y + side.to.y) / 2 };
   if (normal.x * (middle.x - center.x) + normal.y * (middle.y - center.y) < 0) {
@@ -166,7 +179,10 @@ function findEdge(
   const tied = fine.filter(({ score }) => score >= top * 0.98);
   const average = (pick: (c: { a: number; b: number }) => number) =>
     tied.reduce((sum, c) => sum + pick(c), 0) / tied.length;
-  return shifted(average((c) => c.a), average((c) => c.b));
+  return shifted(
+    average((c) => c.a),
+    average((c) => c.b),
+  );
 }
 
 /** The average of how much brighter the image is just outside `line` than just inside it */

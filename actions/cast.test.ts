@@ -175,7 +175,10 @@ describe('importBios', () => {
     vi.mocked(headers).mockResolvedValue(new Headers());
 
     const url = await getRedirectUrl(
-      importBios({ performanceId, members: [{ nameAsBilled: 'Jane Doe', castMemberId: janeId, bio: 'Jane bio' }] }),
+      importBios({
+        performanceId,
+        members: [{ nameAsBilled: 'Jane Doe', castMemberId: janeId, bio: 'Jane bio' }],
+      }),
     );
 
     expect(url).toBe('/signin');
@@ -194,7 +197,9 @@ describe('importBios', () => {
 
     expect(result).toEqual({ saved: true });
     const members = await findCastMembers();
-    expect(members.map(({ nameAsBilled, headshotUrl, bio }) => [nameAsBilled, headshotUrl, bio])).toEqual([
+    expect(
+      members.map(({ nameAsBilled, headshotUrl, bio }) => [nameAsBilled, headshotUrl, bio]),
+    ).toEqual([
       ['Jane Doe', 'jane.jpg', 'Jane is thrilled.'],
       ['Sam Smith', null, 'Broadway: *Wicked*.'],
     ]);
@@ -214,7 +219,10 @@ describe('importBios', () => {
   });
 
   it('removes a bio that is saved empty', async () => {
-    await importBios({ performanceId, members: [{ nameAsBilled: 'Jane Doe', castMemberId: janeId, bio: 'Jane bio' }] });
+    await importBios({
+      performanceId,
+      members: [{ nameAsBilled: 'Jane Doe', castMemberId: janeId, bio: 'Jane bio' }],
+    });
 
     const result = await importBios({
       performanceId,
@@ -226,7 +234,10 @@ describe('importBios', () => {
   });
 
   it('explains what is wrong instead of saving an import without a name', async () => {
-    const result = await importBios({ performanceId, members: [{ nameAsBilled: ' ', bio: 'Bio' }] });
+    const result = await importBios({
+      performanceId,
+      members: [{ nameAsBilled: ' ', bio: 'Bio' }],
+    });
 
     expect(result).toEqual({ saved: false, message: 'Some bios are missing a name' });
   });
@@ -241,7 +252,12 @@ describe('readPastedBios', () => {
         role: 'Claire',
         bio: 'CLAIRE KWON (Claire) is in *Maybe Happy Ending*.',
       },
-      { name: 'Steven Huynh', firstName: 'Steven', role: 'Oliver', bio: 'STEVEN HUYNH (Oliver). Broadway: *Wicked*.' },
+      {
+        name: 'Steven Huynh',
+        firstName: 'Steven',
+        role: 'Oliver',
+        bio: 'STEVEN HUYNH (Oliver). Broadway: *Wicked*.',
+      },
     ],
   });
   const bios = [
@@ -302,8 +318,7 @@ describe('findPossibleMatches', () => {
     });
   });
 
-  const query = () =>
-    findPossibleMatches({ performanceId, names: [{ name: 'Jane Doe' }] });
+  const query = () => findPossibleMatches({ performanceId, names: [{ name: 'Jane Doe' }] });
 
   it('redirects to sign in when signed out', async () => {
     expect(await getRedirectUrl(query())).toBe('/signin');
@@ -339,7 +354,11 @@ describe('savePersonMatch', () => {
       datePerformed: '2023-05-01',
     }));
     const CastService = createCastService(testDb);
-    await CastService.saveCast({ performanceId, members: [{ nameAsBilled: 'Jane Doe' }], roles: [] });
+    await CastService.saveCast({
+      performanceId,
+      members: [{ nameAsBilled: 'Jane Doe' }],
+      roles: [],
+    });
     await CastService.saveCast({
       performanceId: otherId,
       members: [{ nameAsBilled: 'Jane Q. Doe' }],

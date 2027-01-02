@@ -37,16 +37,12 @@ function SignupForm() {
   const [values, setValues] = useState<SignupData>(EMPTY);
   const [submitAttempted, setSubmitAttempted] = useState(false);
   // Client-side validation errors, refreshed on every change after the first submit
-  const [errors, setErrors] = useState<
-    Partial<Record<keyof SignupData, string>>
-  >({});
+  const [errors, setErrors] = useState<Partial<Record<keyof SignupData, string>>>({});
   // On success the action signs the user in and redirects home, so state only ever holds errors
   const [state, dispatch, isPending] = useActionState(signup, initialState);
   const [showServerErrors, setShowServerErrors] = useState(false);
 
-  const allRequiredFilled = Object.values(values).every(
-    (value) => value !== '',
-  );
+  const allRequiredFilled = Object.values(values).every((value) => value !== '');
 
   const handleChange = useCallback(
     (name: keyof SignupData, value: string) => {
@@ -88,18 +84,12 @@ function SignupForm() {
   };
 
   const fieldError = (name: keyof SignupData) =>
-    errors[name] ??
-    (showServerErrors ? state.fieldErrors[name]?.[0] : undefined);
+    errors[name] ?? (showServerErrors ? state.fieldErrors[name]?.[0] : undefined);
   const serverMessage = showServerErrors ? state.message : null;
 
   return (
     <section className={styles.section}>
-      <form
-        id="signup-form"
-        onSubmit={handleSubmit}
-        className={styles.form}
-        noValidate
-      >
+      <form id="signup-form" onSubmit={handleSubmit} className={styles.form} noValidate>
         <h1 className={styles.title}>Create an account</h1>
         <p className={styles.subtitle}>
           Join Playbill to track the performances you&rsquo;ve seen.

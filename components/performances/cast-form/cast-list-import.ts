@@ -1,11 +1,6 @@
 import { findByName, getNameKey, isSimilarName } from '@/lib/match-names';
 import type { FoundRole } from '@/types/ai';
-import {
-  createMemberRow,
-  createRoleRow,
-  type MemberRow,
-  type RoleRow,
-} from './cast-rows';
+import { createMemberRow, createRoleRow, type MemberRow, type RoleRow } from './cast-rows';
 
 /** Whether a newly read cast list replaces the roles in the form, or goes after them */
 export type ImportMode = 'replace' | 'add';
@@ -56,9 +51,7 @@ export function importCastList(
     const nameKey = getNameKey(nameAsBilled);
     if (nameKey && !memberKeys.has(nameKey)) memberKeys.set(nameKey, key);
   }
-  const creditKeys = new Set(
-    roles.map((row) => getCreditKey(row.memberKey, row.role)),
-  );
+  const creditKeys = new Set(roles.map((row) => getCreditKey(row.memberKey, row.role)));
 
   found.forEach(({ name, role }, i) => {
     const nameKey = getNameKey(name);
@@ -86,9 +79,7 @@ export function importCastList(
   if (mode === 'add') return { members, roles };
   const keysWithRoles = new Set(roles.map(({ memberKey }) => memberKey));
   return {
-    members: members.filter(
-      ({ key, isFromCastList }) => !isFromCastList || keysWithRoles.has(key),
-    ),
+    members: members.filter(({ key, isFromCastList }) => !isFromCastList || keysWithRoles.has(key)),
     roles,
   };
 }
@@ -122,12 +113,8 @@ export function findSimilarMembers(members: MemberRow[]): SimilarMembers[] {
     if (added.id) return [];
     const original = members
       .slice(0, i)
-      .find(({ nameAsBilled }) =>
-        isSimilarName(nameAsBilled, added.nameAsBilled),
-      );
-    return original
-      ? [{ key: `${original.key} ${added.key}`, original, added }]
-      : [];
+      .find(({ nameAsBilled }) => isSimilarName(nameAsBilled, added.nameAsBilled));
+    return original ? [{ key: `${original.key} ${added.key}`, original, added }] : [];
   });
 }
 

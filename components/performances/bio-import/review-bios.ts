@@ -54,7 +54,12 @@ export function createBioRows(members: Member[]): BioRow[] {
 }
 
 /** Puts a row's saved bio back, dropping anything read from a photo */
-export const restoreSaved = (row: BioRow): BioRow => ({ memberId: row.memberId, nameAsBilled: row.nameAsBilled, saved: row.saved, text: row.saved });
+export const restoreSaved = (row: BioRow): BioRow => ({
+  memberId: row.memberId,
+  nameAsBilled: row.nameAsBilled,
+  saved: row.saved,
+  text: row.saved,
+});
 
 /**
  * Fills in the bios read from photos. Each goes to the cast member with that name, as `findByName`
@@ -103,7 +108,8 @@ export function retargetOther(
       if (target.type === 'member' && row.memberId === target.memberId) {
         return { ...row, text: other.bio, read: { name: other.name, role: other.role } };
       }
-      if (previous.type === 'member' && row.memberId === previous.memberId) return restoreSaved(row);
+      if (previous.type === 'member' && row.memberId === previous.memberId)
+        return restoreSaved(row);
       return row;
     }),
     others: others.map((bio) => (bio.key === key ? { ...bio, target } : bio)),

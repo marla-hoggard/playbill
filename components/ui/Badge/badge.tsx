@@ -7,12 +7,6 @@ interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   variant?: BadgeVariant;
 }
 
-export default function Badge({
-  className,
-  variant = 'neutral',
-  ...props
-}: BadgeProps) {
-  return (
-    <span className={clsx(styles.badge, styles[variant], className)} {...props} />
-  );
+export default function Badge({ className, variant = 'neutral', ...props }: BadgeProps) {
+  return <span className={clsx(styles.badge, styles[variant], className)} {...props} />;
 }

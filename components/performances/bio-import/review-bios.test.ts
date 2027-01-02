@@ -1,8 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  linkPerson,
-  rejectPerson,
-} from '@/components/performances/person-match/match-decisions';
+import { linkPerson, rejectPerson } from '@/components/performances/person-match/match-decisions';
 import type { FoundBio } from '@/types/ai';
 import {
   applyReadBios,
@@ -28,7 +25,12 @@ const texts = (rows: BioRow[]) => rows.map(({ memberId, text }) => [memberId, te
 describe('createBioRows', () => {
   it('makes a row for every member, with the saved bio to edit', () => {
     expect(createBioRows(members)).toEqual([
-      { memberId: 'chloe', nameAsBilled: 'Chloë Cheers', saved: 'Old Chloë bio', text: 'Old Chloë bio' },
+      {
+        memberId: 'chloe',
+        nameAsBilled: 'Chloë Cheers',
+        saved: 'Old Chloë bio',
+        text: 'Old Chloë bio',
+      },
       { memberId: 'kyle', nameAsBilled: 'Kyle Mangold', saved: '', text: '' },
       { memberId: 'joe', nameAsBilled: 'Joe Verga', saved: 'Old Joe bio', text: 'Old Joe bio' },
     ]);
@@ -43,19 +45,30 @@ describe('applyReadBios', () => {
       'read-1',
     );
 
-    expect(rows[0]).toMatchObject({ text: 'Chloe Cheers bio', read: { name: 'Chloe Cheers', role: 'Younger Allie' } });
+    expect(rows[0]).toMatchObject({
+      text: 'Chloe Cheers bio',
+      read: { name: 'Chloe Cheers', role: 'Younger Allie' },
+    });
     expect(texts(rows.slice(1))).toEqual([
       ['kyle', ''],
       ['joe', 'Old Joe bio'],
     ]);
     expect(others).toEqual([
-      { key: 'read-1-1', name: 'Ingrid Michaelson', role: 'Music and Lyrics', bio: 'Ingrid Michaelson bio', target: { type: 'none' } },
+      {
+        key: 'read-1-1',
+        name: 'Ingrid Michaelson',
+        role: 'Music and Lyrics',
+        bio: 'Ingrid Michaelson bio',
+        target: { type: 'none' },
+      },
     ]);
   });
 
   it('replaces what an earlier photo filled in, but keeps what the user typed', () => {
     const first = applyReadBios(createBioRows(members), [found('Chloë Cheers')], 'read-1').rows;
-    const typed = first.map((row) => (row.memberId === 'joe' ? { ...row, text: 'Typed Joe bio' } : row));
+    const typed = first.map((row) =>
+      row.memberId === 'joe' ? { ...row, text: 'Typed Joe bio' } : row,
+    );
 
     const { rows } = applyReadBios(typed, [found('Kyle Mangold')], 'read-2');
 
@@ -67,7 +80,11 @@ describe('applyReadBios', () => {
   });
 
   it('uses only the first of two bios for one member, and lists the other', () => {
-    const { rows, others } = applyReadBios(createBioRows(members), [found('Kyle Mangold'), found('KYLE MANGOLD')], 'read');
+    const { rows, others } = applyReadBios(
+      createBioRows(members),
+      [found('Kyle Mangold'), found('KYLE MANGOLD')],
+      'read',
+    );
 
     expect(rows[1].text).toBe('Kyle Mangold bio');
     expect(others.map(({ name }) => name)).toEqual(['KYLE MANGOLD']);
@@ -100,7 +117,10 @@ describe('retargetOther', () => {
     const { rows, others } = read();
     const first = retargetOther(rows, others, 'read-0', { type: 'member', memberId: 'kyle' });
 
-    const moved = retargetOther(first.rows, first.others, 'read-0', { type: 'member', memberId: 'joe' });
+    const moved = retargetOther(first.rows, first.others, 'read-0', {
+      type: 'member',
+      memberId: 'joe',
+    });
 
     expect(texts(moved.rows)).toEqual([
       ['chloe', 'Old Chloë bio'],
@@ -112,7 +132,9 @@ describe('retargetOther', () => {
 
 describe('getOtherErrors', () => {
   it('won’t add someone new who is already in the cast', () => {
-    const others = [{ key: 'a', name: 'joe verga', role: '', bio: 'bio', target: { type: 'new' as const } }];
+    const others = [
+      { key: 'a', name: 'joe verga', role: '', bio: 'bio', target: { type: 'new' as const } },
+    ];
 
     expect(getOtherErrors(others, createBioRows(members))).toEqual({
       a: 'joe verga is already in the cast. Choose them instead.',
@@ -128,8 +150,20 @@ describe('toImportPayload', () => {
       return row;
     });
     const others = [
-      { key: 'a', name: 'Ingrid Michaelson', role: '', bio: 'Ingrid bio', target: { type: 'new' as const } },
-      { key: 'b', name: 'Bekah Brunstetter', role: '', bio: 'Bekah bio', target: { type: 'none' as const } },
+      {
+        key: 'a',
+        name: 'Ingrid Michaelson',
+        role: '',
+        bio: 'Ingrid bio',
+        target: { type: 'new' as const },
+      },
+      {
+        key: 'b',
+        name: 'Bekah Brunstetter',
+        role: '',
+        bio: 'Bekah bio',
+        target: { type: 'none' as const },
+      },
     ];
 
     expect(rows.map(isChanged)).toEqual([true, false, true]);
@@ -158,7 +192,12 @@ describe('toImportPayload with people from other shows', () => {
 
     expect(toImportPayload('show', createBioRows(members), others, decisions).members).toEqual([
       { nameAsBilled: 'Ingrid Michaelson', isConfirmedNew: true, bio: null, personId: 'ingrid' },
-      { nameAsBilled: 'Sam Smith', isConfirmedNew: true, bio: null, rejectedPersonIds: ['other-sam'] },
+      {
+        nameAsBilled: 'Sam Smith',
+        isConfirmedNew: true,
+        bio: null,
+        rejectedPersonIds: ['other-sam'],
+      },
     ]);
   });
 });

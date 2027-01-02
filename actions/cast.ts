@@ -29,9 +29,7 @@ export type SaveCastFailure = {
 };
 
 /** Saves the entire cast, or says what's wrong with it, by field where possible */
-export async function saveCast(
-  data: SaveCastPayload,
-): Promise<SaveCastResult> {
+export async function saveCast(data: SaveCastPayload): Promise<SaveCastResult> {
   await redirectIfNotAuthed();
 
   const result = ZSaveCastPayload.safeParse(data);
@@ -40,10 +38,7 @@ export async function saveCast(
     const { members, roles } = z.treeifyError(result.error).properties ?? {};
     return {
       saved: false,
-      message:
-        members?.errors[0] ??
-        roles?.errors[0] ??
-        'Please fix the highlighted fields',
+      message: members?.errors[0] ?? roles?.errors[0] ?? 'Please fix the highlighted fields',
       // `items` is sparse: Array.from fills the gaps left by valid rows
       memberErrors: Array.from(members?.items ?? [], (member) => ({
         nameAsBilled: member?.properties?.nameAsBilled?.errors[0],
@@ -78,9 +73,7 @@ function revalidateCastPages(performanceId: string) {
   revalidatePath(`/performances/${performanceId}/cast/bios`);
 }
 
-export type ImportMembersResult =
-  | { saved: true }
-  | { saved: false; message: string };
+export type ImportMembersResult = { saved: true } | { saved: false; message: string };
 
 /**
  * Saves headshots cropped from a photo of a playbill page, already uploaded, adding anyone who
@@ -99,9 +92,7 @@ export async function importHeadshots(
  * Saves bios read from photos of a playbill's bio pages, after the user has checked them. Each is
  * matched to a cast member by id, or adds someone new whom the user confirmed.
  */
-export async function importBios(
-  data: ImportCastMembersPayload,
-): Promise<ImportMembersResult> {
+export async function importBios(data: ImportCastMembersPayload): Promise<ImportMembersResult> {
   return importMembers(data, {
     invalidMessage: 'Some bios are missing a name',
     failedMessage: 'Could not save bios',
@@ -109,8 +100,7 @@ export async function importBios(
 }
 
 export type ReadPastedBiosResult =
-  | { read: true; bios: FoundBio[] }
-  | { read: false; message: string };
+  { read: true; bios: FoundBio[] } | { read: false; message: string };
 
 /**
  * Reads bios the user pasted, for pages the app's own AI can't read. They're in the same JSON the

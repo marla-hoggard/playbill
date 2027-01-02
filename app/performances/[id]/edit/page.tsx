@@ -15,11 +15,7 @@ export async function generateMetadata({
   return { title: `Edit ${performance.name}` };
 }
 
-export default function EditPerformancePage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default function EditPerformancePage({ params }: { params: Promise<{ id: string }> }) {
   return (
     <Suspense fallback={<p>Loading...</p>}>
       <EditPerformanceDetail params={params} />
@@ -27,11 +23,7 @@ export default function EditPerformancePage({
   );
 }
 
-async function EditPerformanceDetail({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+async function EditPerformanceDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   // Signed-out visitors get the read-only performance instead
   await redirectIfNotAuthed(`/performances/${id}`);

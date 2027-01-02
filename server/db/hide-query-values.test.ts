@@ -33,7 +33,15 @@ describe('hideQueryValues', () => {
   });
 
   it('describes each value, the same way however many times it’s logged', () => {
-    const error = new DrizzleQueryError('select $1', [SECRET, '', null, 5, true, new Date(), ['a']]);
+    const error = new DrizzleQueryError('select $1', [
+      SECRET,
+      '',
+      null,
+      5,
+      true,
+      new Date(),
+      ['a'],
+    ]);
     const described = [
       '[string, length 20]',
       '[string, length 0]',
@@ -83,10 +91,11 @@ describe('hideQueryValues', () => {
     );
   });
 
-  it.each([['text', 'Just a message'], ['nothing', undefined], ['an object', { a: 1 }]])(
-    'leaves %s as it is',
-    (_, value) => {
-      expect(hideQueryValues(value)).toEqual(value);
-    },
-  );
+  it.each([
+    ['text', 'Just a message'],
+    ['nothing', undefined],
+    ['an object', { a: 1 }],
+  ])('leaves %s as it is', (_, value) => {
+    expect(hideQueryValues(value)).toEqual(value);
+  });
 });
